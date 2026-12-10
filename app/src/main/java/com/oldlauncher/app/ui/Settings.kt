@@ -48,7 +48,7 @@ import com.oldlauncher.app.CRITICAL_BATTERY
 import com.oldlauncher.app.Config
 import com.oldlauncher.app.HomeItem
 import com.oldlauncher.app.WebLink
-import com.oldlauncher.app.Widget
+import com.oldlauncher.app.Sized
 import com.oldlauncher.app.app
 import com.oldlauncher.app.deviceName
 
@@ -70,7 +70,7 @@ fun SettingsScreen(
     apps: List<AppEntry>,
     sharedLink: WebLink?,
     onAddWidget: (AppWidgetProviderInfo) -> Unit,
-    onResize: (Widget) -> Unit,
+    onResize: (Sized) -> Unit,
     onArrange: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -78,13 +78,13 @@ fun SettingsScreen(
     val back = { page.parent?.let { page = it } ?: onBack() }
     BackHandler { back() }
     when (val current = page) {
-        Page.Menu -> Menu(config, { page = it }, back)
-        Page.HomePage -> HomePageSettings(config, apps, { page = it }, onArrange, back)
+        Page.Menu -> Menu(config, { page = it }, onArrange, back)
+        Page.HomePage -> HomePageSettings(config, apps, { page = it }, onArrange, onResize, back)
         Page.AddApp -> AddAppScreen(config, apps, back)
         Page.AddWidget -> AddWidgetScreen({ back(); onAddWidget(it) }, back)
         is Page.Edit -> {
             val isNew = config.items.none { it.id == current.item.id }
-            EditItemScreen(current.item, isNew, apps, onResize, back)
+            EditItemScreen(config, current.item, isNew, apps, onResize, back)
         }
         Page.Sos -> SosSettings(config, back)
         Page.AllApps -> AllAppsSettings(config, apps, back)
@@ -93,11 +93,15 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun Menu(config: Config, open: (Page) -> Unit, onBack: () -> Unit) {
+private fun Menu(config: Config, open: (Page) -> Unit, onEditPage: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     ScrollScreen("Carer settings", onBack) {
         SetupChecklist(config)
         Heading("Layout")
+        if (config.items.isNotEmpty()) {
+            BigButton("Edit the home screen", onEditPage)
+            Note("Move things around and change their size on the home screen itself.")
+        }
         SettingRow("Home page", "Add and arrange people, apps, web pages and widgets", onClick = { open(Page.HomePage) })
         SettingRow(
             "SOS button",

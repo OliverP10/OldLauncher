@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.oldlauncher.app.ui.AllAppsScreen
 import com.oldlauncher.app.ui.CallScreen
+import com.oldlauncher.app.ui.ControlsScreen
 import com.oldlauncher.app.ui.HomeScreen
 import com.oldlauncher.app.ui.LauncherTheme
 import com.oldlauncher.app.ui.SettingsScreen
@@ -42,12 +43,15 @@ import java.util.UUID
 sealed interface Screen {
     data object Home : Screen
     data object AllApps : Screen
+
+    /** Big volume and brightness buttons, opened from their tile. */
+    data object Controls : Screen
     data class Call(val person: Person) : Screen
 
-    /** The home page, with buttons to change the size of one widget. */
+    /** The home page, with buttons to change the size of one widget, or of the volume and brightness buttons. */
     data class Resize(val itemId: String) : Screen
 
-    /** The home page, with its tiles ready to be moved around. */
+    /** The home page being edited: its tiles are ready to be moved around and resized. */
     data object Arrange : Screen
 
     /** [link] is a web page shared from a browser, ready to be added. */
@@ -193,6 +197,8 @@ class MainActivity : ComponentActivity() {
         val sos by app.sos.state.collectAsStateWithLifecycle()
         val screen = nav.screen
         val home = { nav.screen = Screen.Home }
+        // Changing a size is part of editing the page, so it goes back to that afterwards.
+        val editPage = { nav.screen = Screen.Arrange }
         val sosShowing = sos !is SosState.Idle
 
         LaunchedEffect(config.dark, sosShowing) {
@@ -217,7 +223,7 @@ class MainActivity : ComponentActivity() {
                     return@Surface
                 }
                 // There is nothing behind a home screen, so Back never leaves it.
-                BackHandler { home() }
+                BackHandler { if (screen is Screen.Resize) editPage() else home() }
                 Box(Modifier.safeDrawingPadding()) {
                     when (screen) {
                         Screen.Home, Screen.Arrange, is Screen.Resize -> HomeScreen(
@@ -232,11 +238,13 @@ class MainActivity : ComponentActivity() {
                             onApp = app.apps::launch,
                             onLink = { openWebPage(this@MainActivity, it.url) },
                             onAllApps = { nav.screen = Screen.AllApps },
+                            onControls = { nav.screen = Screen.Controls },
                             onSettings = { openSettings() },
                             onResize = { nav.screen = Screen.Resize(it.id) },
                             onResized = { item -> store.update { it.with(item) } },
                             onMove = { item, to -> store.update { it.withMoved(item.id, to.id) } },
-                            onDone = home,
+                            onResizeDone = editPage,
+                            onSave = home,
                             onSos = app.sos::start,
                         )
                         Screen.AllApps -> AllAppsScreen(
@@ -245,6 +253,7 @@ class MainActivity : ComponentActivity() {
                             onApp = { home(); app.apps.launch(it) },
                             onBack = home,
                         )
+                        Screen.Controls -> ControlsScreen(config.lowestVolume, config.lowestBrightness, onBack = home)
                         is Screen.Call -> CallScreen(
                             person = screen.person,
                             onCall = { home(); contact(screen.person) },

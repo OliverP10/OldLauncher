@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -84,9 +85,13 @@ private class Control(
     val onMore: (() -> Unit)?,
 )
 
-/** Volume and brightness buttons, big enough to use without the fiddly pull-down panel. */
+/**
+ * Volume and brightness buttons, big enough to use without the fiddly pull-down panel. Quieter stops at
+ * [lowestVolume] percent and Darker at the [lowestBrightness] step. They go side by side when the space is wide and
+ * short, unless [stacked].
+ */
 @Composable
-fun ControlsTile() {
+fun ControlsTile(lowestVolume: Int, lowestBrightness: Int, modifier: Modifier = Modifier, stacked: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val volume = remember { Volume(context) }
@@ -115,7 +120,7 @@ fun ControlsTile() {
         }
     }
 
-    val controls = remember(changes) {
+    val controls = remember(changes, lowestVolume, lowestBrightness) {
         buildList {
             if (volume.canChange) {
                 val (now, max) = volume.current to volume.max
@@ -123,19 +128,20 @@ fun ControlsTile() {
                 add(
                     Control(
                         "Volume", R.drawable.ic_volume, now / max.toFloat(),
-                        "Quieter", "Louder", to(quieter(now, max)), to(louder(now, max)),
+                        "Quieter", "Louder", to(quieter(now, max, lowestVolume)), to(louder(now, max, lowestVolume)),
                     ),
                 )
             }
             // Until the carer allows it, there is no point showing buttons that do nothing.
             if (brightness.allowed) {
                 val now = brightness.level
-                fun to(level: Int): (() -> Unit)? = level.takeIf { it in 1..BRIGHTNESS_LEVELS && it != now }
-                    ?.let { { brightness.set(it); changes++ } }
+                fun to(level: Int): (() -> Unit)? =
+                    level.takeIf { it in lowestBrightness..BRIGHTNESS_LEVELS && it != now }
+                        ?.let { { brightness.set(it); changes++ } }
                 add(
                     Control(
                         "Brightness", R.drawable.ic_brightness, now / BRIGHTNESS_LEVELS.toFloat(),
-                        "Darker", "Brighter", to((now - 1).coerceAtLeast(1)), to(now + 1),
+                        "Darker", "Brighter", to(now - 1), to((now + 1).coerceAtLeast(lowestBrightness)),
                     ),
                 )
             }
@@ -143,6 +149,7 @@ fun ControlsTile() {
     }
 
     Surface(
+        modifier,
         shape = TileShape,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -150,18 +157,19 @@ fun ControlsTile() {
         BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
             if (controls.isEmpty()) {
                 Text("The volume can't be changed on this ${context.deviceName}", fontSize = 18.sp)
-            } else if (maxWidth >= 640.dp) {
+            } else if (maxWidth >= 640.dp && maxHeight < 220.dp && !stacked) {
                 // Side by side on a tablet.
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     controls.forEachIndexed { i, control ->
                         // So Louder and Darker don't look like a pair.
                         if (i > 0) VerticalDivider(Modifier.padding(vertical = 8.dp), 2.dp, MaterialTheme.colorScheme.outline)
-                        ControlRow(control, Modifier.weight(1f).fillMaxHeight())
+                        ControlRow(control, 96.dp, Modifier.weight(1f).fillMaxHeight())
                     }
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    controls.forEach { ControlRow(it, Modifier.weight(1f).fillMaxWidth()) }
+                // One above the other when narrow, or tall enough for bigger buttons.
+                Column(verticalArrangement = Arrangement.spacedBy(if (stacked) 24.dp else 8.dp)) {
+                    controls.forEach { ControlRow(it, 160.dp, Modifier.weight(1f).fillMaxWidth()) }
                 }
             }
         }
@@ -169,12 +177,12 @@ fun ControlsTile() {
 }
 
 @Composable
-private fun ControlRow(control: Control, modifier: Modifier) = Row(
+private fun ControlRow(control: Control, buttonHeight: Dp, modifier: Modifier) = Row(
     modifier,
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
 ) {
-    val button = Modifier.weight(1f).heightIn(max = 96.dp).fillMaxHeight()
+    val button = Modifier.weight(1f).heightIn(max = buttonHeight).fillMaxHeight()
     StepButton(control.less, control.onLess, button)
     Column(
         Modifier.weight(1.1f).clearAndSetSemantics {
@@ -222,7 +230,7 @@ private fun Fitted(text: String, style: TextStyle) = BasicText(
 )
 
 /** Lets them hear how loud it is now. */
-private fun beep(scope: CoroutineScope) {
+fun beep(scope: CoroutineScope) {
     val tone = runCatching { ToneGenerator(Volume.STREAM, ToneGenerator.MAX_VOLUME) }.getOrNull() ?: return
     tone.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
     scope.launch {

@@ -19,6 +19,15 @@ sealed interface HomeItem {
     val id: String
 }
 
+/** Something whose size the carer can change. [columns] and [rows] are counted in ordinary tiles. */
+sealed interface Sized : HomeItem {
+    val columns: Int
+    val rows: Int
+    val minColumns: Int
+    val maxRows: Int
+    fun resized(columns: Int, rows: Int): Sized
+}
+
 /** [photo] is a file name inside the app's private photo folder. */
 data class Person(
     override val id: String,
@@ -31,25 +40,49 @@ data class Person(
 /** [id] is the app's flattened component name. */
 data class AppLink(override val id: String) : HomeItem
 
+/** [photo] is one the carer chose. [icon] is the site's own, fetched from it, and shown when there is no photo. */
 data class WebLink(
     override val id: String,
     val name: String,
     val url: String,
     val photo: String? = null,
+    val icon: String? = null,
 ) : HomeItem
 
-/** [columns] and [rows] are its size, counted in ordinary tiles. */
 data class Widget(
     override val id: String,
     val widgetId: Int,
-    val columns: Int,
-    val rows: Int,
-) : HomeItem
+    override val columns: Int,
+    override val rows: Int,
+) : Sized {
+    override val minColumns get() = 1
+    override val maxRows get() = 8
+    override fun resized(columns: Int, rows: Int) = copy(columns = columns, rows = rows)
+}
 
-/** Big Quieter, Louder, Darker and Brighter buttons, across the whole page. There is only ever one. */
-data class Controls(override val id: String = CONTROLS_ID) : HomeItem
+/** Where the volume and brightness buttons go. */
+enum class ControlsPlace(val label: String, val detail: String) {
+    TILE("As a tile", "Like an app. Tapping it opens the big buttons"),
+    PAGE("On the page", "With everything else, at the size you choose"),
+    TOP("Fixed at the top", "Under the clock, where they never scroll away"),
+}
+
+/** Big Quieter, Louder, Darker and Brighter buttons. There is only ever one set. Its size only counts on the page. */
+data class Controls(
+    override val id: String = CONTROLS_ID,
+    val place: ControlsPlace = ControlsPlace.PAGE,
+    override val columns: Int = FULL_WIDTH,
+    override val rows: Int = 1,
+) : Sized {
+    override val minColumns get() = 2
+    override val maxRows get() = 4
+    override fun resized(columns: Int, rows: Int) = copy(columns = columns, rows = rows)
+}
 
 const val CONTROLS_ID = "controls"
+
+/** Wider than any page, so it is narrowed to the page's full width. */
+const val FULL_WIDTH = 99
 
 const val DEFAULT_SOS_MESSAGE = "This is an SOS. I need help. Please call me or come to me."
 
@@ -68,6 +101,10 @@ data class Config(
     /** Makes the home page's tiles bigger or smaller, along with the icons and photos in them. */
     val iconScale: Float = 1f,
     val dark: Boolean = false,
+    /** The Darker button stops at this brightness step, from 1 to [BRIGHTNESS_LEVELS]. */
+    val lowestBrightness: Int = 1,
+    /** The Quieter button stops at this percentage of the loudest. 0 means one step above silent. */
+    val lowestVolume: Int = 0,
 ) {
     val people: List<Person> get() = items.filterIsInstance<Person>()
     val sosPerson: Person? get() = people.find { it.id == sosPersonId }
@@ -98,6 +135,8 @@ data class Config(
         put("textScale", textScale.toDouble())
         put("iconScale", iconScale.toDouble())
         put("dark", dark)
+        put("lowestBrightness", lowestBrightness)
+        put("lowestVolume", lowestVolume)
     }.toString()
 
     companion object {
@@ -117,6 +156,8 @@ data class Config(
                 textScale = o.optDouble("textScale", d.textScale.toDouble()).toFloat(),
                 iconScale = o.optDouble("iconScale", d.iconScale.toDouble()).toFloat(),
                 dark = o.optBoolean("dark", d.dark),
+                lowestBrightness = o.optInt("lowestBrightness", d.lowestBrightness).coerceIn(1, BRIGHTNESS_LEVELS),
+                lowestVolume = o.optInt("lowestVolume", d.lowestVolume).coerceIn(0, 100),
             )
         }
 
@@ -131,19 +172,27 @@ data class Config(
                     .putOpt("photo", item.photo).put("method", item.method.name)
                 is AppLink -> put("type", "app")
                 is WebLink -> put("type", "link").put("name", item.name).put("url", item.url)
-                    .putOpt("photo", item.photo)
+                    .putOpt("photo", item.photo).putOpt("icon", item.icon)
                 is Widget -> put("type", "widget").put("widgetId", item.widgetId)
                     .put("columns", item.columns).put("rows", item.rows)
-                is Controls -> put("type", "controls")
+                is Controls -> put("type", "controls").put("place", item.place.name)
+                    .put("columns", item.columns).put("rows", item.rows)
             }
         }
 
         private fun itemFromJson(o: JSONObject): HomeItem? = when (o.optString("type")) {
             "person" -> personFromJson(o)
             "app" -> AppLink(o.getString("id"))
-            "link" -> WebLink(o.getString("id"), o.getString("name"), o.getString("url"), o.stringOrNull("photo"))
+            "link" -> WebLink(
+                o.getString("id"), o.getString("name"), o.getString("url"),
+                o.stringOrNull("photo"), o.stringOrNull("icon"),
+            )
             "widget" -> Widget(o.getString("id"), o.getInt("widgetId"), o.getInt("columns"), o.getInt("rows"))
-            "controls" -> Controls(o.getString("id"))
+            "controls" -> Controls(
+                o.getString("id"),
+                ControlsPlace.entries.find { it.name == o.optString("place") } ?: ControlsPlace.PAGE,
+                o.optInt("columns", FULL_WIDTH), o.optInt("rows", 1),
+            )
             else -> null
         }
 

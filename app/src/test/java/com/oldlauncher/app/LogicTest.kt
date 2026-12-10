@@ -10,14 +10,15 @@ import org.junit.Test
 class LogicTest {
     private val mary = Person("1", "Mary", "+441234567890", "a.jpg", Method.WHATSAPP_VIDEO)
     private val tom = Person("2", "Tom", "0123")
-    private val news = WebLink("3", "News", "https://bbc.co.uk/news?a=1&b=2", "b.jpg")
+    private val news = WebLink("3", "News", "https://bbc.co.uk/news?a=1&b=2", "b.jpg", "c.png")
     private val clock = Widget("widget:7", 7, 4, 2)
 
     @Test fun configSurvivesSaving() {
         val config = Config(
-            items = listOf(mary, AppLink("a/b"), news, clock, Controls(), tom), hiddenPackages = setOf("x"),
+            items = listOf(mary, AppLink("a/b"), news, clock, Controls(place = ControlsPlace.TOP, columns = 3, rows = 2), tom),
+            hiddenPackages = setOf("x"),
             showAllApps = true, sosPersonId = "1", sosMethod = Method.WHATSAPP_MESSAGE, sosMessage = "Help \"now\"\n",
-            batteryThreshold = 30, textScale = 1.4f, iconScale = 1.25f, dark = true,
+            batteryThreshold = 30, textScale = 1.4f, iconScale = 1.25f, dark = true, lowestBrightness = 3, lowestVolume = 40,
         )
         assertEquals(config, Config.fromJson(config.toJson()))
         assertEquals(Config(), Config.fromJson(Config().toJson()))
@@ -109,6 +110,15 @@ class LogicTest {
         assertEquals(1, volumeStep(7))
     }
 
+    @Test fun volumeStopsAtTheChosenLowest() {
+        assertEquals(6, quietest(15, 40))
+        assertEquals(6, quieter(8, 15, 40))
+        assertNull(quieter(6, 15, 40))
+        assertEquals(6, louder(1, 15, 40)) // From below it, straight up to it.
+        assertEquals(10, louder(8, 15, 40))
+        assertEquals(2, quietest(15, 0))
+    }
+
     @Test fun brightnessStepsRoundTrip() {
         for (level in 0..BRIGHTNESS_LEVELS) assertEquals(level, brightnessLevel(brightnessValue(level)))
         assertEquals(255, brightnessValue(BRIGHTNESS_LEVELS))
@@ -121,6 +131,33 @@ class LogicTest {
         val cells = placeInGrid(listOf(Span(1, 1), Span(1, 1), Span(1, 1), Span(Int.MAX_VALUE, 1), Span(1, 1)), 3)
         assertEquals(Cell(0, 1, Span(3, 1)), cells[3])
         assertEquals(Cell(0, 2, Span(1, 1)), cells[4])
+    }
+
+    @Test fun controlsSavedBeforeTheyHadASizeGoAcrossThePage() {
+        val config = Config.fromJson("""{"items":[{"id":"controls","type":"controls"}]}""")
+        assertEquals(listOf(Controls()), config.items)
+        assertEquals(FULL_WIDTH, (config.items[0] as Controls).columns)
+    }
+
+    @Test fun siteIconsBiggestFirstThenTheUsualPlace() {
+        val html = """
+            <link rel="stylesheet" href="/a.css">
+            <link rel="icon" href="/small.png" sizes="16x16">
+            <LINK REL='apple-touch-icon' HREF='https://cdn.example.com/apple.png'>
+            <link href="img/big.png?v=1&amp;x=2" rel="icon" sizes="192x192">
+            <link rel="icon" type="image/svg+xml" href="/logo.svg">
+            <link rel="shortcut icon" href="data:image/png;base64,AAAA">
+        """
+        assertEquals(
+            listOf(
+                "https://example.com/news/img/big.png?v=1&x=2",
+                "https://cdn.example.com/apple.png",
+                "https://example.com/small.png",
+                "https://example.com/favicon.ico",
+            ),
+            iconAddresses(html, "https://example.com/news/today"),
+        )
+        assertEquals(listOf("https://example.com/favicon.ico"), iconAddresses("", "https://example.com"))
     }
 
     @Test fun webAddressesAreCompleted() {

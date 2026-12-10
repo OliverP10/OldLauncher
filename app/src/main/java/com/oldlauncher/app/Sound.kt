@@ -32,14 +32,23 @@ class Volume(context: Context) {
 /** Takes about eight presses from quietest to loudest, whatever the tablet counts the volume in. */
 fun volumeStep(max: Int): Int = ceil(max / 8f).toInt().coerceAtLeast(1)
 
-/** One press quieter, or null if that would go silent. Being stuck with no sound is hard to sort out. */
-fun quieter(current: Int, max: Int): Int? {
-    val step = volumeStep(max)
-    return if (current <= step) null else (current - step).coerceAtLeast(step)
+/**
+ * The quietest the buttons go: [lowestPercent] of the loudest, and never silent, as being stuck with no sound is
+ * hard to sort out.
+ */
+fun quietest(max: Int, lowestPercent: Int): Int =
+    maxOf(volumeStep(max), ceil(max * lowestPercent / 100f).toInt()).coerceAtMost(max)
+
+/** One press quieter, or null at the quietest allowed. */
+fun quieter(current: Int, max: Int, lowestPercent: Int = 0): Int? {
+    val floor = quietest(max, lowestPercent)
+    return if (current <= floor) null else (current - volumeStep(max)).coerceAtLeast(floor)
 }
 
-/** One press louder, or null at the loudest. */
-fun louder(current: Int, max: Int): Int? = if (current >= max) null else (current + volumeStep(max)).coerceAtMost(max)
+/** One press louder, or null at the loudest. From below the quietest allowed, it goes straight there. */
+fun louder(current: Int, max: Int, lowestPercent: Int = 0): Int? =
+    if (current >= max) null
+    else (current + volumeStep(max)).coerceAtMost(max).coerceAtLeast(quietest(max, lowestPercent))
 
 /** Brightness goes in this many steps. The lowest, 1, is still enough to see by. */
 const val BRIGHTNESS_LEVELS = 10

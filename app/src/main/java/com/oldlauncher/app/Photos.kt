@@ -28,17 +28,26 @@ class Photos(private val context: Context) {
         }.onFailure { Log.w("Photos", "Could not import photo", it) }.getOrNull()
     }
 
+    /** Keeps a picture made by the app, such as a web site's icon, and returns its file name. */
+    suspend fun save(bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val name = "${UUID.randomUUID()}.png"
+            File(dir, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            name
+        }.onFailure { Log.w("Photos", "Could not save picture", it) }.getOrNull()
+    }
+
     suspend fun load(name: String): Bitmap? = withContext(Dispatchers.IO) {
         BitmapFactory.decodeFile(File(dir, name).path)
     }
 
     /** Removes pictures that nothing on the page uses any more. */
     fun prune(config: Config) {
-        val used = config.items.mapNotNull {
+        val used = config.items.flatMap {
             when (it) {
-                is Person -> it.photo
-                is WebLink -> it.photo
-                is AppLink, is Widget, is Controls -> null
+                is Person -> listOfNotNull(it.photo)
+                is WebLink -> listOfNotNull(it.photo, it.icon)
+                is AppLink, is Widget, is Controls -> emptyList()
             }
         }.toSet()
         dir.listFiles()?.filterNot { it.name in used }?.forEach { it.delete() }

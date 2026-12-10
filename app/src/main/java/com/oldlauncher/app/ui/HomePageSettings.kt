@@ -49,6 +49,12 @@ import com.oldlauncher.app.AppEntry
 import com.oldlauncher.app.AppLink
 import com.oldlauncher.app.Brightness
 import com.oldlauncher.app.Controls
+import com.oldlauncher.app.ControlsPlace
+import com.oldlauncher.app.FULL_WIDTH
+import com.oldlauncher.app.Sized
+import com.oldlauncher.app.Volume
+import com.oldlauncher.app.deviceName
+import com.oldlauncher.app.quietest
 import com.oldlauncher.app.R
 import com.oldlauncher.app.Config
 import com.oldlauncher.app.HomeItem
@@ -75,6 +81,7 @@ fun HomePageSettings(
     apps: List<AppEntry>,
     open: (Page) -> Unit,
     onArrange: () -> Unit,
+    onResize: (Sized) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -94,13 +101,13 @@ fun HomePageSettings(
         }
         if (config.items.none { it is Controls }) {
             AddButton("Add volume and brightness buttons", Modifier.fillMaxWidth()) {
-                val controls = Controls()
+                val controls = Controls(place = ControlsPlace.TILE)
                 store.update { it.with(controls) }
-                // Its page asks to allow the brightness buttons, if that's still needed.
-                if (!Brightness(context).allowed) open(Page.Edit(controls))
+                // Where they go, and permission for the brightness buttons if that's still needed.
+                open(Page.Edit(controls))
             }
         }
-        if (config.items.size > 1) BigButton("Move things around", onArrange)
+        if (config.items.isNotEmpty()) BigButton("Edit the home screen", onArrange)
         Heading("On the page, in order")
         if (config.items.isEmpty()) Note("Nothing yet. Use the buttons above to add something.")
         config.items.forEachIndexed { index, item ->
@@ -110,6 +117,9 @@ fun HomePageSettings(
                 onClick = { open(Page.Edit(item)) },
                 leading = { ItemPicture(item, apps) },
             ) {
+                if (item is Sized && item.canResize) {
+                    OutlinedButton({ onResize(item) }) { Text("Size", fontSize = 16.sp) }
+                }
                 MoveButtons(title, index, config.items.size) { by ->
                     store.update { it.copy(items = it.items.moved(index, by)) }
                 }
@@ -134,16 +144,23 @@ private fun HomeItem.kind(): String = when (this) {
     is Person -> method.label
     is WebLink -> "Web page"
     is AppLink -> "App"
-    is Widget -> "Widget, $columns wide and $rows tall"
-    is Controls -> "Buttons across the page"
+    is Widget -> "Widget, ${sizeText()}"
+    is Controls -> when (place) {
+        ControlsPlace.PAGE -> "On the page, ${sizeText()}"
+        ControlsPlace.TOP -> "Fixed at the top"
+        ControlsPlace.TILE -> "A tile that opens them"
+    }
 }
+
+private fun Sized.sizeText(): String =
+    if (columns >= FULL_WIDTH) "the full width and $rows tall" else "$columns wide and $rows tall"
 
 @Composable
 private fun ItemPicture(item: HomeItem, apps: List<AppEntry>) {
     val size = Modifier.size(48.dp)
     when (item) {
         is Person -> Picture(item.photo, item.name, size)
-        is WebLink -> Picture(item.photo, null, size)
+        is WebLink -> Picture(item.photo, null, size, item.icon)
         is AppLink -> apps.findSaved(item.id)?.let { AppIcon(it.icon, size) } ?: Box(size)
         is Widget -> Box(size)
         is Controls -> Icon(painterResource(R.drawable.ic_volume), contentDescription = null, modifier = size)
@@ -194,10 +211,11 @@ fun AddWidgetScreen(onPick: (AppWidgetProviderInfo) -> Unit, onBack: () -> Unit)
 
 @Composable
 fun EditItemScreen(
+    config: Config,
     item: HomeItem,
     isNew: Boolean,
     apps: List<AppEntry>,
-    onResize: (Widget) -> Unit,
+    onResize: (Sized) -> Unit,
     onDone: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -206,22 +224,60 @@ fun EditItemScreen(
         is WebLink -> EditLink(item, isNew, onDone)
         is AppLink -> ScrollScreen(item.title(context, apps), onDone) { RemoveButton(item, "this app", onDone) }
         is Widget -> EditWidget(item, onResize, onDone)
-        is Controls -> EditControls(item, onDone)
+        // As it is now, as its place and size change on this page.
+        is Controls -> EditControls(config.items.find { it.id == item.id } as? Controls ?: item, config, onResize, onDone)
     }
 }
 
 @Composable
-private fun EditControls(controls: Controls, onDone: () -> Unit) {
+private fun EditControls(controls: Controls, config: Config, onResize: (Sized) -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
+    val store = context.app.store
+    val scope = rememberCoroutineScope()
+    val volume = remember { Volume(context) }
     val brightness = remember { Brightness(context) }
     var checks by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { checks++ }
     val allowed = remember(checks) { brightness.allowed }
     ScrollScreen("Volume and brightness", onDone) {
+        Heading("Where they go")
+        ControlsPlace.entries.forEach { place ->
+            RadioRow(place.label, controls.place == place, place.detail) {
+                store.update { it.with(controls.copy(place = place)) }
+            }
+        }
+        if (controls.canResize) BigButton("Change size", { onResize(controls) })
+
+        Heading("Limits")
         Note(
-            "Volume is for videos, music and the radio. Ringing, alarms and calls keep their own volume. " +
-                "Quieter stops before the sound goes off altogether.",
+            "So the sound and the screen can't be turned down too far by mistake. These limits are for the big " +
+                "buttons. The ${context.deviceName}'s own volume keys and pull-down panel can still go lower.",
         )
+        Choice(
+            "Quietest the Quieter button goes",
+            listOf(0 to "Just above silent", 20 to "Quiet", 35 to "Medium", 50 to "Halfway"),
+            config.lowestVolume,
+        ) { percent ->
+            store.update { it.copy(lowestVolume = percent) }
+            volume.set(quietest(volume.max, percent))
+            beep(scope) // So you can hear how quiet that is.
+        }
+        Note("A beep plays at that volume. Use Louder to go back up.")
+        if (allowed) {
+            Choice(
+                "Darkest the Darker button goes",
+                listOf(1 to "As dark as it goes", 2 to "Very dim", 3 to "Dim", 4 to "Medium", 5 to "Halfway"),
+                config.lowestBrightness,
+            ) { level ->
+                store.update { it.copy(lowestBrightness = level) }
+                brightness.set(level) // So you can see how dark that is.
+            }
+            Note("The screen changes to show how dark that is. Use Brighter to go back up.")
+        }
+
+        Heading("Volume")
+        Note("Volume is for videos, music and the radio. Ringing, alarms and calls keep their own volume.")
+        Heading("Brightness")
         if (allowed) {
             Note("Brightness changes the whole screen, in other apps too. It turns off automatic brightness.")
         } else {
@@ -269,7 +325,7 @@ private fun RemoveButton(item: HomeItem, name: String, onDone: () -> Unit) {
 }
 
 @Composable
-private fun PhotoChooser(photo: String?, name: String?, onChange: (String?) -> Unit) {
+private fun PhotoChooser(photo: String?, name: String?, icon: String? = null, onChange: (String?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -280,7 +336,7 @@ private fun PhotoChooser(photo: String?, name: String?, onChange: (String?) -> U
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Picture(photo, name, Modifier.size(110.dp))
+        Picture(photo, name, Modifier.size(110.dp), icon)
         Column {
             OutlinedButton({
                 pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -377,7 +433,8 @@ private fun EditLink(original: WebLink, isNew: Boolean, onDone: () -> Unit) {
         if (isNew && original.url.isEmpty()) {
             Note("You can also open the page in Chrome, tap Share and choose Add to home page.")
         }
-        PhotoChooser(link.photo, null) { link = link.copy(photo = it) }
+        PhotoChooser(link.photo, null, link.icon.takeIf { link.url == original.url }) { link = link.copy(photo = it) }
+        if (link.photo == null) Note("Without a photo, the web site's own icon is used if it has one.")
         OutlinedTextField(
             link.name, { link = link.copy(name = it) },
             Modifier.fillMaxWidth(),
@@ -399,7 +456,9 @@ private fun EditLink(original: WebLink, isNew: Boolean, onDone: () -> Unit) {
         BigButton(
             "Save",
             {
-                store.update { it.with(link.copy(name = link.name.trim(), url = checkNotNull(url))) }
+                // A different address needs that site's icon instead.
+                val icon = link.icon.takeIf { url == original.url }
+                store.update { it.with(link.copy(name = link.name.trim(), url = checkNotNull(url), icon = icon)) }
                 context.app.photos.prune(store.config.value)
                 onDone()
             },
@@ -410,12 +469,12 @@ private fun EditLink(original: WebLink, isNew: Boolean, onDone: () -> Unit) {
 }
 
 @Composable
-private fun EditWidget(widget: Widget, onResize: (Widget) -> Unit, onDone: () -> Unit) {
+private fun EditWidget(widget: Widget, onResize: (Sized) -> Unit, onDone: () -> Unit) {
     val label = LocalContext.current.app.widgets.label(widget.widgetId)
     ScrollScreen(label ?: "Removed widget", onDone) {
         if (label != null) {
             BigButton("Change size", { onResize(widget) })
-            Note("You can also do this from Move things around, on the Home page settings.")
+            Note("You can also do this from Edit the home screen.")
         }
         RemoveButton(widget, "this widget", onDone)
     }

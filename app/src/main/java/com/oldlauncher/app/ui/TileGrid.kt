@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oldlauncher.app.Cell
 import com.oldlauncher.app.Controls
+import com.oldlauncher.app.ControlsPlace
 import com.oldlauncher.app.HomeItem
+import com.oldlauncher.app.Sized
 import com.oldlauncher.app.Span
 import com.oldlauncher.app.TILE_DP
 import com.oldlauncher.app.Widget
@@ -49,21 +51,20 @@ class Arranging(
     val nameOf: (HomeItem) -> String,
     /** Puts the first item where the second one is. */
     val onMove: (HomeItem, HomeItem) -> Unit,
-    val onResize: (Widget) -> Unit,
+    val onResize: (Sized) -> Unit,
 )
 
 /** Where each arrow on a tile moves it to, as positions in the order. Null where an arrow would do nothing. */
 private class Moves(val left: Int?, val right: Int?, val up: Int?, val down: Int?)
 
-val HomeItem.span: Span get() = when (this) {
-    is Widget -> Span(columns, rows)
-    is Controls -> Span(Int.MAX_VALUE, 1) // Narrowed to the page.
-    else -> Span(1, 1)
-}
+/** Whether the carer can change its size right now. The volume and brightness buttons only have one on the page. */
+val HomeItem.canResize: Boolean get() = this is Widget || this is Controls && place == ControlsPlace.PAGE
+
+val HomeItem.span: Span get() = if (this is Sized && canResize) Span(columns, rows) else Span(1, 1)
 
 /**
  * Places tiles and widgets on a grid that is as many tiles wide as the screen allows. [outlined] is the id of one
- * that is being changed, which is also kept in view.
+ * that is being changed, which is also kept in view. [last] is an extra tile after everything else, which can't move.
  */
 @Composable
 fun TileGrid(
@@ -72,18 +73,24 @@ fun TileGrid(
     iconScale: Float,
     outlined: String?,
     arranging: Arranging?,
+    last: (@Composable () -> Unit)? = null,
     content: @Composable (HomeItem) -> Unit,
 ) {
-    val cells: List<Cell> = remember(items, columns) { placeInGrid(items.map { it.span }, columns) }
+    val hasLast = last != null
+    val cells: List<Cell> = remember(items, columns, hasLast) {
+        placeInGrid(items.map { it.span } + listOfNotNull(Span(1, 1).takeIf { hasLast }), columns)
+    }
     val moves = remember(cells, arranging != null) {
         if (arranging == null) return@remember null
-        val spans = cells.map { it.span }
-        cells.mapIndexed { i, cell ->
+        val itemCells = cells.take(items.size)
+        val spans = itemCells.map { it.span }
+        itemCells.mapIndexed { i, cell ->
             Moves(
                 left = nextMove(spans, columns, i, -1),
                 right = nextMove(spans, columns, i, 1),
-                up = dropIndex(cells, i, cell.column, cell.row - 1),
-                down = if (i == cells.lastIndex) null else dropIndex(cells, i, cell.column, cell.row + cell.span.rows),
+                up = dropIndex(itemCells, i, cell.column, cell.row - 1),
+                down = if (i == itemCells.lastIndex) null
+                else dropIndex(itemCells, i, cell.column, cell.row + cell.span.rows),
             )
         }
     }
@@ -103,15 +110,17 @@ fun TileGrid(
                             val name = arranging.nameOf(item)
                             fun move(to: Int?) = to?.let { { arranging.onMove(item, items[it]) } }
                             MoveArrows(name, moves[i], ::move)
-                            if (item is Widget && cell.span != Span(1, 1)) {
+                            if (item is Sized && item.canResize) {
                                 Button({ arranging.onResize(item) }, Modifier.align(Alignment.Center)) {
-                                    Text("Change size", fontSize = 18.sp)
+                                    // A single tile only has room for a short word between its arrows.
+                                    Text(if (cell.span == Span(1, 1)) "Size" else "Change size", fontSize = 18.sp)
                                 }
                             }
                         }
                     }
                 }
             }
+            if (last != null) Box(propagateMinConstraints = true) { last() }
         },
     ) { measurables, constraints ->
         val width = (constraints.maxWidth - gap * (columns - 1)) / columns

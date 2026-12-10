@@ -7,12 +7,16 @@ Android 8 or newer.
   more below. The clock and SOS button stay at the top.
 - **People:** tapping a photo asks first, then starts a phone call, WhatsApp voice or video call, or WhatsApp chat.
 - **Web pages:** open in Chrome, or the usual browser if Chrome isn't installed. Add one by typing the address, or from
-  Chrome with Share > Add to home page.
-- **Widgets:** any installed app's widgets, in any size.
-- **Arranging:** in settings, Home page > Move things around shows arrows on the page itself, and a size button on
-  widgets. Nothing on the home page reacts to being pressed and held, so it can't be changed by accident.
-- **Volume and brightness:** an optional bar across the page with big Quieter, Louder, Darker and Brighter buttons.
-  Quieter stops short of silent. Brightness needs "Modify system settings" allowed once, which settings ask for.
+  Chrome with Share > Add to home page. Each shows the site's own icon unless you choose a photo. Fetching those
+  icons is the only thing the launcher uses the internet for.
+- **Widgets:** any installed app's widgets, in any size. Change the size later with the Size button in settings.
+- **Editing the page:** Edit the home screen, at the top of settings, shows arrows on the page itself and a size
+  button on widgets. Changing a size goes back to editing, and Save and finish leaves it. Nothing on the home page
+  reacts to being pressed and held, so it can't be changed by accident.
+- **Volume and brightness:** optional big Quieter, Louder, Darker and Brighter buttons: on the page at any size, fixed
+  at the top under the clock, or behind a tile that opens them full screen. Quieter stops short of silent, and you
+  can set how quiet Quieter and how dark Darker can go. Brightness needs "Modify system settings" allowed once, which settings ask for.
+- **All apps:** an optional tile at the end of the page that opens a list of every app.
 - **Icon size:** five sizes, in settings under Display and battery. Photos and widgets change with it.
 - **SOS button:** hold for 1.5 seconds, then a 5 second countdown that can be cancelled. It contacts one person by phone
   or WhatsApp, and tries the other ways if the chosen one can't start.

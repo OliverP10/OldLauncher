@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Only to fetch the icons of web pages put on the home page. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- For the brightness buttons. The carer allows it on a page of Android's settings. -->
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"

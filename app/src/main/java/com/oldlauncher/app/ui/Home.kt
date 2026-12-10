@@ -29,12 +29,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -80,6 +83,9 @@ import com.oldlauncher.app.BatteryAlert
 import com.oldlauncher.app.BatteryInfo
 import com.oldlauncher.app.Config
 import com.oldlauncher.app.Controls
+import com.oldlauncher.app.ControlsPlace
+import com.oldlauncher.app.R
+import com.oldlauncher.app.Sized
 import com.oldlauncher.app.HomeItem
 import com.oldlauncher.app.Method
 import com.oldlauncher.app.Person
@@ -97,7 +103,6 @@ import java.util.Date
 import java.util.Locale
 
 private const val SOS_HOLD_MS = 1500L
-private const val MAX_WIDGET_ROWS = 8
 val TileGap = 12.dp
 
 /** Lets the last row scroll clear of the bottom of the screen. */
@@ -123,10 +128,12 @@ fun HomeScreen(
     onLink: (WebLink) -> Unit,
     onAllApps: () -> Unit,
     onSettings: () -> Unit,
-    onResize: (Widget) -> Unit,
-    onResized: (Widget) -> Unit,
+    onControls: () -> Unit,
+    onResize: (Sized) -> Unit,
+    onResized: (Sized) -> Unit,
     onMove: (HomeItem, HomeItem) -> Unit,
-    onDone: () -> Unit,
+    onResizeDone: () -> Unit,
+    onSave: () -> Unit,
     onSos: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -139,17 +146,32 @@ fun HomeScreen(
     var moved by remember(arranging) { mutableStateOf<String?>(null) }
     // Apps that have been uninstalled are left out, so there is never a button that does nothing.
     val shown = config.items.filter { it !is AppLink || apps.findSaved(it.id) != null }
+        .filterNot { it is Controls && it.place == ControlsPlace.TOP }
+    val topControls = config.items.any { it is Controls && it.place == ControlsPlace.TOP }
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         // Normal tiles go at least two across, even on a narrow phone. Bigger ones may need the full width.
         val fewest = if (config.iconScale > 1f) 1 else 2
+        val pageWidth = maxWidth
         val columns = ((maxWidth + TileGap) / (TILE_DP * config.iconScale).dp).toInt().coerceAtLeast(fewest)
-        val widget = config.items.find { it.id == resizing } as? Widget
+        val sized = config.items.find { it.id == resizing } as? Sized
         Column {
             Header(battery, showSos = config.sosPerson != null, onSettings, onSos)
             // At the top, as some tablets draw their Back and Home buttons over the bottom of the page.
-            if (widget != null) ResizeBar(widget, columns, onResized, onDone)
-            if (arranging) PageBar("Use the arrows to move things", onDone) { }
+            if (sized != null) ResizeBar(sized, sized.title(context, apps), columns, onResized, onResizeDone)
+            if (arranging) {
+                PageBar(
+                    "Use the arrows to move things. Change size makes a widget bigger or smaller.",
+                    onSave, "Save and finish",
+                ) { }
+            }
+            if (topControls && sized == null && !arranging) {
+                // Side by side on a tablet, one above the other on a phone.
+                ControlsTile(
+                    config.lowestVolume, config.lowestBrightness,
+                    Modifier.fillMaxWidth().padding(top = TileGap).height(if (pageWidth >= 640.dp) 120.dp else 210.dp),
+                )
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical = TileGap),
@@ -171,6 +193,15 @@ fun HomeScreen(
                             onMove = { item, to -> moved = item.id; onMove(item, to) },
                             onResize = onResize,
                         ),
+                        last = if (!config.showAllApps || arranging) null else ({
+                            Tile(onAllApps, "All apps", config.iconScale) {
+                                Icon(
+                                    painterResource(R.drawable.ic_apps), contentDescription = null,
+                                    modifier = Modifier.fillMaxHeight(0.8f).aspectRatio(1f),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }),
                     ) { item ->
                         when (item) {
                             is Person -> Tile({ onPerson(item) }, item.name, config.iconScale) {
@@ -182,46 +213,26 @@ fun HomeScreen(
                                 }
                             }
                             is WebLink -> Tile({ onLink(item) }, item.name, config.iconScale) {
-                                Picture(item.photo, null, Modifier.fillMaxHeight().aspectRatio(1f))
+                                Picture(item.photo, null, Modifier.fillMaxHeight().aspectRatio(1f), item.icon)
                             }
                             is Widget -> WidgetTile(item)
-                            is Controls -> ControlsTile()
+                            is Controls -> if (item.place == ControlsPlace.TILE) {
+                                Tile(onControls, "Volume and brightness", config.iconScale) { ControlsPicture() }
+                            } else {
+                                ControlsTile(config.lowestVolume, config.lowestBrightness)
+                            }
                         }
-                    }
-                    if (config.showAllApps) {
-                        BigButton(
-                            "All apps", onAllApps,
-                            container = MaterialTheme.colorScheme.surfaceVariant,
-                            content = MaterialTheme.colorScheme.onSurface,
-                        )
                     }
                     Spacer(Modifier.height(BottomSpace))
                 }
                 // Not for the blank space at the end, as then there is nothing more to see.
                 val bottomSpace = with(LocalDensity.current) { (BottomSpace + TileGap * 2).roundToPx() }
-                if (widget == null && scroll.maxValue - scroll.value > bottomSpace) {
+                if (sized == null && scroll.maxValue - scroll.value > bottomSpace) {
                     MoreButton(Modifier.align(Alignment.BottomCenter)) {
                         scope.launch { scroll.animateScrollTo(scroll.value + scroll.viewportSize * 3 / 4) }
                     }
                 }
             }
-        }
-    }
-}
-
-/** Shows there is more below, and gets there without needing to swipe. */
-@Composable
-private fun MoreButton(modifier: Modifier, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.padding(bottom = 8.dp),
-        shape = TileShape,
-        color = MaterialTheme.colorScheme.onBackground,
-        contentColor = MaterialTheme.colorScheme.background,
-    ) {
-        Row(Modifier.padding(horizontal = 22.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("More", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(32.dp))
         }
     }
 }
@@ -248,23 +259,23 @@ private fun Tile(onClick: () -> Unit, label: String, iconScale: Float, picture: 
     }
 }
 
-/** Buttons that change a widget's size while it stays in view. */
+/** Buttons that change a widget's size, or the volume and brightness buttons', while it stays in view. */
 @Composable
-private fun ResizeBar(widget: Widget, pageColumns: Int, onResized: (Widget) -> Unit, onDone: () -> Unit) {
-    // What is on screen, so that "Narrower" does something straight away for a widget that was too wide to fit.
-    val columns = widget.columns.coerceAtMost(pageColumns)
-    val rows = widget.rows
-    PageBar(null, onDone) {
-        BarButton("Narrower", columns > 1) { onResized(widget.copy(columns = columns - 1)) }
-        BarButton("Wider", columns < pageColumns) { onResized(widget.copy(columns = columns + 1)) }
-        BarButton("Shorter", rows > 1) { onResized(widget.copy(columns = columns, rows = rows - 1)) }
-        BarButton("Taller", rows < MAX_WIDGET_ROWS) { onResized(widget.copy(columns = columns, rows = rows + 1)) }
+private fun ResizeBar(item: Sized, name: String, pageColumns: Int, onResized: (Sized) -> Unit, onDone: () -> Unit) {
+    // What is on screen, so that "Narrower" does something straight away for one that was too wide to fit.
+    val columns = item.columns.coerceAtMost(pageColumns)
+    val rows = item.rows
+    PageBar("Size of $name", onDone, "Done") {
+        BarButton("Narrower", columns > item.minColumns) { onResized(item.resized(columns - 1, rows)) }
+        BarButton("Wider", columns < pageColumns) { onResized(item.resized(columns + 1, rows)) }
+        BarButton("Shorter", rows > 1) { onResized(item.resized(columns, rows - 1)) }
+        BarButton("Taller", rows < item.maxRows) { onResized(item.resized(columns, rows + 1)) }
     }
 }
 
 /** Sits above the page while it is being changed. */
 @Composable
-private fun PageBar(hint: String?, onDone: () -> Unit, buttons: @Composable () -> Unit) = Surface(
+private fun PageBar(hint: String?, onDone: () -> Unit, doneText: String, buttons: @Composable () -> Unit) = Surface(
     Modifier.fillMaxWidth().padding(top = 8.dp),
     shape = TileShape,
     color = MaterialTheme.colorScheme.surface,
@@ -274,7 +285,7 @@ private fun PageBar(hint: String?, onDone: () -> Unit, buttons: @Composable () -
         if (hint != null) Text(hint, fontSize = 17.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
             buttons()
-            Button(onDone, Modifier.heightIn(min = 56.dp)) { Text("Done", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            Button(onDone, Modifier.heightIn(min = 56.dp)) { Text(doneText, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -481,30 +492,77 @@ fun CallScreen(person: Person, onCall: () -> Unit, onCancel: () -> Unit) {
 
 @Composable
 fun AllAppsScreen(apps: List<AppEntry>, iconScale: Float, onApp: (AppEntry) -> Unit, onBack: () -> Unit) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         TopBar("All apps", onBack)
-        LazyColumn(
-            Modifier.widthIn(max = ReadingWidth).fillMaxSize().padding(horizontal = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            items(apps, key = { it.component }) { app ->
-                Surface(
-                    onClick = { onApp(app) },
-                    shape = TileShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                Modifier.fillMaxSize().scrollBar {
+                    val info = list.layoutInfo
+                    val shown = info.visibleItemsInfo.size
+                    Triple(list.firstVisibleItemIndex, info.totalItemsCount - shown, shown)
+                }
+                    .padding(horizontal = 14.dp),
+                state = list,
+                contentPadding = PaddingValues(bottom = MoreButtonSpace),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                items(apps, key = { it.component }) { app ->
+                    Surface(
+                        onClick = { onApp(app) },
+                        modifier = Modifier.widthIn(max = ReadingWidth),
+                        shape = TileShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     ) {
-                        AppIcon(app.icon, Modifier.size(60.dp * iconScale))
-                        Text(app.label, fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            AppIcon(app.icon, Modifier.size(60.dp * iconScale))
+                            Text(app.label, fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
+            if (list.canScrollForward) {
+                MoreButton(Modifier.align(Alignment.BottomCenter)) {
+                    scope.launch { list.animateScrollBy(list.layoutInfo.viewportSize.height * 0.75f) }
+                }
+            }
         }
+    }
+}
+
+/** For the tile that opens the volume and brightness buttons. */
+@Composable
+private fun ControlsPicture() = Row(
+    Modifier.fillMaxHeight(0.8f),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+) {
+    val tint = MaterialTheme.colorScheme.primary
+    Icon(painterResource(R.drawable.ic_volume), null, Modifier.fillMaxHeight(0.75f).aspectRatio(1f), tint = tint)
+    Icon(painterResource(R.drawable.ic_brightness), null, Modifier.fillMaxHeight(0.75f).aspectRatio(1f), tint = tint)
+}
+
+/** The volume and brightness buttons on a screen of their own, opened from their tile. */
+@Composable
+fun ControlsScreen(lowestVolume: Int, lowestBrightness: Int, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Volume and brightness", onBack)
+        ControlsTile(
+            lowestVolume, lowestBrightness,
+            Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 520.dp).padding(16.dp),
+            stacked = true,
+        )
+        BigButton(
+            "Done", onBack, Modifier.padding(16.dp),
+            container = MaterialTheme.colorScheme.surfaceVariant, content = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
