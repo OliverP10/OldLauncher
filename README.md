@@ -49,3 +49,7 @@ To build it yourself instead:
 
 Kotlin and Jetpack Compose, one module. `Config.kt` holds the settings, `Reach.kt` calls and WhatsApp, `Widgets.kt`
 widgets, `Sos.kt` the SOS, and `ui/` the screens. Run the tests with `.\gradlew.bat testDebugUnitTest`.
+
+To build a signed release APK, put a `keystore.properties` next to `settings.gradle.kts` with `storeFile`,
+`storePassword`, `keyAlias` and `keyPassword`, then run `.\gradlew.bat assembleRelease`. Without that file the release
+build comes out unsigned. The key file and `keystore.properties` are never added to git.
