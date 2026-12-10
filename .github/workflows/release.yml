@@ -1,0 +1,78 @@
+# Builds, tests and signs the app on GitHub.
+#
+# Pushing a tag such as v1.3 publishes a release with OldLauncher.apk attached. Running it by hand, from the
+# Actions tab, only builds the APK and keeps it with the run, to check that a build works.
+#
+# The signing key comes from these repository secrets:
+#   KEYSTORE_BASE64    release.jks, base64 encoded
+#   KEYSTORE_PASSWORD  the password of the key store, and of the key in it
+#   KEY_ALIAS          the key's name in the key store
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Put the signing key in place
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::The KEYSTORE_BASE64 secret is missing, so the APK can't be signed."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > release.jks
+          {
+            echo "storeFile=release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+          } > keystore.properties
+
+      - name: Test and build
+        run: ./gradlew testDebugUnitTest assembleRelease
+
+      - name: Name the APK
+        run: cp app/build/outputs/apk/release/app-release.apk OldLauncher.apk
+
+      - name: Keep the APK with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: OldLauncher
+          path: OldLauncher.apk
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # A release written by hand first keeps its notes, and gets the APK added.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" OldLauncher.apk --clobber
+          else
+            gh release create "$TAG" OldLauncher.apk --title "OldLauncher ${TAG#v}" --generate-notes --latest
+          fi
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f release.jks keystore.properties

@@ -57,3 +57,17 @@ widgets, `Sos.kt` the SOS, and `ui/` the screens. Run the tests with `.\gradlew.
 To build a signed release APK, put a `keystore.properties` next to `settings.gradle.kts` with `storeFile`,
 `storePassword`, `keyAlias` and `keyPassword`, then run `.\gradlew.bat assembleRelease`. Without that file the release
 build comes out unsigned. The key file and `keystore.properties` are never added to git.
+
+### Releasing
+
+GitHub builds and publishes releases itself, using the workflow in `.github/workflows/release.yml`. Raise
+`versionCode` and `versionName` in `app/build.gradle.kts`, commit, then push a tag such as `v1.3`:
+
+```
+git tag v1.3
+git push origin v1.3
+```
+
+It runs the tests, builds the APK, signs it and publishes a release with `OldLauncher.apk` attached. To write the
+release notes yourself, create the release on GitHub first and then push the tag. The signing key is kept in the
+repository's secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD` and `KEY_ALIAS`.
