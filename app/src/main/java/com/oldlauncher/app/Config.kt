@@ -1,0 +1,185 @@
+package com.oldlauncher.app
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** How tapping a person, or pressing SOS, gets in touch. */
+enum class Method(val label: String) {
+    PHONE("Phone call"),
+    WHATSAPP_CALL("WhatsApp voice call"),
+    WHATSAPP_VIDEO("WhatsApp video call"),
+    WHATSAPP_MESSAGE("WhatsApp message"),
+    ;
+
+    val isWhatsAppCall get() = this == WHATSAPP_CALL || this == WHATSAPP_VIDEO
+}
+
+/** Something on the home page. */
+sealed interface HomeItem {
+    val id: String
+}
+
+/** [photo] is a file name inside the app's private photo folder. */
+data class Person(
+    override val id: String,
+    val name: String,
+    val number: String,
+    val photo: String? = null,
+    val method: Method = Method.PHONE,
+) : HomeItem
+
+/** [id] is the app's flattened component name. */
+data class AppLink(override val id: String) : HomeItem
+
+data class WebLink(
+    override val id: String,
+    val name: String,
+    val url: String,
+    val photo: String? = null,
+) : HomeItem
+
+/** [columns] and [rows] are its size, counted in ordinary tiles. */
+data class Widget(
+    override val id: String,
+    val widgetId: Int,
+    val columns: Int,
+    val rows: Int,
+) : HomeItem
+
+/** Big Quieter, Louder, Darker and Brighter buttons, across the whole page. There is only ever one. */
+data class Controls(override val id: String = CONTROLS_ID) : HomeItem
+
+const val CONTROLS_ID = "controls"
+
+const val DEFAULT_SOS_MESSAGE = "This is an SOS. I need help. Please call me or come to me."
+
+/** Everything the carer can set. */
+data class Config(
+    /** The home page, from top to bottom. */
+    val items: List<HomeItem> = emptyList(),
+    val showAllApps: Boolean = false,
+    /** Packages left out of the All apps list. */
+    val hiddenPackages: Set<String> = emptySet(),
+    val sosPersonId: String? = null,
+    val sosMethod: Method = Method.WHATSAPP_CALL,
+    val sosMessage: String = DEFAULT_SOS_MESSAGE,
+    val batteryThreshold: Int = 20,
+    val textScale: Float = 1.2f,
+    /** Makes the home page's tiles bigger or smaller, along with the icons and photos in them. */
+    val iconScale: Float = 1f,
+    val dark: Boolean = false,
+) {
+    val people: List<Person> get() = items.filterIsInstance<Person>()
+    val sosPerson: Person? get() = people.find { it.id == sosPersonId }
+
+    /** Replaces the item with the same id, or adds it to the end of the page. */
+    fun with(item: HomeItem): Config =
+        if (items.any { it.id == item.id }) copy(items = items.map { if (it.id == item.id) item else it })
+        else copy(items = items + item)
+
+    fun without(id: String): Config =
+        copy(items = items.filterNot { it.id == id }, sosPersonId = sosPersonId.takeIf { it != id })
+
+    /** Puts one item where another is. The ones in between shift along. */
+    fun withMoved(id: String, toId: String): Config {
+        val from = items.indexOfFirst { it.id == id }
+        val to = items.indexOfFirst { it.id == toId }
+        return if (from < 0 || to < 0) this else copy(items = items.moved(from, to - from))
+    }
+
+    fun toJson(): String = JSONObject().apply {
+        put("items", JSONArray(items.map(::itemToJson)))
+        put("showAllApps", showAllApps)
+        put("hiddenPackages", JSONArray(hiddenPackages.toList()))
+        putOpt("sosPersonId", sosPersonId)
+        put("sosMethod", sosMethod.name)
+        put("sosMessage", sosMessage)
+        put("batteryThreshold", batteryThreshold)
+        put("textScale", textScale.toDouble())
+        put("iconScale", iconScale.toDouble())
+        put("dark", dark)
+    }.toString()
+
+    companion object {
+        fun fromJson(text: String): Config {
+            val o = JSONObject(text)
+            val d = Config()
+            val saved = o.optJSONArray("items")
+            return Config(
+                items = saved?.objects()?.mapNotNull(::itemFromJson) ?: firstVersionItems(o),
+                // The first version always had this list. It is now optional, and off to begin with.
+                showAllApps = if (saved == null) d.showAllApps else o.optBoolean("showAllApps", d.showAllApps),
+                hiddenPackages = o.optJSONArray("hiddenPackages").strings().toSet(),
+                sosPersonId = o.stringOrNull("sosPersonId") ?: o.stringOrNull("sosCallId"),
+                sosMethod = methodOf(o.optString("sosMethod"), if (o.has("sosCallId")) Method.PHONE else d.sosMethod),
+                sosMessage = o.stringOrNull("sosMessage") ?: d.sosMessage,
+                batteryThreshold = o.optInt("batteryThreshold", d.batteryThreshold),
+                textScale = o.optDouble("textScale", d.textScale.toDouble()).toFloat(),
+                iconScale = o.optDouble("iconScale", d.iconScale.toDouble()).toFloat(),
+                dark = o.optBoolean("dark", d.dark),
+            )
+        }
+
+        /** The first version kept people and apps in separate lists. */
+        private fun firstVersionItems(o: JSONObject): List<HomeItem> =
+            o.optJSONArray("contacts").objects().map(::personFromJson) +
+                o.optJSONArray("homeApps").strings().map(::AppLink)
+
+        private fun itemToJson(item: HomeItem): JSONObject = JSONObject().put("id", item.id).apply {
+            when (item) {
+                is Person -> put("type", "person").put("name", item.name).put("number", item.number)
+                    .putOpt("photo", item.photo).put("method", item.method.name)
+                is AppLink -> put("type", "app")
+                is WebLink -> put("type", "link").put("name", item.name).put("url", item.url)
+                    .putOpt("photo", item.photo)
+                is Widget -> put("type", "widget").put("widgetId", item.widgetId)
+                    .put("columns", item.columns).put("rows", item.rows)
+                is Controls -> put("type", "controls")
+            }
+        }
+
+        private fun itemFromJson(o: JSONObject): HomeItem? = when (o.optString("type")) {
+            "person" -> personFromJson(o)
+            "app" -> AppLink(o.getString("id"))
+            "link" -> WebLink(o.getString("id"), o.getString("name"), o.getString("url"), o.stringOrNull("photo"))
+            "widget" -> Widget(o.getString("id"), o.getInt("widgetId"), o.getInt("columns"), o.getInt("rows"))
+            "controls" -> Controls(o.getString("id"))
+            else -> null
+        }
+
+        private fun personFromJson(o: JSONObject) = Person(
+            id = o.getString("id"),
+            name = o.getString("name"),
+            number = o.getString("number"),
+            photo = o.stringOrNull("photo"),
+            method = methodOf(o.optString("method"), Method.PHONE),
+        )
+
+        private fun methodOf(name: String, default: Method) = Method.entries.find { it.name == name } ?: default
+        private fun JSONObject.stringOrNull(key: String) = if (isNull(key)) null else getString(key)
+        private fun JSONArray?.strings() = this?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
+        private fun JSONArray?.objects() = this?.let { a -> List(a.length()) { a.getJSONObject(it) } }.orEmpty()
+    }
+}
+
+/** Returns the list with the item at [index] moved by [by] places, or unchanged if it can't move. */
+fun <T> List<T>.moved(index: Int, by: Int): List<T> {
+    val target = index + by
+    if (index !in indices || target !in indices) return this
+    return toMutableList().apply { add(target, removeAt(index)) }
+}
+
+/** Keeps only characters that can be dialled. */
+fun cleanNumber(raw: String): String = raw.filter { it.isDigit() || it in "+*#" }
+
+private val webAddress = Regex("""https?://[^\s/?#]+\.[^\s/?#]+(?:[/?#]\S*)?""", RegexOption.IGNORE_CASE)
+
+/** Turns what someone typed, such as "bbc.co.uk/news", into a full web address. Null if it isn't one. */
+fun cleanUrl(raw: String): String? {
+    val text = raw.trim()
+    val full = if (text.contains("://")) text else "https://$text"
+    return full.takeIf { webAddress.matches(it) }
+}
+
+/** Finds the web address in text shared from a browser. */
+fun urlIn(text: String): String? = webAddress.find(text)?.value

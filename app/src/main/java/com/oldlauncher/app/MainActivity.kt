@@ -1,0 +1,272 @@
+package com.oldlauncher.app
+
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.oldlauncher.app.ui.AllAppsScreen
+import com.oldlauncher.app.ui.CallScreen
+import com.oldlauncher.app.ui.HomeScreen
+import com.oldlauncher.app.ui.LauncherTheme
+import com.oldlauncher.app.ui.SettingsScreen
+import com.oldlauncher.app.ui.SosScreen
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+sealed interface Screen {
+    data object Home : Screen
+    data object AllApps : Screen
+    data class Call(val person: Person) : Screen
+
+    /** The home page, with buttons to change the size of one widget. */
+    data class Resize(val itemId: String) : Screen
+
+    /** The home page, with its tiles ready to be moved around. */
+    data object Arrange : Screen
+
+    /** [link] is a web page shared from a browser, ready to be added. */
+    data class Settings(val link: WebLink? = null) : Screen
+}
+
+private class NewWidget(val id: Int, val info: AppWidgetProviderInfo)
+
+class Navigation : ViewModel() {
+    var screen by mutableStateOf<Screen>(Screen.Home)
+    var homePresses by mutableIntStateOf(0)
+    var leftAt = 0L
+}
+
+class MainActivity : ComponentActivity() {
+    private val nav: Navigation by viewModels()
+
+    /** The widget being added, while Android or the widget's app is asking about it. */
+    private var newWidget: NewWidget? = null
+
+    private val askToBind = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) configureNewWidget() else dropNewWidget()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        app.widgets.prune(app.store.config.value)
+        if (savedInstanceState == null) takeSharedLink(intent)
+        setContent { Launcher() }
+    }
+
+    /** Pressing the Home button always leads back to the top of the home page, and closes settings. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (takeSharedLink(intent)) return
+        nav.screen = Screen.Home
+        nav.homePresses++
+    }
+
+    /** Handles "Add to home page" in a browser's share menu. */
+    private fun takeSharedLink(intent: Intent): Boolean {
+        if (intent.action != Intent.ACTION_SEND) return false
+        val url = intent.getStringExtra(Intent.EXTRA_TEXT)?.let(::urlIn)
+        if (url == null) {
+            Toast.makeText(this, "There is no web address in that", Toast.LENGTH_LONG).show()
+            return true
+        }
+        val name = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
+        val link = WebLink(UUID.randomUUID().toString(), name, url)
+        openSettings(link)
+        nav.leftAt = SystemClock.elapsedRealtime() // So that coming back after a while doesn't close this again.
+        return true
+    }
+
+    private fun openSettings(link: WebLink? = null) {
+        app.store.markSetUp()
+        nav.screen = Screen.Settings(link)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Short trips out, such as choosing a photo, may come back to settings. Longer ones close them.
+        val away = SystemClock.elapsedRealtime() - nav.leftAt
+        if (nav.leftAt > 0 && away > CLOSE_SETTINGS_MS) nav.screen = Screen.Home
+        app.apps.refresh()
+        app.battery.launcherVisible = true
+        app.widgets.startListening()
+    }
+
+    override fun onStop() {
+        nav.leftAt = SystemClock.elapsedRealtime()
+        app.battery.launcherVisible = false
+        app.widgets.stopListening()
+        super.onStop()
+    }
+
+    // Adding a widget takes up to three steps: Android's permission, the widget's own setup, then the page.
+
+    private fun addWidget(info: AppWidgetProviderInfo) {
+        val widget = NewWidget(app.widgets.allocate(), info)
+        newWidget = widget
+        if (app.widgets.bind(widget.id, info)) configureNewWidget()
+        else askToBind.launch(app.widgets.bindQuestion(widget.id, info))
+    }
+
+    private fun configureNewWidget() {
+        val widget = newWidget ?: return
+        if (!app.widgets.mustConfigure(widget.info)) return placeNewWidget()
+        try {
+            app.widgets.configure(this, widget.id, CONFIGURE_WIDGET)
+        } catch (e: ActivityNotFoundException) {
+            widgetFailed(e)
+        } catch (e: SecurityException) {
+            widgetFailed(e)
+        }
+    }
+
+    private fun widgetFailed(e: Exception) {
+        Log.w("MainActivity", "Widget setup could not open", e)
+        Toast.makeText(this, "That widget couldn't be added", Toast.LENGTH_LONG).show()
+        dropNewWidget()
+    }
+
+    @Deprecated("Widget setup screens can only answer this way")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == CONFIGURE_WIDGET) if (resultCode == RESULT_OK) placeNewWidget() else dropNewWidget()
+    }
+
+    private fun placeNewWidget() {
+        val widget = newWidget ?: return
+        newWidget = null
+        val size = app.widgets.startingSpan(widget.info, app.store.config.value.iconScale)
+        val item = Widget("widget:${widget.id}", widget.id, size.columns, size.rows)
+        app.store.update { it.with(item) }
+        nav.screen = Screen.Resize(item.id)
+    }
+
+    private fun dropNewWidget() {
+        newWidget?.let { app.widgets.delete(it.id) }
+        newWidget = null
+    }
+
+    private fun contact(person: Person) {
+        lifecycleScope.launch {
+            val started = Reach.start(this@MainActivity, person, person.method) ||
+                // Better to open the chat than do nothing, if WhatsApp hasn't listed this person for calls yet.
+                person.method.isWhatsAppCall && Reach.start(this@MainActivity, person, Method.WHATSAPP_MESSAGE)
+            if (!started) {
+                Toast.makeText(this@MainActivity, "${person.name} can't be called from here", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    @Composable
+    private fun Launcher() {
+        val store = app.store
+        val config by store.config.collectAsStateWithLifecycle()
+        val setUp by store.setUp.collectAsStateWithLifecycle()
+        val apps by app.apps.all.collectAsStateWithLifecycle()
+        val battery by app.battery.info.collectAsStateWithLifecycle()
+        val sos by app.sos.state.collectAsStateWithLifecycle()
+        val screen = nav.screen
+        val home = { nav.screen = Screen.Home }
+        val sosShowing = sos !is SosState.Idle
+
+        LaunchedEffect(config.dark, sosShowing) {
+            val clear = android.graphics.Color.TRANSPARENT
+            val style =
+                if (config.dark || sosShowing) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+            enableEdgeToEdge(style, style)
+        }
+        LaunchedEffect(sosShowing) {
+            if (sosShowing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        // Carers get normal-sized text, as settings hold far more than the home page does.
+        val scale = if (screen is Screen.Settings && !sosShowing) 1f else config.textScale
+        LauncherTheme(config.dark, scale) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                // Replaces the other screens, so a screen reader can't wander off into them.
+                if (sosShowing) {
+                    BackHandler { } // Only the buttons on the SOS screen can close it.
+                    SosScreen(sos, config, onRetry = app.sos::retry, onClose = app.sos::close)
+                    return@Surface
+                }
+                // There is nothing behind a home screen, so Back never leaves it.
+                BackHandler { home() }
+                Box(Modifier.safeDrawingPadding()) {
+                    when (screen) {
+                        Screen.Home, Screen.Arrange, is Screen.Resize -> HomeScreen(
+                            config = config,
+                            apps = apps,
+                            battery = battery,
+                            needsSetup = !setUp,
+                            resizing = (screen as? Screen.Resize)?.itemId,
+                            arranging = screen == Screen.Arrange,
+                            homePresses = nav.homePresses,
+                            onPerson = { nav.screen = Screen.Call(it) },
+                            onApp = app.apps::launch,
+                            onLink = { openWebPage(this@MainActivity, it.url) },
+                            onAllApps = { nav.screen = Screen.AllApps },
+                            onSettings = { openSettings() },
+                            onResize = { nav.screen = Screen.Resize(it.id) },
+                            onResized = { item -> store.update { it.with(item) } },
+                            onMove = { item, to -> store.update { it.withMoved(item.id, to.id) } },
+                            onDone = home,
+                            onSos = app.sos::start,
+                        )
+                        Screen.AllApps -> AllAppsScreen(
+                            apps = apps.filter { it.packageName !in config.hiddenPackages },
+                            iconScale = config.iconScale,
+                            onApp = { home(); app.apps.launch(it) },
+                            onBack = home,
+                        )
+                        is Screen.Call -> CallScreen(
+                            person = screen.person,
+                            onCall = { home(); contact(screen.person) },
+                            onCancel = home,
+                        )
+                        is Screen.Settings -> SettingsScreen(
+                            config = config,
+                            apps = apps,
+                            sharedLink = screen.link,
+                            onAddWidget = ::addWidget,
+                            onResize = { nav.screen = Screen.Resize(it.id) },
+                            onArrange = { nav.screen = Screen.Arrange },
+                            onBack = home,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val CLOSE_SETTINGS_MS = 120_000L
+        const val CONFIGURE_WIDGET = 1001
+    }
+}

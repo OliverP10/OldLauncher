@@ -1,0 +1,53 @@
+package com.oldlauncher.app
+
+import android.content.Context
+import android.util.Log
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Holds the launcher's settings in private storage. */
+class Store(context: Context) {
+    private val prefs = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+
+    private val _config = MutableStateFlow(load())
+    val config: StateFlow<Config> = _config.asStateFlow()
+
+    private val _setUp = MutableStateFlow(prefs.getBoolean("setUp", false))
+
+    /** Whether settings have ever been opened. */
+    val setUp: StateFlow<Boolean> = _setUp.asStateFlow()
+
+    init {
+        // Earlier versions kept settings behind a PIN, chosen the first time they were opened.
+        if (prefs.contains("pin")) {
+            prefs.edit { listOf("pin", "pinFailures", "pinLockedUntil").forEach(::remove) }
+            markSetUp()
+        }
+    }
+
+    fun markSetUp() {
+        prefs.edit { putBoolean("setUp", true) }
+        _setUp.value = true
+    }
+
+    /** True until the home screen has been given its starting set of apps. */
+    val needsStarterApps: Boolean get() = !prefs.getBoolean("seeded", false)
+
+    fun markSeeded() = prefs.edit { putBoolean("seeded", true) }
+
+    @Synchronized
+    fun update(change: (Config) -> Config) {
+        val next = change(_config.value)
+        _config.value = next
+        prefs.edit { putString("config", next.toJson()) }
+    }
+
+    private fun load(): Config {
+        val text = prefs.getString("config", null) ?: return Config()
+        return runCatching { Config.fromJson(text) }
+            .onFailure { Log.e("Store", "Saved settings could not be read", it) }
+            .getOrDefault(Config())
+    }
+}

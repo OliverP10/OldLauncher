@@ -1,0 +1,4 @@
+<resources>
+    <style name="Theme.OldLauncher" parent="android:Theme.Material.Light.NoActionBar" />
+    <color name="icon_background">#14532D</color>
+</resources>

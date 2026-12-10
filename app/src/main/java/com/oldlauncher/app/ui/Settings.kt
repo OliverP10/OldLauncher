@@ -1,0 +1,265 @@
+package com.oldlauncher.app.ui
+
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.oldlauncher.app.AppEntry
+import com.oldlauncher.app.CRITICAL_BATTERY
+import com.oldlauncher.app.Config
+import com.oldlauncher.app.HomeItem
+import com.oldlauncher.app.WebLink
+import com.oldlauncher.app.Widget
+import com.oldlauncher.app.app
+import com.oldlauncher.app.deviceName
+
+/** A page of settings. Each names the page its Back button leads to. */
+sealed class Page(val parent: Page?) {
+    data object Menu : Page(null)
+    data object HomePage : Page(Menu)
+    data object AddApp : Page(HomePage)
+    data object AddWidget : Page(HomePage)
+    data class Edit(val item: HomeItem) : Page(HomePage)
+    data object Sos : Page(Menu)
+    data object AllApps : Page(Menu)
+    data object Display : Page(Menu)
+}
+
+@Composable
+fun SettingsScreen(
+    config: Config,
+    apps: List<AppEntry>,
+    sharedLink: WebLink?,
+    onAddWidget: (AppWidgetProviderInfo) -> Unit,
+    onResize: (Widget) -> Unit,
+    onArrange: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var page by remember(sharedLink) { mutableStateOf(sharedLink?.let { Page.Edit(it) } ?: Page.Menu) }
+    val back = { page.parent?.let { page = it } ?: onBack() }
+    BackHandler { back() }
+    when (val current = page) {
+        Page.Menu -> Menu(config, { page = it }, back)
+        Page.HomePage -> HomePageSettings(config, apps, { page = it }, onArrange, back)
+        Page.AddApp -> AddAppScreen(config, apps, back)
+        Page.AddWidget -> AddWidgetScreen({ back(); onAddWidget(it) }, back)
+        is Page.Edit -> {
+            val isNew = config.items.none { it.id == current.item.id }
+            EditItemScreen(current.item, isNew, apps, onResize, back)
+        }
+        Page.Sos -> SosSettings(config, back)
+        Page.AllApps -> AllAppsSettings(config, apps, back)
+        Page.Display -> DisplaySettings(config, back)
+    }
+}
+
+@Composable
+private fun Menu(config: Config, open: (Page) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    ScrollScreen("Carer settings", onBack) {
+        SetupChecklist(config)
+        Heading("Layout")
+        SettingRow("Home page", "Add and arrange people, apps, web pages and widgets", onClick = { open(Page.HomePage) })
+        SettingRow(
+            "SOS button",
+            config.sosPerson?.let { "${it.name}, ${config.sosMethod.label}" } ?: "Not set up, so the button is hidden",
+            onClick = { open(Page.Sos) },
+        )
+        SettingRow(
+            "All apps list", if (config.showAllApps) "Choose which apps appear" else "Turned off",
+            onClick = { open(Page.AllApps) },
+        )
+        SettingRow("Display and battery", "Icon size, text size, colours, low battery warning", onClick = { open(Page.Display) })
+        Heading("This ${context.deviceName}")
+        SettingRow(
+            "Android settings", "Wi-Fi, sound, updates and more",
+            onClick = { context.openSettings(Intent(Settings.ACTION_SETTINGS)) },
+        )
+        SettingRow(
+            "Change home app", "Go back to the usual home screen",
+            onClick = { context.openSettings(Intent(Settings.ACTION_HOME_SETTINGS)) },
+        )
+    }
+}
+
+fun Context.openSettings(intent: Intent) {
+    try {
+        startActivity(intent)
+    } catch (e: ActivityNotFoundException) {
+        Toast.makeText(this, "This $deviceName doesn't have that screen", Toast.LENGTH_LONG).show()
+    }
+}
+
+@Composable
+private fun AllAppsSettings(config: Config, apps: List<AppEntry>, onBack: () -> Unit) {
+    val store = LocalContext.current.app.store
+    ScrollScreen("All apps list", onBack) {
+        SwitchRow(
+            "Show an All apps button", config.showAllApps, "It goes at the bottom of the home page",
+        ) { on -> store.update { it.copy(showAllApps = on) } }
+        if (config.showAllApps) {
+            Heading("Apps in the list")
+            apps.distinctBy { it.packageName }.forEach { app ->
+                SwitchRow(
+                    app.label, app.packageName !in config.hiddenPackages,
+                    leading = { AppIcon(app.icon, Modifier.size(40.dp)) },
+                ) { on ->
+                    store.update {
+                        it.copy(
+                            hiddenPackages =
+                                if (on) it.hiddenPackages - app.packageName else it.hiddenPackages + app.packageName,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisplaySettings(config: Config, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val store = context.app.store
+    ScrollScreen("Display and battery", onBack) {
+        Choice(
+            "Icon size",
+            listOf(0.8f to "Smaller", 1f to "Normal", 1.25f to "Bigger", 1.5f to "Much bigger", 1.8f to "Biggest"),
+            config.iconScale,
+        ) { size -> store.update { it.copy(iconScale = size) } }
+        Note("Photos and widgets on the home page change size too.")
+        Choice(
+            "Text size", listOf(1f to "Large", 1.2f to "Larger", 1.4f to "Largest"), config.textScale,
+        ) { size -> store.update { it.copy(textScale = size) } }
+        Choice(
+            "Colours", listOf(false to "Dark on light", true to "Light on dark"), config.dark,
+        ) { dark -> store.update { it.copy(dark = dark) } }
+        Choice(
+            "Ask to charge the ${context.deviceName} at",
+            listOf(15, 20, 30, 40).map { it to "$it%" }, config.batteryThreshold,
+        ) { level -> store.update { it.copy(batteryThreshold = level) } }
+        Note("The warning turns red at $CRITICAL_BATTERY%. It goes away when the charger is plugged in.")
+    }
+}
+
+// Shared pieces of the settings screens.
+
+@Composable
+fun Heading(text: String) = Text(
+    text,
+    Modifier.padding(top = 12.dp).semantics { heading() },
+    fontSize = 19.sp, fontWeight = FontWeight.Bold,
+)
+
+@Composable
+fun Note(text: String) =
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, lineHeight = 22.sp)
+
+@Composable
+fun SettingRow(
+    title: String,
+    detail: String? = null,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val content = @Composable {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            leading?.invoke()
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+                if (detail != null) Note(detail)
+            }
+            if (trailing != null) Row(verticalAlignment = Alignment.CenterVertically) { trailing() }
+        }
+    }
+    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
+    val color = MaterialTheme.colorScheme.surface
+    if (onClick != null) {
+        Surface(onClick, modifier, shape = MaterialTheme.shapes.large, color = color, border = border) { content() }
+    } else {
+        Surface(modifier, shape = MaterialTheme.shapes.large, color = color, border = border) { content() }
+    }
+}
+
+@Composable
+fun SwitchRow(
+    title: String,
+    checked: Boolean,
+    detail: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    onChange: (Boolean) -> Unit,
+) = SettingRow(
+    title, detail,
+    Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange),
+    leading = leading,
+) { Switch(checked, onCheckedChange = null) }
+
+@Composable
+fun RadioRow(title: String, selected: Boolean, detail: String? = null, onSelect: () -> Unit) = SettingRow(
+    title, detail,
+    Modifier.selectable(selected, role = Role.RadioButton, onClick = onSelect),
+) { RadioButton(selected, onClick = null) }
+
+@Composable
+fun MoveButtons(name: String, index: Int, count: Int, onMove: (Int) -> Unit) {
+    IconButton({ onMove(-1) }, enabled = index > 0) { Icon(Icons.Default.KeyboardArrowUp, "Move $name up") }
+    IconButton({ onMove(1) }, enabled = index < count - 1) { Icon(Icons.Default.KeyboardArrowDown, "Move $name down") }
+}
+
+@Composable
+fun <T> Choice(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    Heading(title)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (value, label) ->
+            FilterChip(
+                selected = value == selected,
+                onClick = { onSelect(value) },
+                label = { Text(label, Modifier.padding(vertical = 12.dp), fontSize = 16.sp) },
+            )
+        }
+    }
+}

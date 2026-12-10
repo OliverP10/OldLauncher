@@ -1,0 +1,166 @@
+package com.oldlauncher.app.ui
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.oldlauncher.app.Cell
+import com.oldlauncher.app.Controls
+import com.oldlauncher.app.HomeItem
+import com.oldlauncher.app.Span
+import com.oldlauncher.app.TILE_DP
+import com.oldlauncher.app.Widget
+import com.oldlauncher.app.dropIndex
+import com.oldlauncher.app.nextMove
+import com.oldlauncher.app.placeInGrid
+
+/** While this is given to the grid, its tiles show arrows that move them, and do nothing else. */
+class Arranging(
+    val nameOf: (HomeItem) -> String,
+    /** Puts the first item where the second one is. */
+    val onMove: (HomeItem, HomeItem) -> Unit,
+    val onResize: (Widget) -> Unit,
+)
+
+/** Where each arrow on a tile moves it to, as positions in the order. Null where an arrow would do nothing. */
+private class Moves(val left: Int?, val right: Int?, val up: Int?, val down: Int?)
+
+val HomeItem.span: Span get() = when (this) {
+    is Widget -> Span(columns, rows)
+    is Controls -> Span(Int.MAX_VALUE, 1) // Narrowed to the page.
+    else -> Span(1, 1)
+}
+
+/**
+ * Places tiles and widgets on a grid that is as many tiles wide as the screen allows. [outlined] is the id of one
+ * that is being changed, which is also kept in view.
+ */
+@Composable
+fun TileGrid(
+    items: List<HomeItem>,
+    columns: Int,
+    iconScale: Float,
+    outlined: String?,
+    arranging: Arranging?,
+    content: @Composable (HomeItem) -> Unit,
+) {
+    val cells: List<Cell> = remember(items, columns) { placeInGrid(items.map { it.span }, columns) }
+    val moves = remember(cells, arranging != null) {
+        if (arranging == null) return@remember null
+        val spans = cells.map { it.span }
+        cells.mapIndexed { i, cell ->
+            Moves(
+                left = nextMove(spans, columns, i, -1),
+                right = nextMove(spans, columns, i, 1),
+                up = dropIndex(cells, i, cell.column, cell.row - 1),
+                down = if (i == cells.lastIndex) null else dropIndex(cells, i, cell.column, cell.row + cell.span.rows),
+            )
+        }
+    }
+    val density = LocalDensity.current
+    val gap = with(density) { TileGap.roundToPx() }
+    val tileHeight = with(density) { ((TILE_DP * iconScale).dp - TileGap).roundToPx() }
+
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            items.forEachIndexed { i, item ->
+                key(item.id) {
+                    val cell = cells[i]
+                    GridTile(isOutlined = item.id == outlined, cell = cell) {
+                        Box(Modifier.fillMaxSize(), propagateMinConstraints = true) { content(item) }
+                        if (arranging != null && moves != null) {
+                            val name = arranging.nameOf(item)
+                            fun move(to: Int?) = to?.let { { arranging.onMove(item, items[it]) } }
+                            MoveArrows(name, moves[i], ::move)
+                            if (item is Widget && cell.span != Span(1, 1)) {
+                                Button({ arranging.onResize(item) }, Modifier.align(Alignment.Center)) {
+                                    Text("Change size", fontSize = 18.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val width = (constraints.maxWidth - gap * (columns - 1)) / columns
+        fun length(tile: Int, count: Int) = tile * count + gap * (count - 1)
+        val placeables = measurables.mapIndexed { i, tile ->
+            val span = cells[i].span
+            tile.measure(Constraints.fixed(length(width, span.columns), length(tileHeight, span.rows)))
+        }
+        val rows = cells.maxOfOrNull { it.row + it.span.rows } ?: 0
+        layout(constraints.maxWidth, if (rows == 0) 0 else length(tileHeight, rows)) {
+            placeables.forEachIndexed { i, p ->
+                p.place(cells[i].column * (width + gap), cells[i].row * (tileHeight + gap))
+            }
+        }
+    }
+}
+
+@Composable
+private fun GridTile(isOutlined: Boolean, cell: Cell, content: @Composable BoxScope.() -> Unit) {
+    val inView = remember { BringIntoViewRequester() }
+    LaunchedEffect(isOutlined, cell) { if (isOutlined) inView.bringIntoView() }
+    val outline = if (isOutlined) Modifier.border(5.dp, MaterialTheme.colorScheme.primary, TileShape) else Modifier
+    Box(Modifier.bringIntoViewRequester(inView).then(outline), content = content)
+}
+
+/** Covers the tile, so touching it doesn't open anything, with an arrow on each side that has somewhere to go. */
+@Composable
+private fun BoxScope.MoveArrows(
+    name: String,
+    moves: Moves,
+    move: (Int?) -> (() -> Unit)?,
+) {
+    Box(Modifier.matchParentSize().clearAndSetSemantics { }.pointerInput(Unit) { detectTapGestures { } })
+    // Earlier and later in the order go along the rows, like reading.
+    Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Move $name earlier", Alignment.CenterStart, move(moves.left))
+    Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Move $name later", Alignment.CenterEnd, move(moves.right))
+    Arrow(Icons.Default.KeyboardArrowUp, "Move $name up", Alignment.TopCenter, move(moves.up))
+    Arrow(Icons.Default.KeyboardArrowDown, "Move $name down", Alignment.BottomCenter, move(moves.down))
+}
+
+@Composable
+private fun BoxScope.Arrow(
+    icon: ImageVector,
+    description: String,
+    alignment: Alignment,
+    onClick: (() -> Unit)?,
+) {
+    if (onClick == null) return
+    FilledIconButton(onClick, Modifier.align(alignment).padding(4.dp).size(44.dp)) {
+        Icon(icon, description, Modifier.size(34.dp))
+    }
+}

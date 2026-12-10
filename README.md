@@ -1,0 +1,51 @@
+# OldLauncher
+
+A simple Android home screen for an older person's tablet, set up by someone they trust. It also works on phones.
+Android 8 or newer.
+
+- **One scrolling page** of people, apps, web pages and widgets, in any order. A "More" button appears when there is
+  more below. The clock and SOS button stay at the top.
+- **People:** tapping a photo asks first, then starts a phone call, WhatsApp voice or video call, or WhatsApp chat.
+- **Web pages:** open in Chrome, or the usual browser if Chrome isn't installed. Add one by typing the address, or from
+  Chrome with Share > Add to home page.
+- **Widgets:** any installed app's widgets, in any size.
+- **Arranging:** in settings, Home page > Move things around shows arrows on the page itself, and a size button on
+  widgets. Nothing on the home page reacts to being pressed and held, so it can't be changed by accident.
+- **Volume and brightness:** an optional bar across the page with big Quieter, Louder, Darker and Brighter buttons.
+  Quieter stops short of silent. Brightness needs "Modify system settings" allowed once, which settings ask for.
+- **Icon size:** five sizes, in settings under Display and battery. Photos and widgets change with it.
+- **SOS button:** hold for 1.5 seconds, then a 5 second countdown that can be cancelled. It contacts one person by phone
+  or WhatsApp, and tries the other ways if the chosen one can't start.
+- **Carer settings:** the cog at the top. Pressing Home closes them.
+- **Battery warning:** a large "Please charge your tablet" message, plus a notification if another app is open.
+
+## Put it on a tablet
+
+The easy way: on the tablet, download `OldLauncher.apk` from this repository's
+[Releases](https://github.com/OliverP10/OldLauncher/releases) page and open it. Android asks to allow installing from
+the browser first. Then carry on from step 3 below.
+
+To build it yourself instead:
+
+1. On the tablet, turn on USB debugging (tap Build number in About tablet seven times, then look in Developer options).
+2. Connect it by USB and run `.\gradlew.bat installDebug` in this folder.
+3. Open OldLauncher, tap **Set up this tablet** and work through the list.
+4. Under **SOS button**, use **Try the SOS now**, after warning the person it contacts.
+
+## WhatsApp
+
+- Set WhatsApp up on the tablet first, and save people in the tablet's contacts with their country code.
+- Calls use the "Voice call" and "Video call" entries WhatsApp adds to contacts. If someone has no entry yet, the chat
+  opens instead. The settings screens say when this is the case.
+- WhatsApp doesn't let other apps press send. An SOS message is typed in ready, but they have to send it.
+
+## Good to know
+
+- SOS can't ring 999, 112 or 911 by itself, and can't tell whether anyone answered.
+- Settings have no lock, so anyone using the tablet can open them and change the page.
+- Some tablets show a taskbar of apps along the bottom. That belongs to Android, so turn it off in Android's settings.
+
+## Code
+
+Kotlin and Jetpack Compose, one module. `Config.kt` holds the settings, `Reach.kt` calls and WhatsApp, `Widgets.kt`
+widgets, `Sos.kt` the SOS, and `ui/` the screens. Run the tests with `.\gradlew.bat testDebugUnitTest`.
