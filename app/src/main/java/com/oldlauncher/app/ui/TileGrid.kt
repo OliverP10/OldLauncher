@@ -2,8 +2,13 @@ package com.oldlauncher.app.ui
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,6 +37,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oldlauncher.app.Cell
@@ -111,7 +117,10 @@ fun TileGrid(
                             fun move(to: Int?) = to?.let { { arranging.onMove(item, items[it]) } }
                             MoveArrows(name, moves[i], ::move)
                             if (item is Sized && item.canResize) {
-                                Button({ arranging.onResize(item) }, Modifier.align(Alignment.Center)) {
+                                Button(
+                                    { arranging.onResize(item) },
+                                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                                ) {
                                     // A single tile only has room for a short word between its arrows.
                                     Text(if (cell.span == Span(1, 1)) "Size" else "Change size", fontSize = 18.sp)
                                 }
@@ -146,7 +155,11 @@ private fun GridTile(isOutlined: Boolean, cell: Cell, content: @Composable BoxSc
     Box(Modifier.bringIntoViewRequester(inView).then(outline), content = content)
 }
 
-/** Covers the tile, so touching it doesn't open anything, with an arrow on each side that has somewhere to go. */
+/**
+ * Covers the tile, so touching it doesn't open anything, with arrows laid out like a keyboard's at the top: up on its
+ * own, then left, down and right. The bottom of the tile is left clear, so its name can still be read. An arrow with
+ * nowhere to go leaves a gap, so the others stay in the same places on every tile.
+ */
 @Composable
 private fun BoxScope.MoveArrows(
     name: String,
@@ -154,22 +167,35 @@ private fun BoxScope.MoveArrows(
     move: (Int?) -> (() -> Unit)?,
 ) {
     Box(Modifier.matchParentSize().clearAndSetSemantics { }.pointerInput(Unit) { detectTapGestures { } })
-    // Earlier and later in the order go along the rows, like reading.
-    Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Move $name earlier", Alignment.CenterStart, move(moves.left))
-    Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Move $name later", Alignment.CenterEnd, move(moves.right))
-    Arrow(Icons.Default.KeyboardArrowUp, "Move $name up", Alignment.TopCenter, move(moves.up))
-    Arrow(Icons.Default.KeyboardArrowDown, "Move $name down", Alignment.BottomCenter, move(moves.down))
+    BoxWithConstraints(Modifier.matchParentSize()) {
+        // Two rows of arrows in the top part of a tile, three across.
+        val tileHeight = minOf(maxHeight, (TILE_DP - 12).dp)
+        val size = minOf((tileHeight * 0.55f) / 2 - ArrowGap, (maxWidth - ArrowGap * 4) / 3, 44.dp)
+        Column(
+            Modifier.align(Alignment.TopCenter).padding(top = ArrowGap),
+            verticalArrangement = Arrangement.spacedBy(ArrowGap),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Arrow(Icons.Default.KeyboardArrowUp, "Move $name up", size, move(moves.up))
+            Row(horizontalArrangement = Arrangement.spacedBy(ArrowGap)) {
+                // Earlier and later in the order go along the rows, like reading.
+                Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Move $name earlier", size, move(moves.left))
+                Arrow(Icons.Default.KeyboardArrowDown, "Move $name down", size, move(moves.down))
+                Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Move $name later", size, move(moves.right))
+            }
+        }
+    }
 }
 
+private val ArrowGap = 4.dp
+
 @Composable
-private fun BoxScope.Arrow(
-    icon: ImageVector,
-    description: String,
-    alignment: Alignment,
-    onClick: (() -> Unit)?,
-) {
-    if (onClick == null) return
-    FilledIconButton(onClick, Modifier.align(alignment).padding(4.dp).size(44.dp)) {
-        Icon(icon, description, Modifier.size(34.dp))
+private fun Arrow(icon: ImageVector, description: String, size: Dp, onClick: (() -> Unit)?) {
+    if (onClick == null) {
+        Spacer(Modifier.size(size))
+        return
+    }
+    FilledIconButton(onClick, Modifier.size(size)) {
+        Icon(icon, description, Modifier.size(size * 0.77f))
     }
 }
