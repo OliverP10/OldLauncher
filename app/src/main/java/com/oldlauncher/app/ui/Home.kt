@@ -7,16 +7,19 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.text.format.DateFormat
+import android.view.View
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -26,17 +29,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
@@ -59,12 +62,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -84,23 +90,25 @@ import com.oldlauncher.app.BatteryInfo
 import com.oldlauncher.app.Config
 import com.oldlauncher.app.Controls
 import com.oldlauncher.app.ControlsPlace
-import com.oldlauncher.app.R
-import com.oldlauncher.app.Sized
 import com.oldlauncher.app.HomeItem
 import com.oldlauncher.app.Method
 import com.oldlauncher.app.Person
+import com.oldlauncher.app.R
+import com.oldlauncher.app.Sized
 import com.oldlauncher.app.TILE_DP
 import com.oldlauncher.app.WebLink
 import com.oldlauncher.app.Widget
+import com.oldlauncher.app.WidgetButton
+import com.oldlauncher.app.WidgetButtons
 import com.oldlauncher.app.app
 import com.oldlauncher.app.batteryAlert
 import com.oldlauncher.app.deviceName
 import com.oldlauncher.app.findSaved
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Date
-import java.util.Locale
 
 private const val SOS_HOLD_MS = 1500L
 val TileGap = 12.dp
@@ -134,6 +142,11 @@ fun HomeScreen(
     onMove: (HomeItem, HomeItem) -> Unit,
     onResizeDone: () -> Unit,
     onSave: () -> Unit,
+    /** While editing: opens an item's settings, or the list of things to add. */
+    onEditItem: (HomeItem) -> Unit,
+    onAdd: () -> Unit,
+    /** While editing, the item to show outlined to begin with, such as the one just added or changed. */
+    focus: String?,
     onSos: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -143,9 +156,14 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     LaunchedEffect(homePresses) { scroll.scrollTo(0) }
     // The last thing moved, which is outlined so it can be followed around the page.
-    var moved by remember(arranging) { mutableStateOf<String?>(null) }
-    // Apps that have been uninstalled are left out, so there is never a button that does nothing.
-    val shown = config.items.filter { it !is AppLink || apps.findSaved(it.id) != null }
+    var moved by remember(arranging, focus) { mutableStateOf(focus) }
+    var removing by remember { mutableStateOf<HomeItem?>(null) }
+    removing?.let { item ->
+        RemoveDialog(item, item.title(context, apps), onRemoved = { removing = null }, onKeep = { removing = null })
+    }
+    // Apps that have been uninstalled are left out, so there is never a button that does nothing. While editing they
+    // show, so they can be removed.
+    val shown = config.items.filter { arranging || it !is AppLink || apps.findSaved(it.id) != null }
         .filterNot { it is Controls && it.place == ControlsPlace.TOP }
     val topControls = config.items.any { it is Controls && it.place == ControlsPlace.TOP }
 
@@ -161,9 +179,20 @@ fun HomeScreen(
             if (sized != null) ResizeBar(sized, sized.title(context, apps), columns, onResized, onResizeDone)
             if (arranging) {
                 PageBar(
-                    "Use the arrows to move things. Change size makes a widget bigger or smaller.",
+                    "Tap something to change it. Use the arrows to move it, or the red cross to remove it.",
                     onSave, "Save and finish",
-                ) { }
+                ) {
+                    Button(onAdd, Modifier.heightIn(min = 56.dp)) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add something", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                config.items.find { it is Controls && it.place == ControlsPlace.TOP }?.let { top ->
+                    OutlinedButton(
+                        { onEditItem(top) }, Modifier.fillMaxWidth().padding(top = TileGap).heightIn(min = 64.dp),
+                    ) { Text("Volume and brightness, fixed at the top. Tap to change.", fontSize = 18.sp) }
+                }
             }
             if (topControls && sized == null && !arranging) {
                 // Side by side on a tablet, one above the other on a phone.
@@ -185,6 +214,12 @@ fun HomeScreen(
                         BigButton("Make this the home screen", homeRole.ask, icon = Icons.Default.Home)
                     }
 
+                    if (arranging && shown.isEmpty()) {
+                        Text(
+                            "Nothing here yet. Tap Add something to put people, apps and more on the page.",
+                            fontSize = 20.sp, lineHeight = 26.sp,
+                        )
+                    }
                     TileGrid(
                         shown, columns, config.iconScale,
                         outlined = resizing ?: moved,
@@ -192,6 +227,8 @@ fun HomeScreen(
                             nameOf = { it.title(context, apps) },
                             onMove = { item, to -> moved = item.id; onMove(item, to) },
                             onResize = onResize,
+                            onOpen = onEditItem,
+                            onRemove = { removing = it },
                         ),
                         last = if (!config.showAllApps || arranging) null else ({
                             Tile(onAllApps, "All apps", config.iconScale) {
@@ -207,15 +244,28 @@ fun HomeScreen(
                             is Person -> Tile({ onPerson(item) }, item.name, config.iconScale) {
                                 Picture(item.photo, item.name, Modifier.fillMaxHeight().aspectRatio(1f))
                             }
-                            is AppLink -> apps.findSaved(item.id)?.let { app ->
-                                Tile({ onApp(app) }, app.label, config.iconScale) {
-                                    AppIcon(app.icon, Modifier.fillMaxHeight(0.86f).aspectRatio(1f))
+                            is AppLink -> {
+                                val app = apps.findSaved(item.id)
+                                if (app != null) {
+                                    Tile({ onApp(app) }, app.label, config.iconScale) {
+                                        AppIcon(app.icon, Modifier.fillMaxHeight(0.86f).aspectRatio(1f))
+                                    }
+                                } else {
+                                    // Only seen while editing, to be removed.
+                                    Tile({}, "Removed app", config.iconScale) {
+                                        Icon(
+                                            painterResource(R.drawable.ic_apps), contentDescription = null,
+                                            modifier = Modifier.fillMaxHeight(0.6f).aspectRatio(1f),
+                                            tint = MaterialTheme.colorScheme.outline,
+                                        )
+                                    }
                                 }
                             }
                             is WebLink -> Tile({ onLink(item) }, item.name, config.iconScale) {
                                 Picture(item.photo, null, Modifier.fillMaxHeight().aspectRatio(1f), item.icon)
                             }
                             is Widget -> WidgetTile(item)
+                            is WidgetButton -> WidgetButtonTile(item, config.iconScale)
                             is Controls -> if (item.place == ControlsPlace.TILE) {
                                 Tile(onControls, "Volume and brightness", config.iconScale) { ControlsPicture() }
                             } else {
@@ -312,6 +362,55 @@ private fun WidgetTile(item: Widget) {
         val (width, height) = maxWidth.value.toInt() to maxHeight.value.toInt()
         LaunchedEffect(view, width, height) { widgets.setSize(view, width, height) }
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/**
+ * A tile that presses a button inside a widget. The widget sits behind the tile, out of sight, at the size the button
+ * was chosen at, so that its app keeps it up to date and the button is there to press.
+ */
+@Composable
+private fun WidgetButtonTile(item: WidgetButton, iconScale: Float) {
+    val context = LocalContext.current
+    val widgets = context.app.widgets
+    val view = remember(item.widgetId) {
+        widgets.createView(context, item.widgetId)?.apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+    }
+    Box(Modifier.clipToBounds(), contentAlignment = Alignment.Center, propagateMinConstraints = false) {
+        if (view != null) {
+            LaunchedEffect(view, item.widthDp, item.heightDp) { widgets.setSize(view, item.widthDp, item.heightDp) }
+            AndroidView(
+                factory = { view },
+                modifier = Modifier.requiredSize(item.widthDp.dp, item.heightDp.dp).alpha(0f).clearAndSetSemantics { },
+            )
+        }
+        Box(Modifier.matchParentSize(), propagateMinConstraints = true) {
+            Tile(
+                onClick = {
+                    val button = view?.let { WidgetButtons.find(it, item.button) }
+                    if (button != null) {
+                        button.performClick()
+                    } else {
+                        // A widget with no buttons yet is still loading, such as just after its app was updated.
+                        // One with buttons but not this one has changed, and the button needs choosing again.
+                        val loading = view == null || WidgetButtons.buttons(view).isEmpty()
+                        if (!loading) {
+                            Toast.makeText(
+                                context, "${item.name} has stopped working. Ask your carer to set it up again.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                        // The app is the next best thing, rather than a tile that does nothing.
+                        widgets.openApp(item.widgetId)
+                    }
+                },
+                label = item.name, iconScale = iconScale,
+            ) {
+                ButtonPicture(item.picture, item.name, Modifier.fillMaxHeight().aspectRatio(1f))
+            }
+        }
     }
 }
 

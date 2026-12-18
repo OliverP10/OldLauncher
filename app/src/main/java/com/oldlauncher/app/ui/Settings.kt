@@ -19,17 +19,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,18 +46,24 @@ import com.oldlauncher.app.AppEntry
 import com.oldlauncher.app.CRITICAL_BATTERY
 import com.oldlauncher.app.Config
 import com.oldlauncher.app.HomeItem
-import com.oldlauncher.app.WebLink
 import com.oldlauncher.app.Sized
+import com.oldlauncher.app.WidgetButton
 import com.oldlauncher.app.app
 import com.oldlauncher.app.deviceName
 
 /** A page of settings. Each names the page its Back button leads to. */
 sealed class Page(val parent: Page?) {
     data object Menu : Page(null)
-    data object HomePage : Page(Menu)
-    data object AddApp : Page(HomePage)
-    data object AddWidget : Page(HomePage)
-    data class Edit(val item: HomeItem) : Page(HomePage)
+    /** Editing the home screen itself, where the pages below it lead back to. It isn't a page of settings. */
+    data object EditMode : Page(null)
+    data object AddMenu : Page(EditMode)
+    data object AddApp : Page(EditMode)
+    /** [forButton] when the widget is wanted for one of its buttons, rather than to show on the page. */
+    data class AddWidget(val forButton: Boolean = false) : Page(EditMode)
+
+    /** Choosing a button in a widget. [existing] is the tile being changed, or null for a new one. */
+    data class PickButton(val widgetId: Int, val existing: WidgetButton?) : Page(EditMode)
+    data class Edit(val item: HomeItem) : Page(EditMode)
     data object Sos : Page(Menu)
     data object AllApps : Page(Menu)
     data object Display : Page(Menu)
@@ -68,23 +73,43 @@ sealed class Page(val parent: Page?) {
 fun SettingsScreen(
     config: Config,
     apps: List<AppEntry>,
-    sharedLink: WebLink?,
-    onAddWidget: (AppWidgetProviderInfo) -> Unit,
+    /** The page to open on, or null for the menu. */
+    start: Page?,
+    onAddWidget: (AppWidgetProviderInfo, Boolean) -> Unit,
     onResize: (Sized) -> Unit,
     onArrange: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var page by remember(sharedLink) { mutableStateOf(sharedLink?.let { Page.Edit(it) } ?: Page.Menu) }
-    val back = { page.parent?.let { page = it } ?: onBack() }
+    var page by remember(start) { mutableStateOf(start ?: Page.Menu) }
+    val back = {
+        when (val parent = page.parent) {
+            Page.EditMode -> onArrange()
+            null -> onBack()
+            else -> page = parent
+        }
+    }
     BackHandler { back() }
     when (val current = page) {
         Page.Menu -> Menu(config, { page = it }, onArrange, back)
-        Page.HomePage -> HomePageSettings(config, apps, { page = it }, onArrange, onResize, back)
+        Page.EditMode -> LaunchedEffect(Unit) { onArrange() }
+        Page.AddMenu -> AddMenuScreen(config, { page = it }, back)
         Page.AddApp -> AddAppScreen(config, apps, back)
-        Page.AddWidget -> AddWidgetScreen({ back(); onAddWidget(it) }, back)
+        is Page.AddWidget -> AddWidgetScreen(current.forButton, { back(); onAddWidget(it, current.forButton) }, back)
         is Page.Edit -> {
             val isNew = config.items.none { it.id == current.item.id }
-            EditItemScreen(config, current.item, isNew, apps, onResize, back)
+            EditItemScreen(config, current.item, isNew, apps, onResize, { page = Page.PickButton(it.widgetId, it) }, back)
+        }
+        is Page.PickButton -> {
+            val context = LocalContext.current
+            PickButtonScreen(
+                current.widgetId, current.existing,
+                onDone = back,
+                onBack = {
+                    // A widget added only for this, and then not used.
+                    if (current.existing == null) context.app.widgets.delete(current.widgetId)
+                    back()
+                },
+            )
         }
         Page.Sos -> SosSettings(config, back)
         Page.AllApps -> AllAppsSettings(config, apps, back)
@@ -98,11 +123,8 @@ private fun Menu(config: Config, open: (Page) -> Unit, onEditPage: () -> Unit, o
     ScrollScreen("Carer settings", onBack) {
         SetupChecklist(config)
         Heading("Layout")
-        if (config.items.isNotEmpty()) {
-            BigButton("Edit the home screen", onEditPage)
-            Note("Move things around and change their size on the home screen itself.")
-        }
-        SettingRow("Home page", "Add and arrange people, apps, web pages and widgets", onClick = { open(Page.HomePage) })
+        BigButton("Edit the home screen", onEditPage)
+        Note("Add, move, change and remove people, apps, web pages and widgets, on the home screen itself.")
         SettingRow(
             "SOS button",
             config.sosPerson?.let { "${it.name}, ${config.sosMethod.label}" } ?: "Not set up, so the button is hidden",
@@ -217,13 +239,25 @@ fun SettingRow(
                 Text(title, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
                 if (detail != null) Note(detail)
             }
-            if (trailing != null) Row(verticalAlignment = Alignment.CenterVertically) { trailing() }
+            if (trailing != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) { trailing() }
+            } else if (onClick != null) {
+                // Shows it leads somewhere, like a button.
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                    modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
     }
     val border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
     val color = MaterialTheme.colorScheme.surface
     if (onClick != null) {
-        Surface(onClick, modifier, shape = MaterialTheme.shapes.large, color = color, border = border) { content() }
+        // A clear edge and a shadow, so it stands out from the white around it as something to press.
+        Surface(
+            onClick, modifier, shape = MaterialTheme.shapes.large, color = color,
+            border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline), shadowElevation = 3.dp,
+        ) { content() }
     } else {
         Surface(modifier, shape = MaterialTheme.shapes.large, color = color, border = border) { content() }
     }
@@ -247,12 +281,6 @@ fun RadioRow(title: String, selected: Boolean, detail: String? = null, onSelect:
     title, detail,
     Modifier.selectable(selected, role = Role.RadioButton, onClick = onSelect),
 ) { RadioButton(selected, onClick = null) }
-
-@Composable
-fun MoveButtons(name: String, index: Int, count: Int, onMove: (Int) -> Unit) {
-    IconButton({ onMove(-1) }, enabled = index > 0) { Icon(Icons.Default.KeyboardArrowUp, "Move $name up") }
-    IconButton({ onMove(1) }, enabled = index < count - 1) { Icon(Icons.Default.KeyboardArrowDown, "Move $name down") }
-}
 
 @Composable
 fun <T> Choice(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {

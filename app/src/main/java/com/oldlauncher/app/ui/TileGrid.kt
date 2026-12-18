@@ -18,11 +18,13 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +38,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -58,6 +62,10 @@ class Arranging(
     /** Puts the first item where the second one is. */
     val onMove: (HomeItem, HomeItem) -> Unit,
     val onResize: (Sized) -> Unit,
+    /** Opens the item's settings, to change or remove it. */
+    val onOpen: (HomeItem) -> Unit,
+    /** Asks whether to take the item off the page. */
+    val onRemove: (HomeItem) -> Unit,
 )
 
 /** Where each arrow on a tile moves it to, as positions in the order. Null where an arrow would do nothing. */
@@ -115,7 +123,7 @@ fun TileGrid(
                         if (arranging != null && moves != null) {
                             val name = arranging.nameOf(item)
                             fun move(to: Int?) = to?.let { { arranging.onMove(item, items[it]) } }
-                            MoveArrows(name, moves[i], ::move)
+                            MoveArrows(name, moves[i], { arranging.onOpen(item) }, { arranging.onRemove(item) }, ::move)
                             if (item is Sized && item.canResize) {
                                 Button(
                                     { arranging.onResize(item) },
@@ -156,7 +164,7 @@ private fun GridTile(isOutlined: Boolean, cell: Cell, content: @Composable BoxSc
 }
 
 /**
- * Covers the tile, so touching it doesn't open anything, with arrows laid out like a keyboard's at the top: up on its
+ * Covers the tile, so touching it opens its settings rather than the tile itself, with arrows laid out like a keyboard's at the top: up on its
  * own, then left, down and right. The bottom of the tile is left clear, so its name can still be read. An arrow with
  * nowhere to go leaves a gap, so the others stay in the same places on every tile.
  */
@@ -164,9 +172,18 @@ private fun GridTile(isOutlined: Boolean, cell: Cell, content: @Composable BoxSc
 private fun BoxScope.MoveArrows(
     name: String,
     moves: Moves,
+    open: () -> Unit,
+    remove: () -> Unit,
     move: (Int?) -> (() -> Unit)?,
 ) {
-    Box(Modifier.matchParentSize().clearAndSetSemantics { }.pointerInput(Unit) { detectTapGestures { } })
+    Box(
+        Modifier.matchParentSize()
+            .clearAndSetSemantics {
+                contentDescription = "Change or remove $name"
+                onClick { open(); true }
+            }
+            .pointerInput(open) { detectTapGestures { open() } },
+    )
     BoxWithConstraints(Modifier.matchParentSize()) {
         // Two rows of arrows in the top part of a tile, three across.
         val tileHeight = minOf(maxHeight, (TILE_DP - 12).dp)
@@ -184,6 +201,13 @@ private fun BoxScope.MoveArrows(
                 Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Move $name later", size, move(moves.right))
             }
         }
+        // In the corner, beside the up arrow, where it can't be mistaken for one of the arrows.
+        FilledIconButton(
+            remove, Modifier.align(Alignment.TopEnd).padding(ArrowGap).size(size),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError,
+            ),
+        ) { Icon(Icons.Default.Close, "Remove $name", Modifier.size(size * 0.7f)) }
     }
 }
 

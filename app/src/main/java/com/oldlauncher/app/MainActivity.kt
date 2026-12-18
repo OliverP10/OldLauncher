@@ -35,10 +35,11 @@ import com.oldlauncher.app.ui.CallScreen
 import com.oldlauncher.app.ui.ControlsScreen
 import com.oldlauncher.app.ui.HomeScreen
 import com.oldlauncher.app.ui.LauncherTheme
+import com.oldlauncher.app.ui.Page
 import com.oldlauncher.app.ui.SettingsScreen
 import com.oldlauncher.app.ui.SosScreen
-import kotlinx.coroutines.launch
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 sealed interface Screen {
     data object Home : Screen
@@ -54,16 +55,21 @@ sealed interface Screen {
     /** The home page being edited: its tiles are ready to be moved around and resized. */
     data object Arrange : Screen
 
-    /** [link] is a web page shared from a browser, ready to be added. */
-    data class Settings(val link: WebLink? = null) : Screen
+    /** Opens on [start], or the menu if null. */
+    data class Settings(val start: Page? = null) : Screen
 }
 
-private class NewWidget(val id: Int, val info: AppWidgetProviderInfo)
+/** [forButton] when it is wanted for one of its buttons, rather than to show on the page. */
+private class NewWidget(val id: Int, val info: AppWidgetProviderInfo, val forButton: Boolean)
 
 class Navigation : ViewModel() {
     var screen by mutableStateOf<Screen>(Screen.Home)
     var homePresses by mutableIntStateOf(0)
     var leftAt = 0L
+
+    /** While editing the page, the item last opened, and what was on the page before something was added. */
+    var focus by mutableStateOf<String?>(null)
+    var before by mutableStateOf<Set<String>?>(null)
 }
 
 class MainActivity : ComponentActivity() {
@@ -101,14 +107,14 @@ class MainActivity : ComponentActivity() {
         }
         val name = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
         val link = WebLink(UUID.randomUUID().toString(), name, url)
-        openSettings(link)
+        openSettings(Page.Edit(link))
         nav.leftAt = SystemClock.elapsedRealtime() // So that coming back after a while doesn't close this again.
         return true
     }
 
-    private fun openSettings(link: WebLink? = null) {
+    private fun openSettings(start: Page? = null) {
         app.store.markSetUp()
-        nav.screen = Screen.Settings(link)
+        nav.screen = Screen.Settings(start)
     }
 
     override fun onStart() {
@@ -130,8 +136,8 @@ class MainActivity : ComponentActivity() {
 
     // Adding a widget takes up to three steps: Android's permission, the widget's own setup, then the page.
 
-    private fun addWidget(info: AppWidgetProviderInfo) {
-        val widget = NewWidget(app.widgets.allocate(), info)
+    private fun addWidget(info: AppWidgetProviderInfo, forButton: Boolean) {
+        val widget = NewWidget(app.widgets.allocate(), info, forButton)
         newWidget = widget
         if (app.widgets.bind(widget.id, info)) configureNewWidget()
         else askToBind.launch(app.widgets.bindQuestion(widget.id, info))
@@ -165,6 +171,10 @@ class MainActivity : ComponentActivity() {
     private fun placeNewWidget() {
         val widget = newWidget ?: return
         newWidget = null
+        if (widget.forButton) {
+            nav.screen = Screen.Settings(Page.PickButton(widget.id, null))
+            return
+        }
         val size = app.widgets.startingSpan(widget.info, app.store.config.value.iconScale)
         val item = Widget("widget:${widget.id}", widget.id, size.columns, size.rows)
         app.store.update { it.with(item) }
@@ -196,7 +206,11 @@ class MainActivity : ComponentActivity() {
         val battery by app.battery.info.collectAsStateWithLifecycle()
         val sos by app.sos.state.collectAsStateWithLifecycle()
         val screen = nav.screen
-        val home = { nav.screen = Screen.Home }
+        val home = {
+            nav.screen = Screen.Home
+            nav.focus = null
+            nav.before = null
+        }
         // Changing a size is part of editing the page, so it goes back to that afterwards.
         val editPage = { nav.screen = Screen.Arrange }
         val sosShowing = sos !is SosState.Idle
@@ -245,6 +259,17 @@ class MainActivity : ComponentActivity() {
                             onMove = { item, to -> store.update { it.withMoved(item.id, to.id) } },
                             onResizeDone = editPage,
                             onSave = home,
+                            onEditItem = {
+                                nav.focus = it.id
+                                nav.before = null
+                                nav.screen = Screen.Settings(Page.Edit(it))
+                            },
+                            onAdd = {
+                                nav.focus = null
+                                nav.before = config.items.map { it.id }.toSet()
+                                nav.screen = Screen.Settings(Page.AddMenu)
+                            },
+                            focus = nav.focus ?: nav.before?.let { before -> config.items.find { it.id !in before }?.id },
                             onSos = app.sos::start,
                         )
                         Screen.AllApps -> AllAppsScreen(
@@ -262,7 +287,7 @@ class MainActivity : ComponentActivity() {
                         is Screen.Settings -> SettingsScreen(
                             config = config,
                             apps = apps,
-                            sharedLink = screen.link,
+                            start = screen.start,
                             onAddWidget = ::addWidget,
                             onResize = { nav.screen = Screen.Resize(it.id) },
                             onArrange = { nav.screen = Screen.Arrange },

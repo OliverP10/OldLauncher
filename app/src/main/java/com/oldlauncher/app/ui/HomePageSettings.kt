@@ -11,15 +11,22 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,7 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -48,89 +55,60 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.oldlauncher.app.AppEntry
 import com.oldlauncher.app.AppLink
 import com.oldlauncher.app.Brightness
+import com.oldlauncher.app.Config
 import com.oldlauncher.app.Controls
 import com.oldlauncher.app.ControlsPlace
-import com.oldlauncher.app.FULL_WIDTH
-import com.oldlauncher.app.Sized
-import com.oldlauncher.app.Volume
-import com.oldlauncher.app.deviceName
-import com.oldlauncher.app.quietest
-import com.oldlauncher.app.R
-import com.oldlauncher.app.Config
 import com.oldlauncher.app.HomeItem
 import com.oldlauncher.app.Method
 import com.oldlauncher.app.Person
 import com.oldlauncher.app.Reach
+import com.oldlauncher.app.Sized
+import com.oldlauncher.app.Volume
 import com.oldlauncher.app.WebLink
 import com.oldlauncher.app.Widget
+import com.oldlauncher.app.WidgetButton
 import com.oldlauncher.app.WidgetChoice
 import com.oldlauncher.app.app
 import com.oldlauncher.app.cleanNumber
 import com.oldlauncher.app.cleanUrl
+import com.oldlauncher.app.deviceName
 import com.oldlauncher.app.findSaved
-import com.oldlauncher.app.moved
 import com.oldlauncher.app.openWebPage
+import com.oldlauncher.app.quietest
+import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.UUID
 
-/** Everything on the home page, in order. */
+/** What can be added to the home page. Each one goes on to its own page, and then back to editing the page. */
 @Composable
-fun HomePageSettings(
-    config: Config,
-    apps: List<AppEntry>,
-    open: (Page) -> Unit,
-    onArrange: () -> Unit,
-    onResize: (Sized) -> Unit,
-    onBack: () -> Unit,
-) {
+fun AddMenuScreen(config: Config, open: (Page) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val store = context.app.store
     fun newId() = UUID.randomUUID().toString()
-    ScrollScreen("Home page", onBack) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AddButton("Add person", Modifier.weight(1f)) {
-                val method = if (Reach.canPhone(context)) Method.PHONE else Method.WHATSAPP_VIDEO
-                open(Page.Edit(Person(newId(), name = "", number = "", method = method)))
-            }
-            AddButton("Add app", Modifier.weight(1f)) { open(Page.AddApp) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AddButton("Add web page", Modifier.weight(1f)) { open(Page.Edit(WebLink(newId(), name = "", url = ""))) }
-            AddButton("Add widget", Modifier.weight(1f)) { open(Page.AddWidget) }
-        }
+    ScrollScreen("Add to the home page", onBack) {
+        Note("It goes at the end of the page. Use the arrows to move it after.")
+        SettingRow("A person", "Calls or messages them at a touch", onClick = {
+            val method = if (Reach.canPhone(context)) Method.PHONE else Method.WHATSAPP_VIDEO
+            open(Page.Edit(Person(newId(), name = "", number = "", method = method)))
+        })
+        SettingRow("An app", onClick = { open(Page.AddApp) })
+        SettingRow("A web page", onClick = { open(Page.Edit(WebLink(newId(), name = "", url = ""))) })
+        SettingRow("A widget", "Shows something from an app, such as the weather or messages", onClick = {
+            open(Page.AddWidget())
+        })
+        SettingRow("A button from a widget", "Presses one button in a widget, such as one that starts a voice chat", onClick = {
+            open(Page.AddWidget(forButton = true))
+        })
         if (config.items.none { it is Controls }) {
-            AddButton("Add volume and brightness buttons", Modifier.fillMaxWidth()) {
+            SettingRow("Volume and brightness buttons", "Big buttons for louder, quieter, brighter and darker", onClick = {
                 val controls = Controls(place = ControlsPlace.TILE)
                 store.update { it.with(controls) }
                 // Where they go, and permission for the brightness buttons if that's still needed.
                 open(Page.Edit(controls))
-            }
-        }
-        if (config.items.isNotEmpty()) BigButton("Edit the home screen", onArrange)
-        Heading("On the page, in order")
-        if (config.items.isEmpty()) Note("Nothing yet. Use the buttons above to add something.")
-        config.items.forEachIndexed { index, item ->
-            val title = item.title(context, apps)
-            SettingRow(
-                title, item.kind(),
-                onClick = { open(Page.Edit(item)) },
-                leading = { ItemPicture(item, apps) },
-            ) {
-                if (item is Sized && item.canResize) {
-                    OutlinedButton({ onResize(item) }) { Text("Size", fontSize = 16.sp) }
-                }
-                MoveButtons(title, index, config.items.size) { by ->
-                    store.update { it.copy(items = it.items.moved(index, by)) }
-                }
-            }
+            })
         }
     }
 }
-
-@Composable
-private fun AddButton(text: String, modifier: Modifier, onClick: () -> Unit) =
-    OutlinedButton(onClick, modifier) { Text(text, fontSize = 17.sp) }
 
 fun HomeItem.title(context: Context, apps: List<AppEntry>): String = when (this) {
     is Person -> name
@@ -138,33 +116,7 @@ fun HomeItem.title(context: Context, apps: List<AppEntry>): String = when (this)
     is AppLink -> apps.findSaved(id)?.label ?: "Removed app"
     is Widget -> context.app.widgets.label(widgetId) ?: "Removed widget"
     is Controls -> "Volume and brightness"
-}
-
-private fun HomeItem.kind(): String = when (this) {
-    is Person -> method.label
-    is WebLink -> "Web page"
-    is AppLink -> "App"
-    is Widget -> "Widget, ${sizeText()}"
-    is Controls -> when (place) {
-        ControlsPlace.PAGE -> "On the page, ${sizeText()}"
-        ControlsPlace.TOP -> "Fixed at the top"
-        ControlsPlace.TILE -> "A tile that opens them"
-    }
-}
-
-private fun Sized.sizeText(): String =
-    if (columns >= FULL_WIDTH) "the full width and $rows tall" else "$columns wide and $rows tall"
-
-@Composable
-private fun ItemPicture(item: HomeItem, apps: List<AppEntry>) {
-    val size = Modifier.size(48.dp)
-    when (item) {
-        is Person -> Picture(item.photo, item.name, size)
-        is WebLink -> Picture(item.photo, null, size, item.icon)
-        is AppLink -> apps.findSaved(item.id)?.let { AppIcon(it.icon, size) } ?: Box(size)
-        is Widget -> Box(size)
-        is Controls -> Icon(painterResource(R.drawable.ic_volume), contentDescription = null, modifier = size)
-    }
+    is WidgetButton -> name
 }
 
 @Composable
@@ -186,10 +138,16 @@ fun AddAppScreen(config: Config, apps: List<AppEntry>, onBack: () -> Unit) {
 }
 
 @Composable
-fun AddWidgetScreen(onPick: (AppWidgetProviderInfo) -> Unit, onBack: () -> Unit) {
+fun AddWidgetScreen(forButton: Boolean, onPick: (AppWidgetProviderInfo) -> Unit, onBack: () -> Unit) {
     val widgets = LocalContext.current.app.widgets
     val choices by produceState<List<WidgetChoice>?>(null) { value = widgets.choices() }
-    ScrollScreen("Add a widget", onBack) {
+    ScrollScreen(if (forButton) "Which widget has the button?" else "Add a widget", onBack) {
+        if (forButton) {
+            Note(
+                "Choose the widget, then the button in it. The tile presses that button, such as one that starts " +
+                    "a voice chat. The widget itself stays out of sight.",
+            )
+        }
         val list = choices
         if (list == null) Note("Looking for widgets...")
         if (list != null && list.isEmpty()) Note("None of the installed apps have widgets.")
@@ -216,6 +174,7 @@ fun EditItemScreen(
     isNew: Boolean,
     apps: List<AppEntry>,
     onResize: (Sized) -> Unit,
+    onPickButton: (WidgetButton) -> Unit,
     onDone: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -224,6 +183,7 @@ fun EditItemScreen(
         is WebLink -> EditLink(item, isNew, onDone)
         is AppLink -> ScrollScreen(item.title(context, apps), onDone) { RemoveButton(item, "this app", onDone) }
         is Widget -> EditWidget(item, onResize, onDone)
+        is WidgetButton -> EditWidgetButton(item, { onPickButton(item) }, onDone)
         // As it is now, as its place and size change on this page.
         is Controls -> EditControls(config.items.find { it.id == item.id } as? Controls ?: item, config, onResize, onDone)
     }
@@ -291,17 +251,29 @@ private fun EditControls(controls: Controls, config: Config, onResize: (Sized) -
 
 /** Takes something off the page, after checking. */
 @Composable
-private fun RemoveButton(item: HomeItem, name: String, onDone: () -> Unit) {
+fun RemoveButton(item: HomeItem, name: String, onDone: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    val red = MaterialTheme.colorScheme.error
+    OutlinedButton(
+        { asking = true }, Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        border = BorderStroke(2.dp, red),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = red),
+    ) {
+        Icon(Icons.Default.Delete, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text("Remove from the home page", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+    if (asking) RemoveDialog(item, name, onRemoved = { asking = false; onDone() }, onKeep = { asking = false })
+}
+
+/** Asks before taking [item] off the page, and tidies up after it. */
+@Composable
+fun RemoveDialog(item: HomeItem, name: String, onRemoved: () -> Unit, onKeep: () -> Unit) {
     val context = LocalContext.current
     val store = context.app.store
-    var asking by remember { mutableStateOf(false) }
-    TextButton({ asking = true }, Modifier.fillMaxWidth()) {
-        Text("Remove from the home page", color = MaterialTheme.colorScheme.error, fontSize = 17.sp)
-    }
-    if (!asking) return
-    val isSos = remember { store.config.value.sosPersonId == item.id }
+    val isSos = remember(item.id) { store.config.value.sosPersonId == item.id }
     AlertDialog(
-        onDismissRequest = { asking = false },
+        onDismissRequest = onKeep,
         title = { Text("Remove $name?") },
         text = {
             Text(
@@ -317,10 +289,11 @@ private fun RemoveButton(item: HomeItem, name: String, onDone: () -> Unit) {
                 store.update { it.without(item.id) }
                 context.app.photos.prune(store.config.value)
                 if (item is Widget) context.app.widgets.delete(item.widgetId)
-                onDone()
-            }) { Text("Remove") }
+                if (item is WidgetButton) context.app.widgets.delete(item.widgetId)
+                onRemoved()
+            }) { Text("Remove", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton({ asking = false }) { Text("Keep") } },
+        dismissButton = { TextButton(onKeep) { Text("Keep") } },
     )
 }
 

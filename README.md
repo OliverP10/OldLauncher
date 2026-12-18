@@ -9,10 +9,17 @@ Android 8 or newer.
 - **Web pages:** open in Chrome, or the usual browser if Chrome isn't installed. Add one by typing the address, or from
   Chrome with Share > Add to home page. Each shows the site's own icon unless you choose a photo. Fetching those
   icons is the only thing the launcher uses the internet for.
-- **Widgets:** any installed app's widgets, in any size. Change the size later with the Size button in settings.
-- **Editing the page:** Edit the home screen, at the top of settings, shows arrows on the page itself and a size
-  button on widgets. Changing a size goes back to editing, and Save and finish leaves it. Nothing on the home page
-  reacts to being pressed and held, so it can't be changed by accident.
+- **Widgets:** any installed app's widgets, in any size. Change the size later from Edit the home screen.
+- **Buttons from widgets:** a tile that presses one button inside a widget, such as one that starts a voice chat.
+  Choose the widget, then touch the button. The widget stays out of sight behind the tile. The button is found by
+  the name its app gave it, never by where it is, so a rearranged widget still works but a renamed button doesn't:
+  the tile then opens the widget's app and says it needs setting up again. While the widget is still loading, it
+  just opens the app.
+- **Editing the page:** everything is done on the home screen itself. Edit the home screen, at the top of settings,
+  adds an Add something button, arrows on each tile to move it, a red cross to remove it (after checking), and a
+  size button on widgets. Tapping a tile opens its settings, and every page there leads back to editing. Save and
+  finish leaves it.
+  Nothing on the home page reacts to being pressed and held, so it can't be changed by accident.
 - **Volume and brightness:** optional big Quieter, Louder, Darker and Brighter buttons: on the page at any size, fixed
   at the top under the clock, or behind a tile that opens them full screen. Quieter stops short of silent, and you
   can set how quiet Quieter and how dark Darker can go. Brightness needs "Modify system settings" allowed once, which settings ask for.
@@ -52,7 +59,7 @@ To build it yourself instead:
 ## Code
 
 Kotlin and Jetpack Compose, one module. `Config.kt` holds the settings, `Reach.kt` calls and WhatsApp, `Widgets.kt`
-widgets, `Sos.kt` the SOS, and `ui/` the screens. Run the tests with `.\gradlew.bat testDebugUnitTest`.
+widgets, `WidgetButtons.kt` pressing buttons inside them, `Sos.kt` the SOS, and `ui/` the screens. Run the tests with `.\gradlew.bat testDebugUnitTest`.
 
 To build a signed release APK, put a `keystore.properties` next to `settings.gradle.kts` with `storeFile`,
 `storePassword`, `keyAlias` and `keyPassword`, then run `.\gradlew.bat assembleRelease`. Without that file the release

@@ -60,6 +60,31 @@ data class Widget(
     override fun resized(columns: Int, rows: Int) = copy(columns = columns, rows = rows)
 }
 
+/**
+ * Which button inside a widget a [WidgetButton] presses. [idName] is the name the widget's app gave the button, and
+ * [label] is what it says or what a screen reader would read out. Where it sits is never used, so that a change to the
+ * widget can't make the tile press a different button.
+ */
+data class ButtonRef(val idName: String?, val label: String?) {
+    /** Whether there is anything to find the button by later. */
+    val canBeFound get() = idName != null || label != null
+}
+
+/**
+ * A tile that presses one button inside a widget, such as the button that starts a voice chat. The widget is kept out
+ * of sight at [widthDp] by [heightDp], the size it was when the button was chosen, as some only show a button at
+ * certain sizes. [picture] is what the button looked like then.
+ */
+data class WidgetButton(
+    override val id: String,
+    val widgetId: Int,
+    val name: String,
+    val button: ButtonRef,
+    val widthDp: Int,
+    val heightDp: Int,
+    val picture: String? = null,
+) : HomeItem
+
 /** Where the volume and brightness buttons go. */
 enum class ControlsPlace(val label: String, val detail: String) {
     TILE("As a tile", "Like an app. Tapping it opens the big buttons"),
@@ -177,6 +202,9 @@ data class Config(
                     .put("columns", item.columns).put("rows", item.rows)
                 is Controls -> put("type", "controls").put("place", item.place.name)
                     .put("columns", item.columns).put("rows", item.rows)
+                is WidgetButton -> put("type", "widgetButton").put("widgetId", item.widgetId).put("name", item.name)
+                    .putOpt("idName", item.button.idName).putOpt("label", item.button.label)
+                    .put("widthDp", item.widthDp).put("heightDp", item.heightDp).putOpt("picture", item.picture)
             }
         }
 
@@ -192,6 +220,11 @@ data class Config(
                 o.getString("id"),
                 ControlsPlace.entries.find { it.name == o.optString("place") } ?: ControlsPlace.PAGE,
                 o.optInt("columns", FULL_WIDTH), o.optInt("rows", 1),
+            )
+            "widgetButton" -> WidgetButton(
+                o.getString("id"), o.getInt("widgetId"), o.getString("name"),
+                ButtonRef(o.stringOrNull("idName"), o.stringOrNull("label")),
+                o.getInt("widthDp"), o.getInt("heightDp"), o.stringOrNull("picture"),
             )
             else -> null
         }

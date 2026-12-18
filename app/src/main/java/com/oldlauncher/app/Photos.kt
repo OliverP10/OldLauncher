@@ -47,6 +47,7 @@ class Photos(private val context: Context) {
             when (it) {
                 is Person -> listOfNotNull(it.photo)
                 is WebLink -> listOfNotNull(it.photo, it.icon)
+                is WidgetButton -> listOfNotNull(it.picture)
                 is AppLink, is Widget, is Controls -> emptyList()
             }
         }.toSet()

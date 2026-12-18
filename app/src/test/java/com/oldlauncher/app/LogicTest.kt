@@ -12,10 +12,14 @@ class LogicTest {
     private val tom = Person("2", "Tom", "0123")
     private val news = WebLink("3", "News", "https://bbc.co.uk/news?a=1&b=2", "b.jpg", "c.png")
     private val clock = Widget("widget:7", 7, 4, 2)
+    private val live = WidgetButton("9", 8, "Talk", ButtonRef("live_button", "Live"), 356, 172, "d.png")
+    private val unnamed = WidgetButton("10", 11, "Lamp", ButtonRef(null, "Lamp"), 172, 172)
 
     @Test fun configSurvivesSaving() {
         val config = Config(
-            items = listOf(mary, AppLink("a/b"), news, clock, Controls(place = ControlsPlace.TOP, columns = 3, rows = 2), tom),
+            items = listOf(mary, AppLink("a/b"), news, clock, Controls(place = ControlsPlace.TOP, columns = 3, rows = 2), tom,
+                live, unnamed,
+            ),
             hiddenPackages = setOf("x"),
             showAllApps = true, sosPersonId = "1", sosMethod = Method.WHATSAPP_MESSAGE, sosMessage = "Help \"now\"\n",
             batteryThreshold = 30, textScale = 1.4f, iconScale = 1.25f, dark = true, lowestBrightness = 3, lowestVolume = 40,
@@ -185,5 +189,23 @@ class LogicTest {
         assertEquals(BatteryAlert.LOW, at(11))
         assertEquals(BatteryAlert.CRITICAL, at(10))
         assertEquals(BatteryAlert.NONE, at(5, charging = true))
+    }
+
+    @Test fun widgetButtonsAreOnlyFoundByTheirName() {
+        val wanted = ButtonRef("live", "Live")
+        val search = ButtonRef("search", "Search")
+        // Found by its name, even when its words and place have changed.
+        assertEquals(1, matchButton(listOf(search, ButtonRef("live", "Talk now")), wanted))
+        // Two with that name: the one with the same words, otherwise the first.
+        assertEquals(2, matchButton(listOf(search, ButtonRef("live", "Search"), ButtonRef("live", "Live")), wanted))
+        assertEquals(1, matchButton(listOf(search, ButtonRef("live", "A")), wanted))
+        // Renamed by the widget's app: nothing, even if another button now has its words.
+        assertNull(matchButton(listOf(search, ButtonRef("talk", "Live"), ButtonRef(null, "Live")), wanted))
+        // A button without a name is found by its words alone, and never by a named button's words.
+        val bare = ButtonRef(null, "Lamp")
+        assertEquals(1, matchButton(listOf(ButtonRef("lamp", "Lamp"), ButtonRef(null, "Lamp")), bare))
+        assertNull(matchButton(listOf(ButtonRef(null, "Light")), bare))
+        assertNull(matchButton(emptyList(), wanted))
+        assertFalse(ButtonRef(null, null).canBeFound)
     }
 }

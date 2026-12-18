@@ -23,6 +23,9 @@ import kotlin.math.ceil
 /** Size of one home page tile including its gap, at the normal icon size. */
 const val TILE_DP = 184
 
+/** The gap between tiles. */
+const val TILE_GAP_DP = 12
+
 class WidgetChoice(val info: AppWidgetProviderInfo, val label: String, val appLabel: String, val preview: Bitmap?)
 
 /** Shows other apps' widgets. */
@@ -67,6 +70,13 @@ class Widgets(private val context: Context) {
 
     private fun info(widgetId: Int): AppWidgetProviderInfo? = manager.getAppWidgetInfo(widgetId)
 
+    /** Opens the app the widget belongs to. False if it can't be opened. */
+    fun openApp(widgetId: Int): Boolean {
+        val packageName = info(widgetId)?.provider?.packageName ?: return false
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        return runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
+
     /** The widget's name, or null if its app has been removed. */
     fun label(widgetId: Int): String? = info(widgetId)?.loadLabel(context.packageManager)
 
@@ -108,6 +118,15 @@ class Widgets(private val context: Context) {
         return Span(tiles(info.minWidth).coerceIn(2, 4), tiles(info.minHeight).coerceIn(1, 3))
     }
 
+    /** A starting size for showing the widget, in tiles at the normal icon size. */
+    fun startingSpan(widgetId: Int): Span = info(widgetId)?.let { startingSpan(it, 1f) } ?: Span(2, 1)
+
+    /** The size, in dp, of a widget given [span] tiles at the normal icon size, as it would be on the page. */
+    fun sizeOf(span: Span): Pair<Int, Int> {
+        fun length(count: Int) = count * TILE_DP - TILE_GAP_DP
+        return length(span.columns) to length(span.rows)
+    }
+
     fun createView(context: Context, widgetId: Int): AppWidgetHostView? =
         info(widgetId)?.let { host.createView(context, widgetId, it) }
 
@@ -124,7 +143,13 @@ class Widgets(private val context: Context) {
 
     /** Lets go of widgets that aren't on the page, such as ones abandoned halfway through being added. */
     fun prune(config: Config) {
-        val used = config.items.filterIsInstance<Widget>().map { it.widgetId }.toSet()
+        val used = config.items.mapNotNull {
+            when (it) {
+                is Widget -> it.widgetId
+                is WidgetButton -> it.widgetId
+                else -> null
+            }
+        }.toSet()
         host.appWidgetIds.filterNot { it in used }.forEach(::delete)
     }
 
