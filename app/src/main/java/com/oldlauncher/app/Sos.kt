@@ -15,13 +15,17 @@ sealed interface SosState {
     data object Idle : SosState
     data class Countdown(val seconds: Int) : SosState
 
-    /** [used] is how the person was contacted, or null if nothing worked. */
-    data class Done(val used: Method?) : SosState
+    /** [used] is how the person was contacted, or null if nothing worked. [messageSent] is whether send was pressed. */
+    data class Done(val used: Method?, val messageSent: Boolean = false) : SosState
 }
 
-/** The ways to try, in order: the one the carer chose, then anything else that might still get through. */
-fun sosOrder(chosen: Method): List<Method> =
+/**
+ * The ways to try, in order: the one the carer chose, then anything else that might still get through.
+ * Once the message has been sent, only calls are left to try.
+ */
+fun sosOrder(chosen: Method, messageSent: Boolean = false): List<Method> =
     listOf(chosen, Method.WHATSAPP_CALL, Method.PHONE, Method.WHATSAPP_MESSAGE).distinct()
+        .filterNot { messageSent && it == Method.WHATSAPP_MESSAGE }
 
 /** Counts down, then contacts the chosen person. */
 class Sos(private val context: Context, private val store: Store, private val scope: CoroutineScope) {
@@ -51,11 +55,19 @@ class Sos(private val context: Context, private val store: Store, private val sc
 
     private suspend fun contact() {
         val config = store.config.value
-        val person = config.sosPerson
-        val used = if (person == null) null else sosOrder(config.sosMethod).firstOrNull {
-            Reach.start(context, person, it, config.sosMessage)
+        val person = config.sosPerson ?: run {
+            _state.value = SosState.Done(null)
+            return
         }
-        _state.value = SosState.Done(used)
+        // The message goes first, as the call would cover the chat before send could be pressed.
+        val sent = config.sosAutoSend && WhatsAppHelper.openAndPress(WhatsAppHelper.Button.SEND) {
+            Reach.start(context, person, Method.WHATSAPP_MESSAGE, config.sosMessage)
+        }
+        val used = if (sent && config.sosMethod == Method.WHATSAPP_MESSAGE) Method.WHATSAPP_MESSAGE else {
+            if (sent) delay(MESSAGE_GOES_MS)
+            sosOrder(config.sosMethod, sent).firstOrNull { Reach.start(context, person, it, config.sosMessage) }
+        }
+        _state.value = SosState.Done(used, sent)
     }
 
     /** Stops the countdown, or closes the screen that follows it. */
@@ -66,5 +78,8 @@ class Sos(private val context: Context, private val store: Store, private val sc
 
     private companion object {
         const val COUNTDOWN_SECONDS = 5
+
+        /** Time for WhatsApp to send the message before the call takes over. */
+        const val MESSAGE_GOES_MS = 1500L
     }
 }

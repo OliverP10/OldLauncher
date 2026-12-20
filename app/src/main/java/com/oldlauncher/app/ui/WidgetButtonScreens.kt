@@ -122,7 +122,7 @@ fun PickButtonScreen(widgetId: Int, existing: WidgetButton?, onDone: () -> Unit,
                         val density = it.resources.displayMetrics.density
                         it.setWidgetSize((widthDp * density).roundToInt(), (heightDp * density).roundToInt())
                     },
-                    modifier = modifier.clip(TileShape).background(WidgetBacking),
+                    modifier = modifier.clip(TileShape).background(MaterialTheme.colorScheme.surface),
                 )
             }
             LaunchedEffect(view, widthDp, heightDp) {
@@ -235,7 +235,7 @@ fun ButtonPicture(picture: String?, name: String, modifier: Modifier) {
         return
     }
     Box(
-        modifier.clip(TileShape).background(WidgetBacking)
+        modifier.clip(TileShape).background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline, TileShape),
         contentAlignment = Alignment.Center,
     ) {
@@ -254,6 +254,7 @@ fun EditWidgetButton(item: WidgetButton, onChange: () -> Unit, onDone: () -> Uni
             else "Presses a button in the $widgetName widget, which is kept out of sight behind the tile.",
         )
         if (widgetName != null) BigButton("Change the button or name", onChange)
+        PinChoice(item)
         RemoveButton(item, item.name, onDone)
     }
 }

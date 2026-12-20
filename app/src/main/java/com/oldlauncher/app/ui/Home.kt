@@ -10,6 +10,7 @@ import android.text.format.DateFormat
 import android.view.View
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -40,6 +41,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
@@ -70,6 +72,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -179,7 +182,8 @@ fun HomeScreen(
             if (sized != null) ResizeBar(sized, sized.title(context, apps), columns, onResized, onResizeDone)
             if (arranging) {
                 PageBar(
-                    "Tap something to change it. Use the arrows to move it, or the red cross to remove it.",
+                    "Tap the cog on anything, or anywhere on it, for its settings. Use the arrows to move it, or the " +
+                        "red cross to remove it.",
                     onSave, "Save and finish",
                 ) {
                     Button(onAdd, Modifier.heightIn(min = 56.dp)) {
@@ -222,6 +226,7 @@ fun HomeScreen(
                     }
                     TileGrid(
                         shown, columns, config.iconScale,
+                        pins = config.pins,
                         outlined = resizing ?: moved,
                         arranging = if (!arranging) null else Arranging(
                             nameOf = { it.title(context, apps) },
@@ -242,7 +247,10 @@ fun HomeScreen(
                     ) { item ->
                         when (item) {
                             is Person -> Tile({ onPerson(item) }, item.name, config.iconScale) {
-                                Picture(item.photo, item.name, Modifier.fillMaxHeight().aspectRatio(1f))
+                                Box(Modifier.fillMaxHeight().aspectRatio(1f)) {
+                                    Picture(item.photo, item.name, Modifier.fillMaxSize())
+                                    MethodBadge(item.method, Modifier.align(Alignment.BottomEnd).fillMaxSize(0.36f))
+                                }
                             }
                             is AppLink -> {
                                 val app = apps.findSaved(item.id)
@@ -357,8 +365,8 @@ private fun WidgetTile(item: Widget) {
         }
         return
     }
-    // See-through widgets mostly have white text, meant for a wallpaper, so they need something dark behind them.
-    BoxWithConstraints(Modifier.clip(TileShape).background(WidgetBacking)) {
+    // On the same plain background as the tiles. Widgets with white text, meant for a wallpaper, can be hard to read.
+    BoxWithConstraints(Modifier.clip(TileShape).background(MaterialTheme.colorScheme.surface)) {
         val (width, height) = maxWidth.value.toInt() to maxHeight.value.toInt()
         LaunchedEffect(view, width, height) { widgets.setSize(view, width, height) }
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
@@ -667,3 +675,19 @@ fun ControlsScreen(lowestVolume: Int, lowestBrightness: Int, onBack: () -> Unit)
 
 /** Lines get hard to follow when they run the full width of a tablet. */
 val ReadingWidth: Dp = 760.dp
+
+/** A round badge on a person's photo that shows what tapping them does: a phone for a call, and so on. */
+@Composable
+private fun MethodBadge(method: Method, modifier: Modifier) {
+    val icon = when (method) {
+        Method.PHONE, Method.WHATSAPP_CALL -> rememberVectorPainter(Icons.Default.Call)
+        Method.WHATSAPP_VIDEO -> painterResource(R.drawable.ic_videocam)
+        Method.WHATSAPP_MESSAGE -> painterResource(R.drawable.ic_chat)
+    }
+    Surface(
+        modifier, shape = CircleShape, color = CallGreen, contentColor = Color.White,
+        border = BorderStroke(3.dp, MaterialTheme.colorScheme.surface),
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, Modifier.fillMaxSize(0.55f)) }
+    }
+}

@@ -34,6 +34,8 @@ import com.oldlauncher.app.Brightness
 import com.oldlauncher.app.Config
 import com.oldlauncher.app.Controls
 import com.oldlauncher.app.Method
+import com.oldlauncher.app.R
+import com.oldlauncher.app.WhatsAppHelper
 import com.oldlauncher.app.has
 
 private class Need(val title: String, val why: String, val permissions: List<String>)
@@ -90,7 +92,13 @@ fun SetupChecklist(config: Config) {
         config.items.any { it is Controls } && !Brightness(context).allowed
     }
 
-    if (homeRole.held && missing.isEmpty() && !needsBrightness && config.sosPerson != null) {
+    val needsHelper = remember(checks, config) {
+        val calls = config.people.any { it.method.isWhatsAppCall } ||
+            (config.sosPerson != null && (config.sosAutoSend || config.sosMethod.isWhatsAppCall))
+        calls && !WhatsAppHelper.isTurnedOn(context)
+    }
+
+    if (homeRole.held && missing.isEmpty() && !needsBrightness && !needsHelper && config.sosPerson != null) {
         SettingRow("Everything is set up", leading = { Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) })
         return
     }
@@ -105,6 +113,13 @@ fun SetupChecklist(config: Config) {
         Todo("Allow: Brightness", "So the brightness buttons on the home page work") {
             context.openSettings(Brightness(context).askIntent())
         }
+    }
+    if (needsHelper) {
+        Todo(
+            "Allow: WhatsApp buttons",
+            "So photos can start WhatsApp calls, and SOS can send its message. Turn on ${context.getString(R.string.whatsapp_helper)}",
+        ) { context.openSettings(WhatsAppHelper.settingsIntent()) }
+        RestrictedNote()
     }
     if (config.sosPerson == null) {
         Note(

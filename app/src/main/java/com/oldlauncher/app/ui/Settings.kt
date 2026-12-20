@@ -188,7 +188,7 @@ private fun DisplaySettings(config: Config, onBack: () -> Unit) {
     ScrollScreen("Display and battery", onBack) {
         Choice(
             "Icon size",
-            listOf(0.8f to "Smaller", 1f to "Normal", 1.25f to "Bigger", 1.5f to "Much bigger", 1.8f to "Biggest"),
+            listOf(0.6f to "Smallest", 0.7f to "Smaller", 0.8f to "Normal", 1f to "Bigger", 1.25f to "Biggest"),
             config.iconScale,
         ) { size -> store.update { it.copy(iconScale = size) } }
         Note("Photos and widgets on the home page change size too.")

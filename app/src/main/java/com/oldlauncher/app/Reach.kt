@@ -24,7 +24,7 @@ fun Context.has(permission: String): Boolean =
 
 /** Getting in touch with people, by phone or through the WhatsApp app. */
 object Reach {
-    private const val WHATSAPP = "com.whatsapp"
+    const val WHATSAPP = "com.whatsapp"
     private const val VOICE_ROW = "vnd.android.cursor.item/vnd.com.whatsapp.voip.call"
     private const val VIDEO_ROW = "vnd.android.cursor.item/vnd.com.whatsapp.video.call"
 
@@ -53,11 +53,14 @@ object Reach {
         internationalDigits(context, number) == null ->
             "WhatsApp needs the full number with its country code, such as +44 7700 900123."
         !method.isWhatsAppCall -> null
+        // It can press the call button in the chat, so nothing else is needed.
+        WhatsAppHelper.isTurnedOn(context) -> null
         !context.has(Manifest.permission.READ_CONTACTS) || !context.has(Manifest.permission.CALL_PHONE) ->
             "Allow Contacts and Calls on the Carer settings page first."
         callRow(context, number, if (method == Method.WHATSAPP_VIDEO) VIDEO_ROW else VOICE_ROW) == null ->
-            "WhatsApp can't call this number from here yet. Save it in this ${context.deviceName}'s contacts, then " +
-                "open WhatsApp, start a new chat and refresh the list. Until then, the chat opens instead."
+            "WhatsApp can't call this number from here yet, so the chat opens instead. If WhatsApp is linked to a " +
+                "phone, allow WhatsApp buttons on the Carer settings page. Otherwise, save the number in this " +
+                "${context.deviceName}'s contacts, then open WhatsApp, start a new chat and refresh the list."
         else -> null
     }
 
@@ -87,12 +90,17 @@ object Reach {
 
     /**
      * WhatsApp adds "Voice call" and "Video call" entries to people in the device's contacts.
-     * Opening one, as the Contacts app does, starts the call.
+     * Opening one, as the Contacts app does, starts the call. When WhatsApp is linked to a phone it adds none, so
+     * [WhatsAppHelper] opens the chat and presses the call button there instead.
      */
     private suspend fun whatsAppCall(context: Context, number: String, type: String): Boolean {
-        val row = callRow(context, number, type) ?: return false
-        val uri = ContentUris.withAppendedId(Data.CONTENT_URI, row)
-        return open(context, Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).setPackage(WHATSAPP))
+        val row = callRow(context, number, type)
+        if (row != null) {
+            val uri = ContentUris.withAppendedId(Data.CONTENT_URI, row)
+            return open(context, Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).setPackage(WHATSAPP))
+        }
+        val button = if (type == VIDEO_ROW) WhatsAppHelper.Button.VIDEO_CALL else WhatsAppHelper.Button.VOICE_CALL
+        return WhatsAppHelper.openAndPress(button) { whatsAppMessage(context, number, "") }
     }
 
     private suspend fun callRow(context: Context, number: String, type: String): Long? = withContext(Dispatchers.IO) {

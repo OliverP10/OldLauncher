@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oldlauncher.app.Config
 import com.oldlauncher.app.Method
+import com.oldlauncher.app.WhatsAppHelper
 import com.oldlauncher.app.SosState
 
 /** Shown in place of everything else during an SOS. */
@@ -39,19 +40,34 @@ fun SosScreen(state: SosState, config: Config, onRetry: () -> Unit, onClose: () 
         when (state) {
             is SosState.Countdown -> {
                 val message = config.sosMethod == Method.WHATSAPP_MESSAGE
-                Line(if (message) "Messaging $name in" else "Calling $name in", 34.sp, bold = true)
+                val autoSend = config.sosAutoSend && WhatsAppHelper.isRunning
+                Line(
+                    when {
+                        message -> "Messaging $name in"
+                        autoSend -> "Messaging and calling $name in"
+                        else -> "Calling $name in"
+                    },
+                    34.sp, bold = true,
+                )
                 Line("${state.seconds}", 120.sp, bold = true)
-                if (message) Line("When WhatsApp opens, press the green arrow to send", 24.sp)
+                if (message && !autoSend) Line("When WhatsApp opens, press the green arrow to send", 24.sp)
                 Spacer(Modifier.weight(1f))
                 BigButton("Cancel", onClose, width, container = Color.White, content = Ink, minHeight = 130.dp)
             }
             is SosState.Done -> {
                 Line("SOS", 56.sp, bold = true)
                 Line(
-                    when (state.used) {
-                        null -> "Could not contact $name"
-                        Method.WHATSAPP_MESSAGE -> "WhatsApp opened with a message to $name. Did you press send?"
-                        Method.PHONE, Method.WHATSAPP_CALL, Method.WHATSAPP_VIDEO -> "Tried to call $name"
+                    when {
+                        state.messageSent -> when (state.used) {
+                            null -> "Sent a WhatsApp message to $name, but could not call them"
+                            Method.WHATSAPP_MESSAGE -> "Sent a WhatsApp message to $name"
+                            else -> "Sent a WhatsApp message to $name, and tried to call them"
+                        }
+                        else -> when (state.used) {
+                            null -> "Could not contact $name"
+                            Method.WHATSAPP_MESSAGE -> "WhatsApp opened with a message to $name. Did you press send?"
+                            Method.PHONE, Method.WHATSAPP_CALL, Method.WHATSAPP_VIDEO -> "Tried to call $name"
+                        }
                     },
                     28.sp,
                 )

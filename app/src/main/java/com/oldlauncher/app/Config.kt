@@ -121,15 +121,19 @@ data class Config(
     val sosPersonId: String? = null,
     val sosMethod: Method = Method.WHATSAPP_CALL,
     val sosMessage: String = DEFAULT_SOS_MESSAGE,
+    /** Sends [sosMessage] on WhatsApp before calling, by pressing send with [WhatsAppHelper]. */
+    val sosAutoSend: Boolean = false,
     val batteryThreshold: Int = 20,
     val textScale: Float = 1.2f,
     /** Makes the home page's tiles bigger or smaller, along with the icons and photos in them. */
-    val iconScale: Float = 1f,
+    val iconScale: Float = 0.8f,
     val dark: Boolean = false,
     /** The Darker button stops at this brightness step, from 1 to [BRIGHTNESS_LEVELS]. */
     val lowestBrightness: Int = 1,
     /** The Quieter button stops at this percentage of the loudest. 0 means one step above silent. */
     val lowestVolume: Int = 0,
+    /** Items kept in a top corner of the page, by id. */
+    val pins: Map<String, Corner> = emptyMap(),
 ) {
     val people: List<Person> get() = items.filterIsInstance<Person>()
     val sosPerson: Person? get() = people.find { it.id == sosPersonId }
@@ -139,8 +143,12 @@ data class Config(
         if (items.any { it.id == item.id }) copy(items = items.map { if (it.id == item.id) item else it })
         else copy(items = items + item)
 
-    fun without(id: String): Config =
-        copy(items = items.filterNot { it.id == id }, sosPersonId = sosPersonId.takeIf { it != id })
+    fun without(id: String): Config = copy(
+        items = items.filterNot { it.id == id }, sosPersonId = sosPersonId.takeIf { it != id }, pins = pins - id,
+    )
+
+    /** Pins the item to [corner], or unpins it when that is null. */
+    fun pinned(id: String, corner: Corner?): Config = copy(pins = if (corner == null) pins - id else pins + (id to corner))
 
     /** Puts one item where another is. The ones in between shift along. */
     fun withMoved(id: String, toId: String): Config {
@@ -156,12 +164,14 @@ data class Config(
         putOpt("sosPersonId", sosPersonId)
         put("sosMethod", sosMethod.name)
         put("sosMessage", sosMessage)
+        put("sosAutoSend", sosAutoSend)
         put("batteryThreshold", batteryThreshold)
         put("textScale", textScale.toDouble())
         put("iconScale", iconScale.toDouble())
         put("dark", dark)
         put("lowestBrightness", lowestBrightness)
         put("lowestVolume", lowestVolume)
+        put("pins", JSONObject(pins.mapValues { it.value.name }))
     }.toString()
 
     companion object {
@@ -177,12 +187,18 @@ data class Config(
                 sosPersonId = o.stringOrNull("sosPersonId") ?: o.stringOrNull("sosCallId"),
                 sosMethod = methodOf(o.optString("sosMethod"), if (o.has("sosCallId")) Method.PHONE else d.sosMethod),
                 sosMessage = o.stringOrNull("sosMessage") ?: d.sosMessage,
+                sosAutoSend = o.optBoolean("sosAutoSend", d.sosAutoSend),
                 batteryThreshold = o.optInt("batteryThreshold", d.batteryThreshold),
                 textScale = o.optDouble("textScale", d.textScale.toDouble()).toFloat(),
                 iconScale = o.optDouble("iconScale", d.iconScale.toDouble()).toFloat(),
                 dark = o.optBoolean("dark", d.dark),
                 lowestBrightness = o.optInt("lowestBrightness", d.lowestBrightness).coerceIn(1, BRIGHTNESS_LEVELS),
                 lowestVolume = o.optInt("lowestVolume", d.lowestVolume).coerceIn(0, 100),
+                pins = o.optJSONObject("pins")?.let { p ->
+                    p.keys().asSequence().mapNotNull { id ->
+                        Corner.entries.find { it.name == p.optString(id) }?.let { id to it }
+                    }.toMap()
+                }.orEmpty(),
             )
         }
 

@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import com.oldlauncher.app.AppLink
 import com.oldlauncher.app.Brightness
 import com.oldlauncher.app.Config
 import com.oldlauncher.app.Controls
+import com.oldlauncher.app.Corner
 import com.oldlauncher.app.ControlsPlace
 import com.oldlauncher.app.HomeItem
 import com.oldlauncher.app.Method
@@ -181,7 +183,10 @@ fun EditItemScreen(
     when (item) {
         is Person -> EditPerson(item, isNew, onDone)
         is WebLink -> EditLink(item, isNew, onDone)
-        is AppLink -> ScrollScreen(item.title(context, apps), onDone) { RemoveButton(item, "this app", onDone) }
+        is AppLink -> ScrollScreen(item.title(context, apps), onDone) {
+            PinChoice(item)
+            RemoveButton(item, "this app", onDone)
+        }
         is Widget -> EditWidget(item, onResize, onDone)
         is WidgetButton -> EditWidgetButton(item, { onPickButton(item) }, onDone)
         // As it is now, as its place and size change on this page.
@@ -245,6 +250,7 @@ private fun EditControls(controls: Controls, config: Config, onResize: (Sized) -
             BigButton("Allow brightness buttons", { context.openSettings(brightness.askIntent()) })
             Note("On the next screen, turn on \"Allow modifying system settings\", then press Back.")
         }
+        if (controls.place != ControlsPlace.TOP) PinChoice(controls)
         RemoveButton(controls, "the volume and brightness buttons", onDone)
     }
 }
@@ -374,6 +380,7 @@ private fun EditPerson(original: Person, isNew: Boolean, onDone: () -> Unit) {
             },
             enabled = person.name.isNotBlank() && cleanNumber(person.number).any { it.isDigit() },
         )
+        if (!isNew) PinChoice(original)
         if (!isNew) RemoveButton(original, original.name, onDone)
     }
 }
@@ -437,6 +444,7 @@ private fun EditLink(original: WebLink, isNew: Boolean, onDone: () -> Unit) {
             },
             enabled = link.name.isNotBlank() && url != null,
         )
+        if (!isNew) PinChoice(original)
         if (!isNew) RemoveButton(original, original.name, onDone)
     }
 }
@@ -449,6 +457,20 @@ private fun EditWidget(widget: Widget, onResize: (Sized) -> Unit, onDone: () -> 
             BigButton("Change size", { onResize(widget) })
             Note("You can also do this from Edit the home screen.")
         }
+        PinChoice(widget)
         RemoveButton(widget, "this widget", onDone)
     }
+}
+
+/** Keeps [item] in a top corner of the page, where it stays whatever else is added or moved. */
+@Composable
+fun PinChoice(item: HomeItem) {
+    val store = LocalContext.current.app.store
+    val pins = store.config.collectAsState().value.pins
+    Choice(
+        "Pin to a corner",
+        listOf<Pair<Corner?, String>>(null to "Not pinned") + Corner.entries.map { it to it.label },
+        pins[item.id],
+    ) { corner -> store.update { it.pinned(item.id, corner) } }
+    Note("Pinned, it stays in that corner of the home page, and everything else goes around it.")
 }

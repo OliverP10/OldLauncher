@@ -6,6 +6,7 @@ Android 8 or newer.
 - **One scrolling page** of people, apps, web pages and widgets, in any order. A "More" button appears when there is
   more below. The clock and SOS button stay at the top.
 - **People:** tapping a photo asks first, then starts a phone call, WhatsApp voice or video call, or WhatsApp chat.
+  A small badge on the photo shows which: a phone, a video camera or a chat bubble.
 - **Web pages:** open in Chrome, or the usual browser if Chrome isn't installed. Add one by typing the address, or from
   Chrome with Share > Add to home page. Each shows the site's own icon unless you choose a photo. Fetching those
   icons is the only thing the launcher uses the internet for.
@@ -17,16 +18,19 @@ Android 8 or newer.
   just opens the app.
 - **Editing the page:** everything is done on the home screen itself. Edit the home screen, at the top of settings,
   adds an Add something button, arrows on each tile to move it, a red cross to remove it (after checking), and a
-  size button on widgets. Tapping a tile opens its settings, and every page there leads back to editing. Save and
-  finish leaves it.
+  size button on widgets. Tapping a tile, or the cog in its corner, opens its settings, and every page there leads
+  back to editing. Tiles fade a little while editing, so the arrows stand out. Save and finish leaves it.
   Nothing on the home page reacts to being pressed and held, so it can't be changed by accident.
+- **Pinning:** an app or widget can be pinned to the top left or top right corner of the page, in its settings. It
+  stays there while everything else moves around it, and shows a lock while editing.
 - **Volume and brightness:** optional big Quieter, Louder, Darker and Brighter buttons: on the page at any size, fixed
   at the top under the clock, or behind a tile that opens them full screen. Quieter stops short of silent, and you
   can set how quiet Quieter and how dark Darker can go. Brightness needs "Modify system settings" allowed once, which settings ask for.
 - **All apps:** an optional tile at the end of the page that opens a list of every app.
 - **Icon size:** five sizes, in settings under Display and battery. Photos and widgets change with it.
 - **SOS button:** hold for 1.5 seconds, then a 5 second countdown that can be cancelled. It contacts one person by phone
-  or WhatsApp, and tries the other ways if the chosen one can't start.
+  or WhatsApp, and tries the other ways if the chosen one can't start. It can also send a WhatsApp message first,
+  then call (see WhatsApp below).
 - **Carer settings:** the cog at the top. Pressing Home closes them.
 - **Battery warning:** a large "Please charge your tablet" message, plus a notification if another app is open.
 
@@ -46,9 +50,17 @@ To build it yourself instead:
 ## WhatsApp
 
 - Set WhatsApp up on the tablet first, and save people in the tablet's contacts with their country code.
-- Calls use the "Voice call" and "Video call" entries WhatsApp adds to contacts. If someone has no entry yet, the chat
-  opens instead. The settings screens say when this is the case.
-- WhatsApp doesn't let other apps press send. An SOS message is typed in ready, but they have to send it.
+- Calls use the "Voice call" and "Video call" entries WhatsApp adds to contacts. WhatsApp only adds them on the device
+  registered with the phone number, not on one linked to a phone.
+- WhatsApp doesn't let other apps press its call or send buttons. The **OldLauncher WhatsApp helper** does it instead:
+  an accessibility service, turned on from the Carer settings list. It opens the chat and presses Voice call or Video
+  call when contacts have no entry for them, and presses send for the SOS message before the SOS calls. It finds the
+  buttons by name, only looks at WhatsApp, and only acts straight after OldLauncher has opened a chat. If WhatsApp
+  renames its buttons the chat opens instead, and the SOS still calls.
+- Android blocks turning the helper on for apps from outside the Play Store at first. If it says it's a restricted
+  setting: Settings, Apps, OldLauncher, the three dots, Allow restricted settings, then try again.
+- Without the helper, calls with no contacts entry open the chat, and an SOS message is typed in ready but has to be
+  sent by hand.
 
 ## Good to know
 
@@ -59,7 +71,7 @@ To build it yourself instead:
 ## Code
 
 Kotlin and Jetpack Compose, one module. `Config.kt` holds the settings, `Reach.kt` calls and WhatsApp, `Widgets.kt`
-widgets, `WidgetButtons.kt` pressing buttons inside them, `Sos.kt` the SOS, and `ui/` the screens. Run the tests with `.\gradlew.bat testDebugUnitTest`.
+widgets, `WhatsAppHelper.kt` pressing WhatsApp's buttons, `WidgetButtons.kt` pressing buttons inside them, `Sos.kt` the SOS, and `ui/` the screens. Run the tests with `.\gradlew.bat testDebugUnitTest`.
 
 To build a signed release APK, put a `keystore.properties` next to `settings.gradle.kts` with `storeFile`,
 `storePassword`, `keyAlias` and `keyPassword`, then run `.\gradlew.bat assembleRelease`. Without that file the release

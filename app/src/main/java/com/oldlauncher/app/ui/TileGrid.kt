@@ -1,6 +1,10 @@
 package com.oldlauncher.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +25,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -46,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oldlauncher.app.Cell
 import com.oldlauncher.app.Controls
+import com.oldlauncher.app.Corner
 import com.oldlauncher.app.ControlsPlace
 import com.oldlauncher.app.HomeItem
 import com.oldlauncher.app.Sized
@@ -69,7 +78,7 @@ class Arranging(
 )
 
 /** Where each arrow on a tile moves it to, as positions in the order. Null where an arrow would do nothing. */
-private class Moves(val left: Int?, val right: Int?, val up: Int?, val down: Int?)
+private class Moves(val left: Int?, val right: Int?, val up: Int?, val down: Int?, val pinned: Boolean = false)
 
 /** Whether the carer can change its size right now. The volume and brightness buttons only have one on the page. */
 val HomeItem.canResize: Boolean get() = this is Widget || this is Controls && place == ControlsPlace.PAGE
@@ -85,26 +94,32 @@ fun TileGrid(
     items: List<HomeItem>,
     columns: Int,
     iconScale: Float,
+    /** Items kept in a top corner, by id. */
+    pins: Map<String, Corner> = emptyMap(),
     outlined: String?,
     arranging: Arranging?,
     last: (@Composable () -> Unit)? = null,
     content: @Composable (HomeItem) -> Unit,
 ) {
     val hasLast = last != null
-    val cells: List<Cell> = remember(items, columns, hasLast) {
-        placeInGrid(items.map { it.span } + listOfNotNull(Span(1, 1).takeIf { hasLast }), columns)
+    val corners = remember(items, pins) { items.map { pins[it.id] } }
+    val cells: List<Cell> = remember(items, columns, hasLast, corners) {
+        placeInGrid(items.map { it.span } + listOfNotNull(Span(1, 1).takeIf { hasLast }), columns, corners)
     }
     val moves = remember(cells, arranging != null) {
         if (arranging == null) return@remember null
         val itemCells = cells.take(items.size)
         val spans = itemCells.map { it.span }
+        // Pinned ones stay in their corner, and nothing else can be moved onto them.
+        fun free(to: Int?) = to?.takeIf { corners[it] == null }
         itemCells.mapIndexed { i, cell ->
-            Moves(
-                left = nextMove(spans, columns, i, -1),
-                right = nextMove(spans, columns, i, 1),
-                up = dropIndex(itemCells, i, cell.column, cell.row - 1),
+            if (corners[i] != null) Moves(null, null, null, null, pinned = true)
+            else Moves(
+                left = nextMove(spans, columns, i, -1, corners),
+                right = nextMove(spans, columns, i, 1, corners),
+                up = free(dropIndex(itemCells, i, cell.column, cell.row - 1)),
                 down = if (i == itemCells.lastIndex) null
-                else dropIndex(itemCells, i, cell.column, cell.row + cell.span.rows),
+                else free(dropIndex(itemCells, i, cell.column, cell.row + cell.span.rows)),
             )
         }
     }
@@ -121,6 +136,13 @@ fun TileGrid(
                     GridTile(isOutlined = item.id == outlined, cell = cell) {
                         Box(Modifier.fillMaxSize(), propagateMinConstraints = true) { content(item) }
                         if (arranging != null && moves != null) {
+                            // Fades the picture under the buttons so they stand out, but not the name at the bottom.
+                            val wash = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)
+                            Box(
+                                Modifier.matchParentSize().clip(TileShape).background(
+                                    Brush.verticalGradient(0f to wash, 0.55f to wash, 0.66f to Color.Transparent),
+                                ),
+                            )
                             val name = arranging.nameOf(item)
                             fun move(to: Int?) = to?.let { { arranging.onMove(item, items[it]) } }
                             MoveArrows(name, moves[i], { arranging.onOpen(item) }, { arranging.onRemove(item) }, ::move)
@@ -188,7 +210,19 @@ private fun BoxScope.MoveArrows(
         // Two rows of arrows in the top part of a tile, three across.
         val tileHeight = minOf(maxHeight, (TILE_DP - 12).dp)
         val size = minOf((tileHeight * 0.55f) / 2 - ArrowGap, (maxWidth - ArrowGap * 4) / 3, 44.dp)
-        Column(
+        if (moves.pinned) {
+            // Pinned to a corner, so there is nowhere to move it. Its settings unpin it.
+            Surface(
+                Modifier.align(Alignment.TopCenter).padding(top = ArrowGap).size(size),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Lock, contentDescription = "$name is pinned", Modifier.size(size * 0.6f))
+                }
+            }
+        } else Column(
             Modifier.align(Alignment.TopCenter).padding(top = ArrowGap),
             verticalArrangement = Arrangement.spacedBy(ArrowGap),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -201,6 +235,13 @@ private fun BoxScope.MoveArrows(
                 Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Move $name later", size, move(moves.right))
             }
         }
+        // Opens the tile's settings, the same as tapping anywhere else on it, but easier to spot.
+        FilledIconButton(
+            open, Modifier.align(Alignment.TopStart).padding(ArrowGap).size(size),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface,
+            ),
+        ) { Icon(Icons.Default.Settings, "Settings for $name", Modifier.size(size * 0.7f)) }
         // In the corner, beside the up arrow, where it can't be mistaken for one of the arrows.
         FilledIconButton(
             remove, Modifier.align(Alignment.TopEnd).padding(ArrowGap).size(size),

@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">OldLauncher</string>
     <string name="add_link">Add to home page</string>
+    <string name="whatsapp_helper">OldLauncher WhatsApp helper</string>
+    <string name="whatsapp_helper_description">Presses the call buttons in WhatsApp when a photo on the home page is tapped, and the send button for the SOS message. It only looks at WhatsApp, and only acts straight after OldLauncher has opened a chat.</string>
 </resources>

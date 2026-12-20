@@ -22,6 +22,7 @@ class LogicTest {
             ),
             hiddenPackages = setOf("x"),
             showAllApps = true, sosPersonId = "1", sosMethod = Method.WHATSAPP_MESSAGE, sosMessage = "Help \"now\"\n",
+            sosAutoSend = true,
             batteryThreshold = 30, textScale = 1.4f, iconScale = 1.25f, dark = true, lowestBrightness = 3, lowestVolume = 40,
         )
         assertEquals(config, Config.fromJson(config.toJson()))
@@ -64,6 +65,34 @@ class LogicTest {
         val one = Span(1, 1)
         val cells = placeInGrid(listOf(one, Span(2, 2), one, one, one), columns = 4)
         assertEquals(listOf(0 to 0, 1 to 0, 3 to 0, 0 to 1, 3 to 1), cells.map { it.column to it.row })
+    }
+
+    @Test fun pinnedItemsKeepTheirCorners() {
+        val one = Span(1, 1)
+        // B A C P    A is pinned top left and P top right, though both come later in the order. A second item
+        // D E . .    pinned left would go beside A.
+        val spans = listOf(one, one, one, one, one, one)
+        val pins = listOf(null, Corner.LEFT, null, null, Corner.RIGHT, null)
+        val cells = placeInGrid(spans, columns = 4, pins = pins)
+        assertEquals(listOf(1 to 0, 0 to 0, 2 to 0, 0 to 1, 3 to 0, 1 to 1), cells.map { it.column to it.row })
+        // A wide widget pinned right takes the right-hand end of the top row.
+        val wide = placeInGrid(listOf(one, Span(2, 2)), columns = 4, pins = listOf(null, Corner.RIGHT))
+        assertEquals(Cell(2, 0, Span(2, 2)), wide[1])
+        assertEquals(0 to 0, wide[0].column to wide[0].row)
+    }
+
+    @Test fun moveButtonsNeverTakeAPinnedPlace() {
+        val one = Span(1, 1)
+        val pins = listOf(Corner.LEFT, null, null)
+        assertNull(nextMove(listOf(one, one, one), columns = 3, index = 1, direction = -1, pins = pins))
+        assertEquals(2, nextMove(listOf(one, one, one), columns = 3, index = 1, direction = 1, pins = pins))
+    }
+
+    @Test fun pinsAreSavedAndDroppedWithTheirItem() {
+        val config = Config(listOf(mary, tom)).pinned("1", Corner.RIGHT).pinned("2", Corner.LEFT).pinned("2", null)
+        assertEquals(mapOf("1" to Corner.RIGHT), config.pins)
+        assertEquals(config, Config.fromJson(config.toJson()))
+        assertEquals(emptyMap<String, Corner>(), config.without("1").pins)
     }
 
     @Test fun wideWidgetsAreNarrowedToFit() {
@@ -178,6 +207,11 @@ class LogicTest {
             listOf(Method.WHATSAPP_MESSAGE, Method.WHATSAPP_CALL, Method.PHONE), sosOrder(Method.WHATSAPP_MESSAGE),
         )
         assertEquals(Method.WHATSAPP_VIDEO, sosOrder(Method.WHATSAPP_VIDEO).first())
+    }
+
+    @Test fun onceTheSosMessageIsSentOnlyCallsAreTried() {
+        assertEquals(listOf(Method.WHATSAPP_CALL, Method.PHONE), sosOrder(Method.WHATSAPP_CALL, messageSent = true))
+        assertEquals(listOf(Method.WHATSAPP_CALL, Method.PHONE), sosOrder(Method.WHATSAPP_MESSAGE, messageSent = true))
     }
 
     @Test fun numbersAreCleaned() = assertEquals("+441234567890", cleanNumber(" +44 (1234) 567-890"))

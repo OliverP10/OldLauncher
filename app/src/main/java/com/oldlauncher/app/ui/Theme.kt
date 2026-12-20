@@ -14,7 +14,6 @@ val DarkRed = Color(0xFF6B0409)
 val CallGreen = Color(0xFF14653A)
 val WarningYellow = Color(0xFFFFD43B)
 val Ink = Color(0xFF101418)
-val WidgetBacking = Color(0xFF26352D)
 
 private val Light = lightColorScheme(
     primary = CallGreen,
