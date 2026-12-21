@@ -68,6 +68,12 @@ class HelperGuidingTest {
         assertFalse(HelperRules.saysWhatToType("What would you like to type to Sue?"))
     }
 
+    @Test fun atTheEndOfAPageItLooksTheOtherWay() {
+        assertTrue("scroll up before" in HelperRules.noFurther("down"))
+        assertTrue("scroll down before" in HelperRules.noFurther("up"))
+        assertTrue("scroll left before" in HelperRules.noFurther("right"))
+    }
+
     @Test fun neverReadsOutItsOwnInstructions() {
         assertTrue(HelperRules.readsOutOrders("Now, highlight Send (element 22) and say"))
         assertTrue(HelperRules.readsOutOrders("Highlight the Send button at the top right and press it"))

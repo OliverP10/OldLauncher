@@ -75,7 +75,7 @@ JOBS = {
     # An address that leaves its box once it is in, and a message box that fills the screen.
     "guided_email": (
         [f"!open {PAGE}/email.html", "I've got a new email open here. Guide me through filling it in please. It's to sue@example.com, about lunch, to say lunch is at one on Sunday", {
-            r"(?i)(message|email) (has|was|is)( now)?( been)? sent|has gone|sent your (message|email)": [], r"": ["!ring"],
+            r"(?i)(message|email) (has|was|is)( now)?( been)? sent|has gone|sent your (message|email)|(message|email) sent": [], r"": ["!ring"],
         }],
         [r'Ring round text box "To"', r'Ring round text box "Subject"', r'Ring round text box "Compose', r'Ring round button "Send"', r"Pressed the ring: Send"],
         [r'"result":"Pressed', r"(?i)Gemini: .*(shall i|would you like me to|want me to)[^.?]*(press|send)", r"(?i)Gemini: .*(hasn't|not) gone in"],

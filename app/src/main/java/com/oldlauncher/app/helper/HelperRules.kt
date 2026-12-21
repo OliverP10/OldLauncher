@@ -355,6 +355,13 @@ object HelperRules {
         RegexOption.IGNORE_CASE,
     )
 
+    /** What to tell it when scrolling [direction] moved nothing. A chat starts at its end, so the rest is the other way. */
+    fun noFurther(direction: String): String {
+        val back = mapOf("down" to "up", "up" to "down", "left" to "right", "right" to "left")[direction] ?: "up"
+        val older = if (back == "up") ", as older messages in a chat are" else ""
+        return "but it did NOT move: that's as far as it goes $direction. Anything not seen yet is further $back$older, so scroll $back before saying something isn't there."
+    }
+
     /** Whether it is saying out loud what it has been told to do, such as "highlight Send (element 22) and say". */
     fun readsOutOrders(said: String): Boolean = OWN_ORDERS.containsMatchIn(said)
 

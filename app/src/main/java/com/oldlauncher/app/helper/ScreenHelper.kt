@@ -919,14 +919,6 @@ class ScreenHelper : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) clearCache() else rootInActiveWindow?.refresh()
     }
 
-    /** Whether the page itself says there is more that way. */
-    fun moreThatWay(down: Boolean): Boolean {
-        val actions = biggestScrollable(null)?.actionList?.map { it.id } ?: return false
-        val ways = if (down) listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN, AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
-        else listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP, AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
-        return ways.any { it.id in actions }
-    }
-
     /** Whether something that scrolls goes up and down, rather than only from side to side. */
     private fun goesDown(node: AccessibilityNodeInfo): Boolean {
         val actions = node.actionList.map { it.id }
