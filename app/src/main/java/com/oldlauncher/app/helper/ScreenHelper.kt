@@ -59,6 +59,7 @@ class ScreenHelper : AccessibilityService() {
 
     private fun gone() {
         if (running === this) running = null
+        homeChecks.forEach(main::removeCallbacks)
         if (::overlay.isInitialized) overlay.hideAll()
     }
 
@@ -77,11 +78,13 @@ class ScreenHelper : AccessibilityService() {
                 }
             }
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED -> Helper.noteTouch()
+            // An app's window becoming the active one, which Android can report well after saying it opened.
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> checkHome()
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 if (isCallScreen(event.packageName?.toString().orEmpty(), event.className?.toString().orEmpty())) {
                     return Helper.callStarted(this)
                 }
-                rootInActiveWindow?.packageName?.let { overlay.setOnHome(it == packageName) }
+                checkHome()
                 checkPointed()
             }
         }
@@ -421,9 +424,24 @@ class ScreenHelper : AccessibilityService() {
     // The glowing edge and the Stop button.
 
     fun showOn(state: HelperState) {
-        rootInActiveWindow?.packageName?.let { overlay.setOnHome(it == packageName) }
+        checkHome()
         overlay.show(state)
     }
+
+    /**
+     * Hides the Stop button on her home screen and shows it everywhere else. Android says a new window has opened
+     * before it has finished opening it, so what is showing is checked again a little later too.
+     */
+    private fun checkHome() {
+        homeChecks.forEach(main::removeCallbacks)
+        main.post(homeChecks.first())
+        HOME_CHECK_MS.zip(homeChecks.drop(1)).forEach { (ms, check) -> main.postDelayed(check, ms) }
+    }
+
+    private val homeChecks = List(HOME_CHECK_MS.size + 1) {
+        Runnable { rootInActiveWindow?.packageName?.let { overlay.setOnHome(it == packageName) } }
+    }
+
     fun hideAll() = overlay.hideAll()
 
     companion object {
@@ -436,6 +454,7 @@ class ScreenHelper : AccessibilityService() {
         private const val WATCH_MS = 600L
         private const val SETTLE_MS = 1200L
         private const val SCREENSHOT_GAP_MS = 1100L
+        private val HOME_CHECK_MS = listOf(500L, 1500L, 3000L)
 
         @Volatile var running: ScreenHelper? = null
             private set

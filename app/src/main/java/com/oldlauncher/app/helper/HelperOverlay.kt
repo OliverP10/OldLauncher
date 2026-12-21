@@ -56,6 +56,7 @@ class HelperOverlay(private val context: Context) {
     fun setOnHome(home: Boolean) = main.post {
         if (onHome == home) return@post
         onHome = home
+        Log.d(TAG, if (home) "Stop button hidden on her home screen" else "Stop button showing")
         stop?.visibility = if (home) View.GONE else View.VISIBLE
     }
 
