@@ -20,8 +20,8 @@ android {
         applicationId = "com.oldlauncher.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.5-beta4"
+        versionCode = 10
+        versionName = "1.5-beta5"
     }
     signingConfigs {
         if (signing != null) create("release") {
