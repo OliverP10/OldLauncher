@@ -77,7 +77,7 @@ fun HelperSettings(config: Config, onTry: () -> Unit, onBack: () -> Unit) {
         Note(
             "Make a free key at aistudio.google.com/apikey, signed in with a Google account, and paste it here. It is " +
                 "kept on this $device only. On the free plan Google may use what is said and shown on screen, " +
-                "while the helper is on, to improve its products.",
+                "while the helper is on, to improve its products. Google says it doesn't with a key that has billing set up.",
         )
         TextButton({ context.openSettings(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) }) {
             Text("Open Google AI Studio", fontSize = 17.sp)

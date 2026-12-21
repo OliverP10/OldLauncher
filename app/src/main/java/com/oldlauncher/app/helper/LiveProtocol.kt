@@ -40,16 +40,37 @@ object LiveProtocol {
     const val URL =
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     /**
-     * Gemini's live models, best first. A key on the free plan may not be allowed the newest, or may have used up
-     * its allowance for today, so the next is tried when one is refused.
+     * Gemini's live models, best first. A key may not be allowed the newest, or may have used up its allowance for
+     * today, so the next is tried when one is refused. Gemini Live 1 is newer than 4 Live, but free keys only get it
+     * 20 times a day, so it comes second.
      */
     val MODELS = listOf(
         "models/gemini-4-live",
+        "models/gemini-live-1",
         "models/gemini-3.8-live",
         "models/gemini-3.1-flash-live-preview",
         "models/gemini-2.5-flash-native-audio-preview-12-2025",
         "models/gemini-2.5-flash-native-audio-latest",
     )
+
+    /** One way of connecting. Some keys are refused Google Search, which refuses the whole session, so it is tried without too. */
+    data class Attempt(val model: String, val search: Boolean) {
+        val name get() = if (search) "$model with search" else model
+    }
+
+    /**
+     * The order to try them in. [refusedAt] is when each was last refused, by its name. Those go last for a while, so
+     * they don't slow every start, but only for a while: an allowance comes back, and so should the better model.
+     */
+    fun attempts(refusedAt: Map<String, Long>, now: Long): List<Attempt> =
+        MODELS.flatMap { listOf(Attempt(it, true), Attempt(it, false)) }
+            .partition { now - (refusedAt[it.name] ?: Long.MIN_VALUE / 2) !in 0 until REFUSED_FOR_MS }.let { (fresh, refused) -> fresh + refused }
+
+    private const val REFUSED_FOR_MS = 60 * 60 * 1000L
+
+    /** These carry on talking while a function runs unless told to wait, and would say something is done before it is. */
+    private val TALKS_OVER_TOOLS = setOf("models/gemini-4-live", "models/gemini-live-1", "models/gemini-3.8-live")
+
     const val INPUT_RATE = 16_000
     const val OUTPUT_RATE = 24_000
 
@@ -60,7 +81,7 @@ object LiveProtocol {
      * The first message. The sliding window keeps the session going past its usual limit (15 minutes of talk, or
      * 2 with pictures), and [handle], when there is one, carries on an earlier session after a reconnection.
      */
-    fun setup(model: String, system: String, voice: String, tools: JSONArray, handle: String?): String = JSONObject().put(
+    fun setup(model: String, system: String, voice: String, tools: JSONArray, handle: String?, search: Boolean = false): String = JSONObject().put(
         "setup",
         JSONObject()
             .put("model", model)
@@ -77,9 +98,8 @@ object LiveProtocol {
                     ),
             )
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
-            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)).apply {
-                // Free keys get no Google Search on the newer models, which then refuse the whole session as over quota.
-                if (model.contains("2.5")) put(JSONObject().put("googleSearch", JSONObject()))
+            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", waiting(tools, model))).apply {
+                if (search) put(JSONObject().put("googleSearch", JSONObject()))
             })
             .put(
                 "realtimeInputConfig",
@@ -96,6 +116,9 @@ object LiveProtocol {
             .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
             .put("sessionResumption", JSONObject().apply { if (handle != null) put("handle", handle) }),
     ).toString()
+
+    private fun waiting(tools: JSONArray, model: String): JSONArray = if (model !in TALKS_OVER_TOOLS) tools else
+        JSONArray(List(tools.length()) { JSONObject(tools.getJSONObject(it).toString()).put("behavior", "BLOCKING") })
 
     fun audio(pcm: ByteArray): String = realtime(
         "audio", JSONObject().put("data", encoder.encodeToString(pcm)).put("mimeType", "audio/pcm;rate=$INPUT_RATE"),

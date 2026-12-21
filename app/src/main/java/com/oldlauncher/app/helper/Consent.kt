@@ -1,0 +1,59 @@
+package com.oldlauncher.app.helper
+
+/**
+ * Whether she has really said yes to something that can't be undone. Gemini says whether she agreed, but it can be
+ * mistaken, or misled by something written on the screen, so this goes by what was asked and what she said back.
+ * One yes covers one thing.
+ */
+class Consent {
+    private var question = ""
+    private val answer = StringBuilder()
+    private var turn = 0
+    private var usedTurn = -1
+    private var usedFor = ""
+    private var usedAt = 0L
+
+    /** She has started to speak. [question] is all the helper had said since she last did. */
+    @Synchronized fun startsAnswering(question: String) {
+        this.question = question
+        answer.clear()
+        turn++
+    }
+
+    @Synchronized fun hears(text: String) {
+        answer.append(text)
+    }
+
+    /** Whether she has agreed to pressing [label]. [now] is in milliseconds. */
+    @Synchronized fun covers(label: String, now: Long): Boolean {
+        // Android and apps often ask "Are you sure?" straight after, which is the same thing she said yes to.
+        val justAgreed = usedAt > 0 && now - usedAt < FOLLOW_UP_MS
+        if (justAgreed && (HelperRules.isJustOk(label) || HelperRules.sameAct(usedFor, label))) return true
+        if (turn == usedTurn || !question.contains('?') || !HelperRules.agrees(answer.toString())) return false
+        if (!HelperRules.isAbout("$question $answer", label)) return false
+        usedTurn = turn
+        usedFor = label
+        usedAt = now
+        return true
+    }
+
+    private companion object {
+        const val FOLLOW_UP_MS = 20_000L
+    }
+}
+
+/** Notices when the same thing is being tried over and over without getting anywhere. */
+class StuckWatch {
+    private val tries = mutableMapOf<String, Int>()
+
+    /** How many times [action] has now been done from this very [screen]. */
+    fun tried(action: String, screen: String): Int {
+        val key = "$action|${screen.hashCode()}"
+        return (tries[key] ?: 0).plus(1).also { tries[key] = it }
+    }
+
+    fun clear() = tries.clear()
+}
+
+/** What she wants done, and what the screen will show once it is, so a long job doesn't lose its way. */
+data class Goal(val wanted: String, val finishedWhen: String)

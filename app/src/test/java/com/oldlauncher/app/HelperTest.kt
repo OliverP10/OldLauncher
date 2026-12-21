@@ -25,13 +25,13 @@ class HelperTest {
         assertEquals("Sulafat", speech.getJSONObject("voiceConfig").getJSONObject("prebuiltVoiceConfig").getString("voiceName"))
         assertEquals("Be kind", setup.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(0).getString("text"))
         assertEquals("go_home", setup.getJSONArray("tools").getJSONObject(0).getJSONArray("functionDeclarations").getJSONObject(0).getString("name"))
-        // Free keys get no Google Search on the newer models, which then refuse the session.
+        // Google Search is only asked for when wanted, as a key that isn't allowed it is refused the whole session.
         assertEquals(1, setup.getJSONArray("tools").length())
         assertEquals("NO_INTERRUPTION", setup.getJSONObject("realtimeInputConfig").getString("activityHandling"))
         // Without these, a session ends after 15 minutes, or 2 once a picture has been sent.
         assertTrue(setup.getJSONObject("contextWindowCompression").has("slidingWindow"))
         assertFalse(setup.getJSONObject("sessionResumption").has("handle"))
-        val older = JSONObject(LiveProtocol.setup("models/gemini-2.5-flash-native-audio-latest", "x", "Kore", tools, null))
+        val older = JSONObject(LiveProtocol.setup("models/gemini-2.5-flash-native-audio-latest", "x", "Kore", tools, null, search = true))
         assertFalse(older.getJSONObject("setup").getJSONObject("generationConfig").getJSONObject("speechConfig").has("languageCode"))
         assertTrue(older.getJSONObject("setup").getJSONArray("tools").getJSONObject(1).has("googleSearch"))
         val resumed = JSONObject(LiveProtocol.setup("models/m", "x", "Kore", tools, "abc")).getJSONObject("setup")

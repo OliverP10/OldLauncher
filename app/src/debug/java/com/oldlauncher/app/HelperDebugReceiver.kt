@@ -19,6 +19,8 @@ class HelperDebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             "com.oldlauncher.app.HELPER_SAY" -> intent.getStringExtra("text")?.let(Helper::typed)
+            // Only works with the home screen in front, as Android won't let the microphone start otherwise.
+            "com.oldlauncher.app.HELPER_START" -> Helper.start(context)
             "com.oldlauncher.app.HELPER_STOP" -> Helper.stop(context, "a test")
             // Logs what the screen helper reads, as Gemini would get it.
             "com.oldlauncher.app.HELPER_WINDOWS" -> {
