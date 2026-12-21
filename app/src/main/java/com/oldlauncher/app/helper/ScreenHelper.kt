@@ -269,6 +269,8 @@ class ScreenHelper : AccessibilityService() {
                 if (from in at..<lines.indexOf("\n", at + 1)) lines.replace(from, from + EMPTY_BOX.length, "DONE: it is going to ${HelperRules.clip(who, 100)}")
             }
         }
+        HelperChecks.rows(elements.values.filter { it.kind == "text" || it.kind == "button" }.map { HelperChecks.Cell(it.label, it.bounds.left, it.bounds.top, it.bounds.right, it.bounds.bottom, it.kind == "button") })
+            .takeIf { it.isNotEmpty() }?.let { rows -> lines.append("Reading across, each line here is one row of what is listed above:\n").append(rows.joinToString("\n").take(MAX_ROWS)).append('\n') }
         if (keyboard) lines.append("(The on-screen keyboard is showing.)\n")
         if (elements.isEmpty()) {
             Log.d(TAG, "Nothing readable. Windows: " + windows.joinToString { "${it.type}/${it.root?.packageName}/${it.isActive}" } +
@@ -494,7 +496,7 @@ class ScreenHelper : AccessibilityService() {
         pointedMoved = false
         looksAgain = 0
         wordsInside = insideOf(pointedIn)
-        follow(element, focusedBox()?.let { boxOf(it).name })
+        follow(element, focusedBox())
         overlay.highlight(element, caption, inView())
         Log.i(TAG, "Ring round ${element.kind} \"${HelperRules.clip(element.box?.name ?: element.label, 60)}\" at ${element.bounds.centerX()},${element.bounds.centerY()}")
         main.removeCallbacks(watch)
@@ -571,6 +573,13 @@ class ScreenHelper : AccessibilityService() {
     @Volatile private var boxWatch: BoxWatch? = null
     private var looks = 0
 
+    /** The box that was ready to type in when this one was pointed out, and its name then, as a name can change. */
+    private var focusWas: AccessibilityNodeInfo? = null
+    private var focusWasCalled: String? = null
+
+    /** How many looks running the box hasn't been there. */
+    private var missing = 0
+
     /**
      * Apps built with Jetpack Compose, this launcher among them, don't say when something is pressed. So while the
      * ring is showing, it watches for what it points at going or moving: she has most likely pressed it.
@@ -589,10 +598,13 @@ class ScreenHelper : AccessibilityService() {
         rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
 
     /** Follows [element] if it is a text box. [focusBefore] is the box that was ready to type in before she got to it. */
-    private fun follow(element: Element, focusBefore: String?) {
+    private fun follow(element: Element, focusBefore: AccessibilityNodeInfo?) {
         wordsWhenPointed = read().words.toSet()
         val box = if (element.node.isEditable) boxOf(element.node) else null
-        boxWatch = box?.let { BoxWatch(it.name, it.typed, focusBefore) }
+        boxWatch = box?.let { BoxWatch(it.name, it.typed, focusBefore?.let { was -> boxOf(was).name }) }
+        focusWas = focusBefore
+        focusWasCalled = boxWatch?.focusBefore
+        missing = 0
         watchedBox = element.takeIf { box != null }
     }
 
@@ -603,15 +615,18 @@ class ScreenHelper : AccessibilityService() {
         val typed = following.typedByHer
         if (typed != null && ++looks % MOVED_ON_EVERY == 0 && hasMovedOn(typed)) return
         val there = stillThere(box)
+        // A box can be out of reach for a moment while the app draws itself again.
+        if (there) missing = 0 else if (++missing < GONE_AFTER) return
         val focused = focusedBox()
         // Some boxes lose their name once something has been typed in them.
-        val focus = focused?.let { if (it == box.node) following.name else boxOf(it).name }
+        val focus = focused?.let { if (it == box.node) following.name else if (it == focusWas) focusWasCalled else boxOf(it).name }
+        val told = following.allTold
         val news = following.update(
             android.os.SystemClock.elapsedRealtime(), if (there) boxOf(box.node).typed else null, focus, ::becameButton,
         )
         if (following.started || news != null || !there) {
             // She has got to it, or it has gone, so the ring has done its job.
-            if (news !is BoxNews.LeftEmpty) overlay.clearHighlight()
+            if (news !is BoxNews.LeftEmpty) ringOff(if (there) "she has got to \"${following.name}\"" else "\"${following.name}\" has gone from the screen")
         } else if (overlay.highlighted === box) keepRingOn(box)
         if (!there) {
             watchedBox = null
@@ -619,11 +634,23 @@ class ScreenHelper : AccessibilityService() {
         }
         if (news is BoxNews.LeftEmpty && focused != null && HelperChecks.isBefore(news.other, following.name, read().boxes)) {
             // She has gone back to one she missed, which is just right.
+            Log.i(TAG, "She went back to \"${news.other}\" from \"${following.name}\"")
             watchHerOwn(focused, touched = true)
             return
         }
         if (news != null) {
-            Helper.boxNews(following.name, news, if (there) HelperChecks.passedOver(following.name, read().boxes) else emptyList())
+            val now = read()
+            // An address box folds away once she goes on from it, with the rest of the email still there.
+            if (!there && HelperChecks.isForAddress(following.name) && !HelperChecks.movedOn(wordsWhenPointed, now.words)) {
+                Log.i(TAG, "Box \"${following.name}\" folded away")
+                val typed = following.typedByHer
+                if (typed != null && !told) Helper.boxNews(following.name, BoxNews.Typed(typed, accepted = true), emptyList(), HelperChecks.stillEmpty(now.boxes))
+                return
+            }
+            Helper.boxNews(
+                following.name, news, if (there) HelperChecks.passedOver(following.name, now.boxes) else emptyList(),
+                if (there) HelperChecks.stillEmpty(now.boxes) else emptyList(),
+            )
             return
         }
         // Having filled that one in, she has gone on to the next by herself, so that is followed too.
@@ -646,6 +673,8 @@ class ScreenHelper : AccessibilityService() {
         // Already typing: what was there before is what it changed from.
         boxWatch = BoxWatch(box.name, if (typing) event.beforeText?.toString().orEmpty() else box.typed, if (typing) box.name else null)
         watchedBox = Element(-1, node, "text box", box.name, Rect().also(node::getBoundsInScreen), box)
+        focusWas = null
+        missing = 0
         main.removeCallbacks(watch)
         main.post(watch)
     }
@@ -657,9 +686,9 @@ class ScreenHelper : AccessibilityService() {
     }
 
     private fun watchHerOwn(node: AccessibilityNodeInfo, touched: Boolean) {
-        overlay.clearHighlight()
         val box = boxOf(node)
-        follow(Element(-1, node, "text box", box.name, Rect().also(node::getBoundsInScreen), box), box.name)
+        ringOff("she has gone to \"${box.name}\"")
+        follow(Element(-1, node, "text box", box.name, Rect().also(node::getBoundsInScreen), box), node)
         if (touched) boxWatch?.touched()
     }
 
@@ -725,7 +754,7 @@ class ScreenHelper : AccessibilityService() {
                 wordsInside = now
                 return keepRingOn(pointed)
             }
-            if (outOfSight || HelperChecks.onlyScrolled(wordsInside, now)) return overlay.clearHighlight()
+            if (outOfSight || HelperChecks.onlyScrolled(wordsInside, now)) return ringOff("the page was scrolled")
         }
         if (!there) return pointedDone(pointed, pressed = false)
         // The same things in new places is only the page moving. Anything else, and she has probably pressed it.
@@ -734,7 +763,7 @@ class ScreenHelper : AccessibilityService() {
 
     private fun pointedDone(pointed: Element, pressed: Boolean) {
         if (overlay.highlighted !== pointed) return
-        overlay.clearHighlight()
+        ringOff(if (pressed) "she pressed it" else "the screen changed")
         main.removeCallbacks(watch)
         val instead = pressedInstead
         // Once the new screen has had a moment to appear, so it can be looked at.
@@ -744,6 +773,20 @@ class ScreenHelper : AccessibilityService() {
         }, SETTLE_MS)
     }
 
+    /** Takes the ring away and says [why] in the log, as one that goes for no reason leaves her stuck. */
+    private fun ringOff(why: String) {
+        if (overlay.highlighted != null) Log.i(TAG, "Ring taken away: $why")
+        overlay.clearHighlight()
+    }
+
+    /** Whether nothing is being pointed at or followed, so nothing she does would be noticed. */
+    val isIdle get() = overlay.highlighted == null && watchedBox == null
+
+    fun wordsNow(): Set<String> = read().words.toSet()
+
+    /** What the screen said when something was last pointed out. */
+    val pointedWords: Set<String> get() = wordsWhenPointed
+
     /** Whether something has a ring round it now. */
     val isPointing get() = overlay.highlighted != null
 
@@ -751,7 +794,7 @@ class ScreenHelper : AccessibilityService() {
     fun clearHighlight() {
         watchedBox = null
         boxWatch = null
-        overlay.clearHighlight()
+        ringOff("it was asked to, or is moving on")
     }
 
     /** Whether the app on screen is one the helper only shows her around. */
@@ -939,7 +982,60 @@ class ScreenHelper : AccessibilityService() {
     suspend fun showAll(id: Int): String? {
         val (element, problem) = find(id)
         if (element == null) return problem
-        val node = element.node
+        return bringIn(element.node) ?: null.also { pointOut(element) }
+    }
+
+    /** A ring round something she asked to see, for long enough to find it. There is nothing to press, so it isn't watched. */
+    private fun pointOut(element: Element) {
+        element.node.getBoundsInScreen(element.bounds)
+        clearHighlight()
+        main.removeCallbacks(watch)
+        overlay.highlight(element, "", inView())
+        main.postDelayed({ if (overlay.highlighted === element) ringOff("she has had time to see it") }, SEEN_MS)
+    }
+
+    /**
+     * Finds [words] anywhere on the page, even far out of sight, and moves it there. Browsers list the whole page, so
+     * this is far quicker than scrolling down it a screen at a time.
+     */
+    suspend fun findOnPage(words: String): String? {
+        lookAfresh()
+        val root = rootInActiveWindow ?: return "Nothing can be read just now."
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        val texts = mutableListOf<String>()
+        withContext(Dispatchers.Default) {
+            val until = android.os.SystemClock.elapsedRealtime() + SEARCH_MS
+            val waiting = ArrayDeque(listOf(root))
+            var looked = 0
+            while (waiting.isNotEmpty() && looked++ < MAX_SEARCHED && android.os.SystemClock.elapsedRealtime() < until) {
+                val n = waiting.removeFirst()
+                (n.text ?: n.contentDescription)?.toString()?.takeIf { it.isNotBlank() && !n.isEditable }?.let { nodes += n; texts += it }
+                // In the order it is read, so that what is in one row stays together.
+                for (i in n.childCount - 1 downTo 0) n.getChild(i)?.let(waiting::addFirst)
+            }
+        }
+        val found = HelperChecks.findWords(words, texts)
+        if (found.isEmpty()) return "\"${HelperRules.clip(words, 60)}\" isn't anywhere on this page. Try fewer words, exactly as a page would put them, or scroll to look."
+        // The first may be in a menu that is shut, so nothing would show.
+        val at = found.take(MAX_SHOWN).firstOrNull { bringToScreen(nodes[it]) } ?: return "It is on the page, but couldn't be brought into sight. Scroll to it."
+        val node = nodes[at]
+        bringIn(node)?.let { return it }
+        pointOut(Element(-1, node, "text", texts[at], Rect(), null))
+        return null
+    }
+
+    private suspend fun bringToScreen(node: AccessibilityNodeInfo): Boolean {
+        node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+        repeat(3) {
+            delay(MOVED_MS)
+            lookAfresh()
+            if (node.refresh() && node.isVisibleToUser) return true
+        }
+        return false
+    }
+
+    /** Moves the page just enough for all of [node] to be in sight. */
+    private suspend fun bringIn(node: AccessibilityNodeInfo): String? {
         val view = Rect(inView())
         scrollerOf(node)?.let { view.intersect(Rect().also(it::getBoundsInScreen)) }
         repeat(2) {
@@ -1035,6 +1131,11 @@ class ScreenHelper : AccessibilityService() {
         private const val TAG = "ScreenHelper"
         private const val MAX_ELEMENTS = 150
         private const val MAX_CHARS = 9000
+        private const val MAX_ROWS = 2500
+        /** How much of a page is searched for some words, and for how long. */
+        private const val MAX_SEARCHED = 5000
+        private const val SEARCH_MS = 5000L
+        private const val MAX_SHOWN = 3
         private const val MAX_LABEL = 120
         private const val MAX_TEXT = 400
         private const val MAX_FULL = 4000
@@ -1044,6 +1145,8 @@ class ScreenHelper : AccessibilityService() {
         private const val HOLD_MS = 800L
         private const val SLOW_MS = 900L
         private const val LOOKS_AGAIN = 2
+        /** Looks running, about half a second apart, before a text box counts as gone. */
+        private const val GONE_AFTER = 2
         private const val MOVED_MS = 700L
         private const val EDGE_PX = 40
         private const val EMPTY_BOX = "EMPTY, nothing typed in it"
@@ -1053,6 +1156,7 @@ class ScreenHelper : AccessibilityService() {
         private const val MOVED_ON_EVERY = 4
         private const val HIDDEN = "(something private)"
         private const val SHOW_FIRST_MS = 1200L
+        private const val SEEN_MS = 8000L
         private const val TYPED_CHECK_MS = 250L
         private const val TYPED_CHECKS = 8
         private const val SETTLE_MS = 1200L

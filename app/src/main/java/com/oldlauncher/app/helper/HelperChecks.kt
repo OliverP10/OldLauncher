@@ -15,7 +15,7 @@ object HelperChecks {
     /** Words an app shows in an empty box without saying they are only a hint, as WhatsApp does with "Message". */
     fun isPrompt(text: String): Boolean = PROMPT.matches(text.trim())
 
-    private val PROMPT = Regex("""((type|write|enter) )?(a |your |here )?(message|text message|reply|caption|comment|search)( here)?(…|\.\.\.)?""", RegexOption.IGNORE_CASE)
+    private val PROMPT = Regex("""((type|write|enter) )?(a |your |here )?(message|text message|reply|caption|comment|search)( here)?(…|\.\.\.)?|compose( an?| your)? (email|message)""", RegexOption.IGNORE_CASE)
 
     /** Who an email is already going to. Once chosen, a person leaves the To box and is shown beside it instead. */
     fun recipients(words: Collection<String>): String? =
@@ -38,6 +38,75 @@ object HelperChecks {
             else -> 0
         }
     }
+
+    /** Something on the screen and the space it takes up. */
+    data class Cell(val words: String, val left: Int, val top: Int, val right: Int, val bottom: Int, val button: Boolean = false)
+
+    /**
+     * The rows of any table among [cells], which are in the order the page lists them. Listed one word at a time, it is
+     * too easy to take the time from one row and the place from another. Empty unless there are at least two rows with
+     * numbers in them, as most things side by side aren't a table.
+     */
+    fun rows(cells: List<Cell>): List<String> {
+        val left = cells.withIndex().filter { it.value.words.isNotBlank() && it.value.words.length <= MAX_CELL }.toMutableList()
+        val rows = mutableListOf<List<Cell>>()
+        while (left.isNotEmpty()) {
+            val first = left.removeAt(0)
+            val row = mutableListOf(first)
+            // Something behind a pop-up can be level with it, but isn't listed anywhere near it.
+            for (next in left.toList()) {
+                if (next.index - row.last().index > NEAR) break
+                if (sideBySide(first.value, next.value) && row.none { overlaps(it.value, next.value) }) row += next
+            }
+            if (row.size >= MIN_CELLS) {
+                left.removeAll(row.toSet())
+                rows += row.map { it.value }.sortedBy { it.left }
+            }
+        }
+        // A row of nothing but buttons is a toolbar.
+        val table = rows.filterNot { row -> row.all { it.button } }.sortedBy { it.first().top }
+        val numbered = table.map { row -> row.any { cell -> cell.words.any(Char::isDigit) } }
+        if (numbered.count { it } < 2) return emptyList()
+        // Those without a number are only worth having as headings.
+        return table.filterIndexed { i, _ -> numbered[i] || numbered.getOrElse(i + 1) { false } }.map { row -> row.joinToString(" | ") { it.words.replace('\n', ' ').trim() } }
+    }
+
+    /** Not always quite level: a label at the end of a row can sit a little higher than the rest of it. */
+    private fun sideBySide(a: Cell, b: Cell) =
+        (minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)) * 10 >= minOf(a.bottom - a.top, b.bottom - b.top) * 3
+
+    private fun overlaps(a: Cell, b: Cell) = a.left < b.right - SLIGHTLY && b.left < a.right - SLIGHTLY
+
+    private const val MAX_CELL = 60
+    private const val MIN_CELLS = 3
+    private const val NEAR = 8
+    private const val SLIGHTLY = 4
+
+    /**
+     * Which of [texts], in the order a page has them, is or starts what [words] mean: all of them together if they are
+     * anywhere, and if not, the first few things side by side that have every one of them, such as a row of a table.
+     * The most likely come first.
+     */
+    fun findWords(words: String, texts: List<String>): List<Int> {
+        val wanted = bare(words)
+        if (wanted.isEmpty()) return emptyList()
+        val all = texts.map { " ${bare(it)} " }
+        // The shortest is the thing itself, rather than something that only mentions it.
+        all.withIndex().filter { " $wanted " in it.value }.sortedBy { it.value.length }.map { it.index }.toList().takeIf { it.isNotEmpty() }?.let { return it }
+        val each = wanted.split(' ').filter { it.length > 1 && it !in LITTLE_WORDS }.toSet()
+        if (each.size < 2) return emptyList()
+        return all.indices.mapNotNull { start ->
+            val first = each.filter { " $it " in all[start] }
+            if (first.isEmpty()) return@mapNotNull null
+            var missing = each - first.toSet()
+            var end = start
+            while (missing.isNotEmpty() && ++end < all.size && end - start < NEAR) missing = missing.filterNot { " $it " in all[end] }.toSet()
+            if (missing.isEmpty()) start to end - start else null
+        }.sortedBy { it.second }.map { it.first }
+    }
+
+    private fun bare(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}:.]+"), " ").replace(Regex("[:.](?= |$)"), "").replace(Regex(" +"), " ").trim()
+    private val LITTLE_WORDS = setOf("the", "to", "from", "of", "at", "on", "in", "for", "and", "is")
 
     /** Whether a box holds what was meant to go in it, allowing for tidying up by the app, as phone numbers often get. */
     fun holds(wanted: String, shown: String): Boolean {
@@ -80,6 +149,10 @@ object HelperChecks {
         return first in names && second in names && names.indexOf(first) < names.indexOf(second)
     }
 
+    /** Every box with nothing in it that she would be expected to fill in. */
+    fun stillEmpty(boxes: List<Box>): List<String> =
+        boxes.filter { it.typed.isBlank() && it.name.isNotBlank() && !NOT_NEEDED.containsMatchIn(it.name) }.map { it.name }
+
     /** The boxes before [name] on the page that she may have gone past without filling in. */
     fun passedOver(name: String, boxes: List<Box>): List<String> = boxes.takeWhile { it.name != name }
         .filter { it.typed.isBlank() && it.name.isNotBlank() && !NOT_NEEDED.containsMatchIn(it.name) }.map { it.name }
@@ -99,8 +172,8 @@ sealed interface BoxNews {
     /** She has pressed it, but nothing is in it yet, or only what was there before. */
     data object Pressed : BoxNews
 
-    /** She has typed this and paused. */
-    data class Typed(val text: String) : BoxNews
+    /** She has typed this and paused. [accepted] when the app has taken it, as Gmail does with an address, and shows it beside the box instead. */
+    data class Typed(val text: String, val accepted: Boolean = false) : BoxNews
 
     /** She has gone on to [other] and left it empty. */
     data class LeftEmpty(val other: String) : BoxNews
@@ -117,7 +190,11 @@ sealed interface BoxNews {
  * is done once she has typed in it. [before] is what was in it, and [focusBefore] the box that was ready to type in,
  * when it was pointed out.
  */
-class BoxWatch(val name: String, private val before: String, private val focusBefore: String?) {
+class BoxWatch(val name: String, private val before: String, focusBefore: String?) {
+    /** The box that was ready to type in at the start. Not always known then, so the first one seen will do. */
+    var focusBefore = focusBefore
+        private set
+    private var accepted = false
     private var text = before
     private var changedAt = 0L
     private var told = before
@@ -150,7 +227,10 @@ class BoxWatch(val name: String, private val before: String, private val focusBe
             told = text
             return typedByHer?.let(BoxNews::Done) ?: if (text.isBlank()) BoxNews.GoneEmpty else null
         }
-        val current = if (typed.isBlank() && text.isNotBlank()) becameButton(text).orEmpty() else typed
+        if (focusBefore == null && focus != name) focusBefore = focus
+        val button = if (typed.isBlank() && text.isNotBlank()) becameButton(text) else null
+        accepted = !button.isNullOrBlank() && HelperChecks.isForAddress(name)
+        val current = if (typed.isBlank() && text.isNotBlank()) button.orEmpty() else typed
         if (current != text) {
             text = current
             changedAt = now
@@ -163,7 +243,7 @@ class BoxWatch(val name: String, private val before: String, private val focusBe
             // Going on to another box means she has finished with this one.
             else if (now - changedAt >= (if (LOOKS_DONE.containsMatchIn(text.trim())) SHORTER_PAUSE_MS else PAUSE_MS) || (focus != null && focus != name && now - changedAt >= SHORT_PAUSE_MS)) {
                 told = text
-                return BoxNews.Typed(text)
+                return BoxNews.Typed(text, accepted)
             }
             return null
         }

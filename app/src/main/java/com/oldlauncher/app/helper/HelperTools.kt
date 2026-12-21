@@ -59,6 +59,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     @Volatile private var stepAsked = false
     /** She has said she has done what she was shown, which counts for more than what the screen seems to say. */
     @Volatile private var saidDone = false
+    @Volatile private var saidRight = false
 
     /** The job being done, if it is more than a step or two. */
     @Volatile var goal: Goal? = null
@@ -104,8 +105,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             put(LiveProtocol.function("scroll", "Scrolls the screen, or one list on it, to see more. Returns the screen afterwards.",
                 listOf(Param("direction", "STRING", "Which way to move through the page.", choices = listOf("down", "up", "left", "right")),
                     Param("element", "INTEGER", "A list's number, to scroll just that.", required = false))))
-            put(LiveProtocol.function("show_whole", "Moves the page just enough for all of one thing, such as a picture or message partly off the edge, to be in sight. Use it when you have found a picture she wants to see.",
+            put(LiveProtocol.function("show_whole", "Moves the page just enough for all of one thing, such as a picture or message partly off the edge, to be in sight, with a ring round it for a few seconds. Use it when she asks to see something that is in the list, such as a picture, or the row of a table you are telling her about.",
                 listOf(Param("element", "INTEGER", "Its number from look_at_screen."), named)))
+            put(LiveProtocol.function("find_on_page", "Finds words anywhere on the page or list that is open, even far out of sight, and moves it there with a ring round them for a few seconds. Much quicker than scrolling. Use it to find something, and whenever she says \"show me\".",
+                listOf(Param("words", "STRING", "Words just as the page would put them, and few of them, such as \"19:15\" or \"Opening times\"."))))
             put(LiveProtocol.function("go_back", "Presses Android's Back button. Returns the screen afterwards."))
         }
         put(LiveProtocol.function("adjust", "Changes the volume, the brightness or the size of the writing, everywhere on the tablet. Use it when she can't hear, can't see, or says it is too loud, bright or small.",
@@ -147,7 +150,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 checked = false
                 saidDone = false
                 stuck.clear()
-                ok(if (guiding) "Guiding her: highlight each thing for her to press, one at a time, starting from where she is if that is already the right place, or else from her home screen. Never offer to press or type it for her. The last step is hers as well: once you have read it back, put the ring on Send and ask her to press Send when she's happy with it."
+                ok(if (guiding) "Guiding her: highlight each thing for her to press, one at a time, starting from where she is if that is already the right place, or else from her home screen. She has chosen, so don't ask how she wants it done. Never offer to press or type it for her, nor say you'll open something. The last step is hers as well: once you have read it back, put the ring on Send and ask her to press Send when she's happy with it."
                 else "Doing it for her: press and type each stage where she can see.")
             }
             "finish_job" -> finishJob(args.optBoolean("given_up"))
@@ -180,6 +183,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "show_whole" -> {
                 val id = which(args) ?: return wrongNumber(args)
                 needScreen { it.showAll(id) } ?: after("All of it is on the screen now.")
+            }
+            "find_on_page" -> {
+                val words = args.getString("words")
+                needScreen { it.findOnPage(words) }?.also { lookedHere = host.lastSaid } ?: after("Found, and on the screen now.")
             }
             "clear_highlight" -> { screen?.clearHighlight(); ok("Done.") }
             "press" -> {
@@ -273,12 +280,14 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (checked) forgetJob()
         stepAsked = HelperRules.asksForStep(said)
         saidDone = HelperRules.saysDone(said)
+        saidRight = HelperRules.saysRight(said)
     }
 
     /** It has finished answering her, so a step she asked for is no longer waiting to be done. */
     fun answered() {
         stepAsked = false
         saidDone = false
+        saidRight = false
     }
 
     private fun forgetJob() {
@@ -399,6 +408,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             }
         }
         if (saidDone) result.put("she_says", "She says she has done it. Believe her, as the screen doesn't always show everything: go on to the next step without asking her to do it again.")
+        else if (saidRight) result.put("she_says", "She says it is right as it is. Believe her, don't question it, and go on to the next step.")
         else eyes.boxStillEmpty()?.let { result.put("not_finished", "The \"$it\" box you showed her still looks EMPTY.") }
         goal?.let { result.put("job", it.wanted) }
         way?.let { result.put("she_chose", if (it) "To be guided. Don't ask her again: highlight each thing for her to press." else "To have it done for her. Don't ask her again: do each stage where she can see.") }
@@ -558,7 +568,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (lookedHere == host.lastSaid) return null
         val page = withContext(Dispatchers.Main) { screen?.run { if (HelperRules.didNotLoad(read().text)) null else pageOpen() } } ?: return null
         if (!HelperRules.isAboutPage(words, page)) return null
-        return "NOT searched: she already has $page open, and that is the place to look. Call scroll with direction down now, again and again, until you see the answer, and go by what it says. Stay on that page rather than pressing another tab. Search only if you have been right through it."
+        return "NOT searched: she already has $page open, and that is the place to look. Use find_on_page for what she asked about, or scroll down it again and again, until you see the answer, and go by what it says. Stay on that page rather than pressing another tab. Search only if you have been right through it."
     }
 
     /** What she had last said when it last scrolled. */
@@ -690,7 +700,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         /** With one of these showing, Enter may send what has been typed. */
         val SENDS = Regex("""(send|submit|post|reply)( (message|now|sms|email))?""", RegexOption.IGNORE_CASE)
         const val PAGE_MS = 1500L
-        val MOVES_ON = setOf("scroll", "go_back", "go_home", "open_app", "open_web_page", "search_web", "write_email", "write_text", "contact_person")
+        val MOVES_ON = setOf("scroll", "find_on_page", "go_back", "go_home", "open_app", "open_web_page", "search_web", "write_email", "write_text", "contact_person")
         const val NOTHING_YET = "(Nothing to read yet: the app is probably still opening. Tell her it's loading, wait a few seconds, then look again.)"
         const val HIDDEN = "(Something is in front that Android won't let you read, press or highlight, most likely its question about allowing something. Go by the picture from look_at_screen, and don't say where a button is until you have seen it there. SHE has to press it, as you can't: tell her in words what it asks, and which button to press and where. If you haven't been sent a picture of it, ask her to read out what it says before you tell her which button. Then WAIT without looking again: you'll be told when it has gone. If the picture shows an app still opening, say it's loading and wait.)"
         const val MAX_CONTACTS = 5

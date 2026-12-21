@@ -21,6 +21,13 @@ class HelperGuidingTest {
         Thing(7, "Close tab", "button", "top right"),
     )
 
+    @Test fun noticesWhenItOnlySaysItWill() {
+        for (said in listOf("I'll scroll up to check the older messages in the chat.", "None there. Let me have a look further up.", "I\u2019m going to search for that now."))
+            assertTrue(said, HelperRules.saysItWill(said))
+        for (said in listOf("Let me know what you'd like to write.", "Shall I look further?", "I'll check it when you've typed it.", "I'll scroll up. There it is, a picture of the beach.", "Press the To box.", ""))
+            assertFalse(said, HelperRules.saysItWill(said))
+    }
+
     @Test fun ringsWhatItAsksHerToPress() {
         assertEquals(4, HelperRules.meantBy("That looks lovely. Now press the Send button, on the right.", chat))
         assertEquals(3, HelperRules.meantBy("Please press the text box at the bottom where it says Message.", chat))
@@ -96,7 +103,9 @@ class HelperGuidingTest {
 
     @Test fun neverReadsOutItsOwnInstructions() {
         assertTrue(HelperRules.readsOutOrders("Now, highlight Send (element 22) and say"))
-        assertTrue(HelperRules.readsOutOrders("Highlight the Send button at the top right and press it"))
+        assertTrue(HelperRules.readsOutOrders("Highlight Send and tell her it is ready"))
+        // Oddly put, but she can follow it, and cutting it off leaves her with half a sentence.
+        assertFalse(HelperRules.readsOutOrders("Now highlight the Send button next to the message box and press it when you're ready"))
         assertFalse(HelperRules.readsOutOrders("Press Send when you're happy with it."))
         assertFalse(HelperRules.readsOutOrders("I'll highlight Send, then you can press it when you're ready."))
     }
@@ -126,6 +135,61 @@ class HelperGuidingTest {
         // Picking one of the things it offered, or saying yes.
         assertFalse(HelperRules.isItsOwn("Pictures from her", said, cutOff = false))
         assertFalse(HelperRules.isItsOwn("Yes", said, cutOff = true))
+    }
+
+    @Test fun anAnswerInTheWordsOfTheQuestionIsHers() {
+        val asked = "It says \"Catching up\". Would you like to leave it as it is, or change it?"
+        assertFalse(HelperRules.isItsOwn("Leave it as it is.", asked, cutOff = false))
+        assertTrue(HelperRules.isItsOwn("Would you like to leave it as it is", asked, cutOff = false))
+        assertTrue(HelperRules.isItsOwn("Would you like to leave it as it is, or change it?", asked, cutOff = false))
+        // Not once it has gone on to say something else.
+        assertTrue(HelperRules.isItsOwn("Leave it as it is.", "$asked I'll leave it as it is.", cutOff = false))
+    }
+
+    @Test fun sayingItIsHighlightedMeansARing() {
+        val email = listOf(Thing(1, "To", "text box", "top"), Thing(2, "Subject", "text box", "top"), Thing(3, "Name, number, @username", "text box", "top"))
+        for (said in listOf("I have highlighted the subject box for you to type in now.", "I've highlighted the box for you.", "There's a yellow ring round it.", "Please select Tom from the list of results below."))
+            assertTrue(said, HelperRules.asksHerToPress(said))
+        for (said in listOf("I haven't highlighted it yet.", "The Back button can't be highlighted.", "Shall I highlight it?", "The highlight of the day was the parade.", "Pick up the phone if it rings."))
+            assertFalse(said, HelperRules.asksHerToPress(said))
+        assertEquals(2, HelperRules.meantBy("I have highlighted the subject box for you to type in now.", email))
+        assertEquals(4, HelperRules.meantBy("Now highlight the Send button next to the message box and press it.", chat))
+        // "Name" is an everyday word.
+        assertNull(HelperRules.meantBy("Now press on Tom's name in the list below.", email))
+    }
+
+    @Test fun knowsWhenSheWantsToSeeSomething() {
+        for (said in listOf("Can you show me them?", "Could you show me the table?", "But it's gone. Can you show it?", "I can't see it", "Can you show me?"))
+            assertTrue(said, HelperRules.asksToSee(said))
+        for (said in listOf("Show me how to do it", "What time is the last boat?", "Guide me through it", "I'll see it tomorrow"))
+            assertFalse(said, HelperRules.asksToSee(said))
+    }
+
+    @Test fun believesHerWhenSheSaysItIsRight() {
+        for (said in listOf("That's correct.", "Okay, I've typed it in and it's correct.", "Leave it as it is", "It's fine", "Yes, that's right"))
+            assertTrue(said, HelperRules.saysRight(said))
+        for (said in listOf("That's not right", "Is that right?", "It's on the right", "What's right?", "It's right but change the time", "Is it on the left and right"))
+            assertFalse(said, HelperRules.saysRight(said))
+    }
+
+    @Test fun doesNotAskAgainForWhatGoesInABox() {
+        for (said in listOf("Who would you like to send it to?", "Press the box below, and let me know what you'd like to say.", "Tell me who it's for."))
+            assertTrue(said, HelperRules.hasAskedFor(said))
+        assertFalse(HelperRules.hasAskedFor("Press the Subject box."))
+    }
+
+    @Test fun doItForMeIsAYesToACallButNotToSending() {
+        fun agreed(question: String, answer: String, label: String) = Consent().run {
+            startsAnswering(question)
+            hears(answer)
+            covers(label, 1000)
+        }
+        val call = "Before I call Tom, would you like me to do it for you, or guide you through it?"
+        assertTrue(agreed(call, "Do it for me.", "Call Tom"))
+        assertFalse(agreed(call, "Guide me through it.", "Call Tom"))
+        assertFalse(agreed(call, "Yes", "Call Tom"))
+        assertFalse(agreed("Would you like me to send the message for you, or guide you through it?", "Do it for me.", "Send"))
+        assertFalse(agreed("Would you like me to send the message for you, or guide you through it?", "Do it for me.", "Call Tom"))
     }
 
     @Test fun itsOwnQuestionIsNoYes() {
