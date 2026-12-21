@@ -84,8 +84,9 @@ To build it yourself instead:
 - The Help button by the clock starts it. While it's on, the edge of the screen glows purple, the Help button turns
   into a pulsing Stop button, and a Stop helper button floats over other apps. Drag that button up, down or to the
   other side if it is in the way. It remembers where it was left.
-- It stops when she says she's finished, presses either Stop button, presses the power button, starts an SOS, or a
-  phone or WhatsApp call starts. If she says nothing, it checks in after a minute, warns after two, and says
+- It stops when she says she's finished, presses either Stop button, starts an SOS, or a phone or WhatsApp call
+  starts. It also stops within a second of the screen going off, whether she pressed the power button or it went off by
+  itself, or a screensaver starting, so it is never left listening. Press Help to start it again. If she says nothing, it checks in after a minute, warns after two, and says
   goodbye after three.
 - To see and press things it uses the **OldLauncher screen helper**, a second accessibility service turned on from the
   Carer settings list. Without it, the helper can only talk. It reads the screen when it needs to, and never presses

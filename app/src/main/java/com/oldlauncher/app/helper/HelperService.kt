@@ -17,6 +17,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.text.format.DateFormat
@@ -135,7 +136,7 @@ class HelperService : Service(), HelperHost {
         val now = SystemClock.elapsedRealtime()
         lastHerAt = now
         lastWorkAt = now
-        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_DREAMING_STARTED) })
         receiverOn = true
         takeAudioFocus()
         thinker = HelperThinker(key)
@@ -144,6 +145,7 @@ class HelperService : Service(), HelperHost {
         others = attempts.drop(1)
         connect(key)
         scope.launch { tick() }
+        scope.launch { watchScreen() }
     }
 
     private fun connect(key: String) {
@@ -309,7 +311,9 @@ class HelperService : Service(), HelperHost {
                 calls.map { call ->
                     Log.i(TAG, "Tool ${call.name} ${call.args}")
                     val result = if (call in repeats) JSONObject().put("result", "Not done again: you had already asked for this. Go by the answer you got to that.")
-                    else tools.run(call.name, call.args)
+                    else if (call.name in WAITS_FOR_HER && HelperRules.asksWhichWay(turnWords.toString())) {
+                        JSONObject().put("error", "NOT done: you have only just asked whether to do it for her or guide her. Say nothing more, and wait for her answer.")
+                    } else tools.run(call.name, call.args)
                     if (call.name == "highlight" && alreadySaid && !result.has("error")) {
                         result.put("result", "The ring is showing. You have already told her what to press, so say nothing more and wait.")
                     }
@@ -476,7 +480,17 @@ class HelperService : Service(), HelperHost {
     override fun stopNow(why: String) = finish(why)
 
     private val screenOff = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = finish("the screen turning off")
+        override fun onReceive(context: Context, intent: Intent) =
+            finish(if (intent.action == Intent.ACTION_DREAMING_STARTED) "the screensaver" else "the screen turning off")
+    }
+
+    /** Android can be several seconds late in saying the screen is off, and it mustn't go on listening until then. */
+    private suspend fun watchScreen() {
+        val power = getSystemService(PowerManager::class.java) ?: return
+        while (scope.isActive && !finishing) {
+            if (!power.isInteractive) return finish("the screen turning off")
+            delay(SCREEN_CHECK_MS)
+        }
     }
 
     private fun takeAudioFocus() {
@@ -567,7 +581,10 @@ class HelperService : Service(), HelperHost {
     private companion object {
         const val TAG = "Helper"
         val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place")
+        /** Nothing is opened, pressed or pointed at until she has said whether she wants it done or to be guided. */
+        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job")
         const val WORDS_TRIES = 8
+        const val SCREEN_CHECK_MS = 300L
         const val CHANNEL = "helper"
         const val NOTIFICATION_ID = 7
         const val ACTION_STOP = "com.oldlauncher.app.STOP_HELPER"

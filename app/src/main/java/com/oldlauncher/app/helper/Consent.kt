@@ -29,8 +29,12 @@ class Consent {
         // Android and apps often ask "Are you sure?" straight after, which is the same thing she said yes to.
         val justAgreed = usedAt > 0 && now - usedAt < FOLLOW_UP_MS
         if (justAgreed && (HelperRules.isJustOk(label) || HelperRules.sameAct(usedFor, label))) return true
-        if (turn == usedTurn || !question.contains('?') || !HelperRules.agrees(answer.toString())) return false
-        if (!HelperRules.isAbout("$question $answer", label)) return false
+        if (turn == usedTurn) return false
+        // "Press Send" is as clear as it gets, whether or not she had just been asked.
+        if (!HelperRules.tellsItTo(answer.toString(), label)) {
+            if (!question.contains('?') || !HelperRules.agrees(answer.toString())) return false
+            if (!HelperRules.isAbout("$question $answer", label)) return false
+        }
         usedTurn = turn
         usedFor = label
         usedAt = now

@@ -54,6 +54,28 @@ object HelperRules {
         return words.isNotEmpty() && words.count { it == ' ' } < 15 && !NOT_YES.containsMatchIn(words) && YES.containsMatchIn(words)
     }
 
+    /**
+     * Whether all she [said] was to press [label], as in "Yes, press Send" or "send it now". Only when that is the
+     * whole of it: "send Sue an email" is a job to start on, not a yes to what it will say.
+     */
+    fun tellsItTo(said: String, label: String): Boolean {
+        val button = plain(label)
+        if ('?' in said || button.isEmpty()) return false
+        val words = plain(said).replace(SOFTENERS, " ").replace(Regex(" +"), " ").trim()
+        PRESS_THE.matchEntire(words)?.let { return it.groupValues[1] == button }
+        return DO_IT.matches(words) && sameAct(words, label)
+    }
+
+    private val SOFTENERS = Regex("""\b(yes|yeah|yep|ok|okay|right|please|now|then|just|you can|can you|go on|go ahead|and|dear|thank you|thanks)\b""")
+    private val PRESS_THE = Regex("""(?:press|tap|click|push)(?: on)?(?: the)? (.+?)(?: button)?""")
+    private val DO_IT = Regex("""(send|submit|post|delete|remove|bin|call|ring|phone|dial|book|order|install) (it|that|this|them|him|her)""")
+
+    /** Choosing who a text is to, in the messages app, where the row for a number says "Send to 07700 900123". */
+    fun onlyPicksNumber(label: String): Boolean = Regex("""send to [\d ]{7,}""").matches(plain(label))
+
+    /** Whether it has just asked if she wants something done for her or to be guided through it. */
+    fun asksWhichWay(said: String): Boolean = Regex("""\bguide you\b[^.!?]*\?""", RegexOption.IGNORE_CASE).containsMatchIn(said)
+
     private val NOT_YES = Regex(
         """\?|\b(no|nope|nah|not|dont|wont|cant|stop|wait|hang on|hold on|cancel|never|leave it|change|what|why|how|who|when|which|where|unsure)\b""",
     )

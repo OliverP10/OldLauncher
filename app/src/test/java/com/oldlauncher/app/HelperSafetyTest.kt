@@ -97,6 +97,29 @@ class HelperSafetyTest {
         assertEquals("", HelperRules.nameFromId(null))
     }
 
+    @Test fun tellingItToPressCountsWithoutBeingAsked() {
+        assertTrue(answer("No problem, let me know when you're ready.", "Yes, press send").covers("Send", 1))
+        assertTrue(answer("I've typed that in.", "Send it now please").covers("Send", 1))
+        assertTrue(answer("I've typed that in.", "Press the delete button").covers("Delete", 1))
+        listOf("Please send Sue an email", "Don't send it", "Send it to Mary instead", "Should I press send?", "Yes please").forEach {
+            assertFalse(it, answer("I've typed that in.", it).covers("Send", 1))
+        }
+        assertFalse(answer("I've typed that in.", "Press send").covers("Delete", 1))
+
+    }
+
+    @Test fun choosingANumberIsNotSending() {
+        assertTrue(HelperRules.onlyPicksNumber("Send to 07700900123, 07700900123"))
+        assertTrue(HelperRules.onlyPicksNumber("Send to +44 7700 900123"))
+        listOf("Send", "Send to Mary", "Send to 12", "Send to 07700900123 now").forEach { assertFalse(it, HelperRules.onlyPicksNumber(it)) }
+    }
+
+    @Test fun waitsOnceItHasAskedWhichWay() {
+        assertTrue(HelperRules.asksWhichWay("Would you like me to do it for you, or guide you through it?"))
+        assertFalse(HelperRules.asksWhichWay("I'll guide you through it. Press Compose."))
+        assertFalse(HelperRules.asksWhichWay("Shall I press Send?"))
+    }
+
     @Test fun aBoxWithoutWordsCanBeCalledABox() {
         val labels = mapOf(18 to "To", 19 to "", 20 to "Send")
         assertEquals(19, HelperRules.whichElement(19, "text box", labels))

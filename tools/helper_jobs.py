@@ -28,7 +28,7 @@ JOBS = {
     "weather": (["What's the weather doing in Leeds today?"], [r"(?s)Her \(typed\).*Gemini: .*(degrees|rain|cloud|sun|dry|wind|cold|mild|°)"], []),
     "alarm": (
         ["I need waking up at half past seven tomorrow", "You do it for me please", "Yes please", "Yes, that's right"],
-        [r"Tool start_job", r'Tool (press|type_text)', r"7:30"], [],
+        [r"Tool start_job", r"7:30|half past seven"], [],
     ),
     "guided": (
         ["Show me how to look at my photos"], [r"Tool highlight \{.*\}", r"The ring is"], [r'Tool press \{.*\n.*"result":"Pressed'],

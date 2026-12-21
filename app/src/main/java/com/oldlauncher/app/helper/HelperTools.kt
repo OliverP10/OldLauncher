@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.ContactsContract
 import android.provider.Settings
+import android.provider.Telephony
 import android.util.Log
 import com.oldlauncher.app.BRIGHTNESS_LEVELS
 import com.oldlauncher.app.Brightness
@@ -174,7 +175,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 val turnDown = label?.let { l -> HelperRules.turnsDown(l, withContext(Dispatchers.Main) { screen?.read()?.words }.orEmpty()) }
                 if (turnDown != null) {
                     fail("NOT pressed: \"$turnDown\" works just as well. If you have already pressed that, the message can take a few seconds to go, so look at the screen again.")
-                } else if (label != null && screen?.isBox(id) != true && HelperRules.needsHerYes(label, screen?.wordsAround(id).orEmpty()) && !agreed(label, args)) {
+                } else if (label != null && screen?.isBox(id) != true && !picksNumber(label) && HelperRules.needsHerYes(label, screen?.wordsAround(id).orEmpty()) && !agreed(label, args)) {
                     notAgreed(label)
                 } else {
                     val before = reading()
@@ -217,6 +218,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
 
     /** Whether she has said yes to [what]. Gemini has to say so, and what she said has to bear it out. */
     private suspend fun agreed(what: String, args: JSONObject): Boolean = args.optBoolean("she_agreed") && host.agreedTo(what)
+
+    private fun picksNumber(label: String) =
+        HelperRules.onlyPicksNumber(label) && screen?.frontPackage().let { it != null && it == Telephony.Sms.getDefaultSmsPackage(context) }
 
     private fun notAgreed(label: String): JSONObject {
         val what = if (label.isBlank()) "this button, which has no words on it" else "\"$label\""
