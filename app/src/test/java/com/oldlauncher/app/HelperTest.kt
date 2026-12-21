@@ -150,6 +150,8 @@ class HelperTest {
         assertTrue(prompt.contains("Sue (WhatsApp video call)"))
         assertTrue(prompt.contains("Sue is her daughter."))
         assertTrue(prompt.contains("British English"))
+        assertFalse(prompt.contains("big Back button"))
+        assertTrue(HelperPrompt.build("Nan", "tablet", emptyList(), emptyList(), "", true, "Sunday", bigButtons = true).contains("big Back button"))
         val blind = HelperPrompt.build("", "tablet", emptyList(), emptyList(), "", false, "Sunday")
         assertFalse(blind.contains("look_at_screen"))
         assertFalse(blind.contains("Notes from her family"))

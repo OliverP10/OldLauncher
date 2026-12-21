@@ -91,6 +91,18 @@ To build it yourself instead:
   products. It uses Gemini 4 Live, and falls back to the older Gemini 2.5 voice model if a key can't use it. Free
   keys get no Google Search on the newer models, so the helper only searches the web on 2.5.
 
+## Big Back and Home buttons
+
+- Turn them on in Carer settings, Display and battery. They lie exactly over Android's small Back, Home and Recents
+  buttons along the bottom, in every app, as two big buttons: Back on the left and Home on the right. Apps already
+  keep clear of that strip, so nothing they show is covered. Android can't make its bar taller, so they are as tall
+  as it is.
+- They need the **OldLauncher screen helper** turned on, and Android set to 3-button navigation (Android's settings,
+  System, Navigation mode). With gesture navigation there are no buttons to cover, so they don't show.
+- They hide on her home screen, on the lock screen, and when an app such as a video fills the whole screen and
+  Android hides its own bar. A tablet's taskbar of apps along the bottom is covered by them too.
+- Recents, the third button, is left out on purpose. It is rarely needed and easy to press by mistake.
+
 ## Good to know
 
 - SOS can't ring 999, 112 or 911 by itself, and can't tell whether anyone answered.

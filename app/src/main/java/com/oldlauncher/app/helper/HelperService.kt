@@ -142,6 +142,7 @@ class HelperService : Service(), HelperHost {
             notes = config.helperNotes,
             canSee = canSee,
             today = DateFormat.format("EEEE d MMMM yyyy, h:mm a", Date()).toString(),
+            bigButtons = config.bigNavBar && BigNavBar.isThreeButton(this),
         )
         val setup = LiveProtocol.setup(model, system, config.helperVoice, tools.declarations(canSee), handle)
         val next = LiveSession(key, setup)

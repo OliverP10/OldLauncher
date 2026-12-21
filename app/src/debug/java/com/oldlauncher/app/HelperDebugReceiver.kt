@@ -21,6 +21,13 @@ class HelperDebugReceiver : BroadcastReceiver() {
             "com.oldlauncher.app.HELPER_SAY" -> intent.getStringExtra("text")?.let(Helper::typed)
             "com.oldlauncher.app.HELPER_STOP" -> Helper.stop(context, "a test")
             // Logs what the screen helper reads, as Gemini would get it.
+            "com.oldlauncher.app.HELPER_WINDOWS" -> {
+                val service = com.oldlauncher.app.helper.ScreenHelper.running ?: return
+                service.windows.forEach { w ->
+                    val r = android.graphics.Rect().also(w::getBoundsInScreen)
+                    Log.i("HelperWindows", "type ${w.type} layer ${w.layer} $r title ${if (android.os.Build.VERSION.SDK_INT >= 24) w.title else ""}")
+                }
+            }
             "com.oldlauncher.app.HELPER_LOOK" -> {
                 val seen = com.oldlauncher.app.helper.ScreenHelper.running?.look()
                 Log.i("HelperLook", seen?.let { "${it.app}\n${it.text}" } ?: "The screen helper isn't running")

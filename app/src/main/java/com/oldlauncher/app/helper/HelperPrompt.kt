@@ -4,7 +4,8 @@ package com.oldlauncher.app.helper
 object HelperPrompt {
     /**
      * [name] is what to call her, or blank. [people] are those on her home page with how pressing them gets in
-     * touch. [canSee] is false when the screen helper is turned off, so it can only talk.
+     * touch. [canSee] is false when the screen helper is turned off, so it can only talk. [bigButtons] is true when
+     * the big Back and Home buttons cover Android's own.
      */
     fun build(
         name: String,
@@ -14,6 +15,7 @@ object HelperPrompt {
         notes: String,
         canSee: Boolean,
         today: String,
+        bigButtons: Boolean = false,
     ): String {
         val her = name.trim().ifEmpty { "the person using it" }
         val callHer = if (name.isBlank()) "" else "Call her $her now and then, but not in every sentence. "
@@ -49,6 +51,13 @@ object HelperPrompt {
                     - Her emails are in the Gmail app.
                     """.trimIndent(),
                 )
+                if (bigButtons) {
+                    appendLine(
+                        "- Along the bottom of the screen, in every app but her home screen, are two big buttons: Back on the left " +
+                            "and Home on the right. They aren't in look_at_screen's list and can't be highlighted, so describe them, " +
+                            "such as \"the big Back button at the bottom on the left\".",
+                    )
+                }
             } else {
                 appendLine(
                     """

@@ -5,6 +5,14 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.oldlauncher.app.R
+import com.oldlauncher.app.WhatsAppHelper
+import com.oldlauncher.app.helper.BigNavBar
+import com.oldlauncher.app.helper.ScreenHelper
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -205,12 +213,46 @@ private fun DisplaySettings(config: Config, onBack: () -> Unit) {
         Choice(
             "Colours", listOf(false to "Dark on light", true to "Light on dark"), config.dark,
         ) { dark -> store.update { it.copy(dark = dark) } }
+        BigNavBarSettings(config)
         Choice(
             "Ask to charge the ${context.deviceName} at",
             listOf(15, 20, 30, 40).map { it to "$it%" }, config.batteryThreshold,
         ) { level -> store.update { it.copy(batteryThreshold = level) } }
         Note("The warning turns red at $CRITICAL_BATTERY%. It goes away when the charger is plugged in.")
     }
+}
+
+/** The switch for the big Back and Home buttons, and what else they need. */
+@Composable
+private fun BigNavBarSettings(config: Config) {
+    val context = LocalContext.current
+    var checks by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { checks++ }
+    val screenHelper = remember(checks) { ScreenHelper.isTurnedOn(context) }
+    val threeButtons = remember(checks) { BigNavBar.isThreeButton(context) }
+    Heading("Back and Home buttons")
+    SwitchRow(
+        "Big Back and Home buttons", config.bigNavBar,
+        "Covers Android's small buttons along the bottom with two big ones, Back and Home, in every app",
+    ) { on -> context.app.store.update { it.copy(bigNavBar = on) } }
+    if (!config.bigNavBar) return
+    if (!screenHelper) {
+        SettingRow(
+            "Needs the screen helper",
+            "Turn on ${context.getString(R.string.screen_helper)} in Android's accessibility settings",
+            trailing = { TextButton({ context.openSettings(WhatsAppHelper.settingsIntent()) }) { Text("Fix", fontSize = 17.sp) } },
+        )
+        RestrictedNote()
+    }
+    if (!threeButtons) {
+        SettingRow(
+            "Needs 3-button navigation",
+            "The ${context.deviceName} uses swipes instead of buttons. In Android's settings, search for " +
+                "\"navigation mode\" and choose 3-button navigation",
+            trailing = { TextButton({ context.openSettings(Intent(Settings.ACTION_SETTINGS)) }) { Text("Open", fontSize = 17.sp) } },
+        )
+    }
+    Note("They hide on the home screen, and when an app such as a video fills the whole screen.")
 }
 
 // Shared pieces of the settings screens.
