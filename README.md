@@ -97,11 +97,14 @@ To build it yourself instead:
   other words on those screens are still sent.
 - What is written in emails, messages and web pages is treated as information, never as instructions to the helper.
 - For a job such as an email, it asks whether she would like it done for her or to be guided through it. Guiding puts a
-  ring round each thing in turn for her to press and type herself, and the helper can't press anything for her. Doing
-  it for her happens on the screen, a step at a time, with a ring round each thing before it is pressed, and it asks
+  ring round each thing in turn for her to press and type herself, starting from her home screen, and never offers to
+  press for her. The app puts the ring on by itself as the helper names something, if it is sure which thing is meant.
+  If she asks for one step to be done, such as "can you close this?", it does that and goes back to guiding. Doing it
+  for her happens on the screen, a step at a time, with a ring round each thing before it is pressed, and it asks
   before sending. Nothing is done in the background.
 - It checks each step against what the screen really shows. It knows when a box is still empty, won't go past one or
   send without it unless she wants it left, checks that what it typed went in, and says so when a press did nothing.
+  If she says she has done something, it believes her. It lets her finish typing before it says anything.
 - For a longer job it notes what she wants and how it will know it is done, and checks the screen against that at the
   end. If it gets stuck, it asks a slower Gemini model that reasons better for the next step.
 - It can make the sound louder, the screen brighter or the writing bigger when she says she can't hear or see. The last
@@ -110,6 +113,7 @@ To build it yourself instead:
 - It can also open apps and web pages, look things up such as the weather on Google in Chrome, look people up in the
   tablet's contacts, and get in touch with the people on her home screen. It turns cookies down where it can.
 - The tablet's microphone is ignored while the helper is talking and for a moment after, so it doesn't hear itself.
+  Gemini can still take its own words for hers, so anything heard that it has only just said is ignored.
   That means she can't talk over it, but the Stop buttons always work. "Stop" or "goodbye" ends it, whatever else it
   hears.
 - Android hides its own questions, such as "Allow notifications?", from the helper. It goes by a picture of the
@@ -145,7 +149,8 @@ widgets, `WhatsAppHelper.kt` pressing WhatsApp's buttons, `WidgetButtons.kt` pre
 
 `python tools/helper_jobs.py` tries the voice helper on real jobs on the emulator, typing to it as if she had spoken,
 and checks what it did. It needs a debug build there with a Gemini key and the screen helper on. Run it before and after
-changing what the helper is told, as the unit tests can't show whether it still gets jobs done.
+changing what the helper is told, as the unit tests can't show whether it still gets jobs done. For being guided, it
+presses whatever has the ring round it, as she would, on the practice pages in `tools/pages`.
 
 To build a signed release APK, put a `keystore.properties` next to `settings.gradle.kts` with `storeFile`,
 `storePassword`, `keyAlias` and `keyPassword`, then run `.\gradlew.bat assembleRelease`. Without that file the release

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>New email</title>
+<style>
+body{font:20px sans-serif;margin:0} header{display:flex;justify-content:space-between;padding:16px;background:#eef}
+input,textarea{font:20px sans-serif;border:0;border-bottom:1px solid #bbb;padding:16px;width:100%;box-sizing:border-box}
+textarea{height:75vh} button{font:20px sans-serif;padding:8px 24px}
+</style></head><body>
+<!-- Behaves like Gmail: an address leaves the To box and shows beside it by name, and the message box fills the page. -->
+<div id="page">
+<header><b>New email</b><button id="send">Send</button></header>
+<div id="who"></div>
+<input id="to" aria-label="To"><input id="subject" placeholder="Subject"><textarea id="body" placeholder="Compose email"></textarea>
+</div>
+<script>
+const to = document.getElementById('to')
+to.addEventListener('blur', () => {
+  if (to.value.includes('@')) { document.getElementById('who').textContent = 'Recipients: Sue Smith,'; to.value = '' }
+})
+document.getElementById('send').onclick = () => {
+  document.getElementById('page').innerHTML = '<h1>Inbox</h1><p>Message sent.</p><p>Nothing else here.</p><p>Search</p><p>Menu</p>'
+}
+</script></body></html>
