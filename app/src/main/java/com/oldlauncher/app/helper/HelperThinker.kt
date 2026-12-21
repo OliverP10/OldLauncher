@@ -20,7 +20,8 @@ class HelperThinker(private val key: String) {
     /** What to do next, or null if no answer came. */
     suspend fun nextStep(question: String, jpeg: ByteArray?): String? = withContext(Dispatchers.IO) {
         // Another model is only tried when one is refused. One too slow to answer has already kept her waiting long enough.
-        runCatching { MODELS.firstNotNullOfOrNull { ask(it, question, jpeg) } }
+        val by = System.currentTimeMillis() + LONGEST_MS
+        runCatching { MODELS.firstNotNullOfOrNull { if (System.currentTimeMillis() < by) ask(it, question, jpeg) else null } }
             .onFailure { Log.w(TAG, "No answer: ${it.message}") }.getOrNull()
     }
 
@@ -41,6 +42,8 @@ class HelperThinker(private val key: String) {
 
     companion object {
         private const val TAG = "HelperThinker"
+        /** After this no other model is tried, as she is waiting in silence. */
+        private const val LONGEST_MS = 5000L
 
         /** Free keys can use all of these. The next is tried when one has run out for the day. */
         val MODELS = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")

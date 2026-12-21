@@ -49,6 +49,9 @@ class Snapshot(
     /** Too few words to go on, as in games, maps and some web pages: a picture is needed instead. */
     val needsPicture get() = elements.values.count { it.label.isNotBlank() && it.hasWords } < 4
 
+    /** Whether the app that has just been opened has nothing of its own on the screen yet, only what was there before it. */
+    val opening get() = elements.isNotEmpty() && elements.values.none { it.node.packageName == packageName }
+
     val boxes get() = elements.values.mapNotNull { it.box }
 
     /** Everything it says, apart from what is in the text boxes. */

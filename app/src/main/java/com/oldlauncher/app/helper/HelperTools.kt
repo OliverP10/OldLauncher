@@ -387,7 +387,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private suspend fun look(picture: Boolean): JSONObject {
         val eyes = screen ?: return fail(NO_SCREEN)
         val snapshot = settled(eyes)
-        val result = JSONObject().put("app", snapshot.app).put("screen", snapshot.text.ifBlank { if (snapshot.hidden) HIDDEN else NOTHING_YET })
+        val result = JSONObject().put("app", snapshot.app).put("screen", if (snapshot.opening) NOTHING_YET else snapshot.text.ifBlank { if (snapshot.hidden) HIDDEN else NOTHING_YET })
         // Never a picture of anything to do with money.
         if ((picture || snapshot.needsPicture) && !snapshot.handsOff) {
             val jpeg = eyes.picture()
@@ -464,7 +464,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val eyes = screen ?: return ok(done)
         while (eyes.changedAt < since && SystemClock.elapsedRealtime() - since < SETTLE_MS) delay(POLL_MS)
         val snapshot = settled(eyes, leaving)
-        return ok(done).put("app", snapshot.app).put("screen_now", snapshot.text.ifBlank { if (snapshot.hidden) HIDDEN else NOTHING_YET })
+        return ok(done).put("app", snapshot.app).put("screen_now", if (snapshot.opening) NOTHING_YET else snapshot.text.ifBlank { if (snapshot.hidden) HIDDEN else NOTHING_YET })
     }
 
     private fun noteStep(done: String) {
@@ -507,7 +507,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 continue
             }
             val snapshot = withContext(Dispatchers.Main) { eyes.look() }
-            if (snapshot.elements.isNotEmpty() && snapshot.packageName != leaving) return snapshot
+            if (snapshot.elements.isNotEmpty() && !snapshot.opening && snapshot.packageName != leaving) return snapshot
             if (!snapshot.hidden) hiddenSince = 0L else if (hiddenSince == 0L) hiddenSince = now
             if (now - start > OPENING_MS || (hiddenSince > 0 && now - hiddenSince > HIDDEN_MS)) return snapshot
             delay(SETTLE_MS / 4)
@@ -621,7 +621,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             .putExtra("sms_body", message).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (withContext(Dispatchers.Main) { runCatching { context.startActivity(intent) }.isFailure }) return fail("No messages app could open.")
         val done = "The text to ${person?.name ?: number} is written and has NOT been sent: \"${HelperRules.clip(message, 300)}\"."
-        after(done, leaving = from)
+        if (after(done, leaving = from).optString("screen_now") == NOTHING_YET) {
+            return ok("The messages app is still opening, with the text to ${person?.name ?: number} in it. Tell her it's loading, then look at the screen. Don't say it is typed until you can see it there, and don't start it again.")
+        }
         return (if (screen != null) look(true) else ok("")).put("result", "$done Read it back to her" + if (guiding) ", highlight Send, and say \"Press Send when you're happy with it\"." else " once, and ask \"Shall I press Send?\"")
     }
 
