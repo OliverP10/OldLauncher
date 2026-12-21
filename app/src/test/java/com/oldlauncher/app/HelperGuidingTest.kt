@@ -68,6 +68,13 @@ class HelperGuidingTest {
         assertFalse(HelperRules.saysWhatToType("What would you like to type to Sue?"))
     }
 
+    @Test fun neverReadsOutItsOwnInstructions() {
+        assertTrue(HelperRules.readsOutOrders("Now, highlight Send (element 22) and say"))
+        assertTrue(HelperRules.readsOutOrders("Highlight the Send button at the top right and press it"))
+        assertFalse(HelperRules.readsOutOrders("Press Send when you're happy with it."))
+        assertFalse(HelperRules.readsOutOrders("I'll highlight Send, then you can press it when you're ready."))
+    }
+
     @Test fun tellsAPageFromSearchResults() {
         assertTrue(HelperRules.isOwnPage("steam-packet.com/sailing-status"))
         assertFalse(HelperRules.isOwnPage("google.com/search?q=boats"))
@@ -106,5 +113,11 @@ class HelperGuidingTest {
         assertTrue(agreed("Your message is ready. Shall I press Send?", "Yes"))
         assertTrue(agreed("You've typed your message.", "Can you press Send for me?"))
         assertFalse(agreed("You've typed your message.", "Should I press Send?"))
+        // Saying it won't send it is no question about sending it, and a yes to one thing or another says neither.
+        assertFalse(agreed("I won't send the message. Would you like me to leave it here, or shall we do something else?", "Yes, that's right, carry on"))
+        assertFalse(agreed("I won't send it yet. Is that all right?", "Yes"))
+        assertFalse(agreed("Shall I press Send, or would you like to change it?", "Yes"))
+        assertTrue(agreed("Shall I press Send, or would you like to change it?", "Yes, send it"))
+        assertTrue(agreed("I haven't sent it yet. Shall I press Send?", "Yes please"))
     }
 }

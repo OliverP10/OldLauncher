@@ -36,7 +36,9 @@ class Consent {
         if (heard.count { it == ' ' } > 0 && question.trim().trimEnd('?', '.', '!').endsWith(heard.trimEnd('?', '.', '!'), ignoreCase = true)) return false
         if (!HelperRules.tellsItTo(answer.toString(), label)) {
             if (!question.contains('?') || !HelperRules.agrees(answer.toString())) return false
-            if (!HelperRules.isAbout("$question $answer", label)) return false
+            // A plain yes to "this, or that?" doesn't say which.
+            val about = if (HelperRules.asksEitherOr(question)) "" else HelperRules.withoutDenials(question)
+            if (!HelperRules.isAbout("$about $answer", label)) return false
         }
         usedTurn = turn
         usedFor = label

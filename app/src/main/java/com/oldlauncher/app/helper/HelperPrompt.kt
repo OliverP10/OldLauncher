@@ -143,7 +143,9 @@ object HelperPrompt {
 
     const val NO_RING = "[App: You asked her to press something, but there is no ring round it. If it is on the screen, look at the screen and highlight it now. Say nothing at all: she has heard you.]"
 
-    const val STILL_GUIDING = "[App: You were offering to do it for her, so you were cut short: she has chosen to be guided and presses everything herself. Highlight what she needs to press next, and tell her in one short sentence. For Send, say \"Press Send when you're happy with it\". Don't mention being cut short.]"
+    const val OWN_NOTES = "[App: You were reading out your own instructions, so you were cut short. Do what they say silently, then tell her only what she needs to do now, in your own words. Don't mention being cut short.]"
+
+    const val STILL_GUIDING = "[App: You were offering to do it for her, so you were cut short: she has chosen to be guided and presses everything herself. Put the ring on what she needs to press next, and ask her in one short sentence to press it. For Send, that is when she's happy with it. Don't mention being cut short.]"
 
     const val GARBLED = "[App: What you were just saying was nothing to do with her, so it was cut short. Say \"Sorry, I lost my thread\", then carry on with what she wanted, or ask her.]"
 

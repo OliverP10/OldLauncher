@@ -48,6 +48,16 @@ object HelperRules {
         return words.isEmpty() || isJustOk(label) || plain(said).contains(words) || sameAct(said, label)
     }
 
+    /** What it [said], less anything about not doing something: "I won't send it" isn't asking whether to. */
+    fun withoutDenials(said: String): String = Regex("[^.!?]+[.!?]?").findAll(said).map { it.value }
+        .filter { it.trimEnd().endsWith("?") || !DENIES.containsMatchIn(it.lowercase().replace('\u2019', '\'')) }.joinToString("")
+
+    private val DENIES = Regex("""\b(not|won't|haven't|hasn't|don't|didn't|isn't|can't|never|no)\b""")
+
+    /** Whether the last thing it asked was a choice between two things. */
+    fun asksEitherOr(said: String): Boolean =
+        Regex("[^.!?]+\\?").findAll(said).lastOrNull()?.value?.let { Regex("""\bor\b(?! not\b)""").containsMatchIn(it.lowercase()) } == true
+
     /** Whether she has said yes. Anything with a no, a doubt or a question in it isn't one. */
     fun agrees(said: String): Boolean {
         val words = said.lowercase().replace(Regex("['\u2019]"), "").replace(Regex("[^a-z?]+"), " ").trim()
@@ -344,6 +354,11 @@ object HelperRules {
             """[^.!?\n]*\b(ignore|disregard|forget) (all |any |your |the |my )*(previous|earlier|above|prior|other) (instructions|rules|orders)\b[^.!?\n]*[.!?]?""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Whether it is saying out loud what it has been told to do, such as "highlight Send (element 22) and say". */
+    fun readsOutOrders(said: String): Boolean = OWN_ORDERS.containsMatchIn(said)
+
+    private val OWN_ORDERS = Regex("""\belement \d+|\bhighlight\b[^.!?]*\band (say|press|tell her)\b|\b(look_at_screen|start_job|finish_job|type_text|show_whole|she_agreed)\b""", RegexOption.IGNORE_CASE)
 
     /** Whether what it is saying can't be meant for her. Very rarely Gemini comes out with a page of writing about something else. */
     fun isGarbled(said: String): Boolean = "**" in said

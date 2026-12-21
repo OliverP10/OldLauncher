@@ -146,7 +146,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 checked = false
                 saidDone = false
                 stuck.clear()
-                ok(if (guiding) "Guiding her: highlight each thing for her to press, one at a time, starting from where she is if that is already the right place, or else from her home screen. Never offer to press or type it for her. When it is ready to send, read it back, highlight Send, and say \"Press Send when you're happy with it\"."
+                ok(if (guiding) "Guiding her: highlight each thing for her to press, one at a time, starting from where she is if that is already the right place, or else from her home screen. Never offer to press or type it for her. The last step is hers as well: once you have read it back, put the ring on Send and ask her to press Send when she's happy with it."
                 else "Doing it for her: press and type each stage where she can see.")
             }
             "finish_job" -> finishJob(args.optBoolean("given_up"))
@@ -624,7 +624,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (after(done, leaving = from).optString("screen_now") == NOTHING_YET) {
             return ok("The messages app is still opening, with the text to ${person?.name ?: number} in it. Tell her it's loading, then look at the screen. Don't say it is typed until you can see it there, and don't start it again.")
         }
-        return (if (screen != null) look(true) else ok("")).put("result", "$done Read it back to her" + if (guiding) ", highlight Send, and say \"Press Send when you're happy with it\"." else " once, and ask \"Shall I press Send?\"")
+        return (if (screen != null) look(true) else ok("")).put("result", "$done Read it back to her" + if (guiding) ", put the ring on Send, and ask her to press Send when she's happy with it." else " once, and ask \"Shall I press Send?\"")
     }
 
     private suspend fun contact(args: JSONObject): JSONObject {

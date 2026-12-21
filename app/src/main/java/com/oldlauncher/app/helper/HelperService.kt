@@ -71,6 +71,8 @@ class HelperService : Service(), HelperHost {
     /** What it has said, and whether it has used any tools, in this turn alone. */
     private val turnWords = StringBuilder()
     private var turnTools = false
+    /** What it said in the last turn it said anything. */
+    @Volatile private var lastTurn = ""
     /** It has come out with something that can't be meant for her, so the rest of it isn't played. */
     private var garbled = false
     /** What to tell it once a reply that was cut short has finished. */
@@ -256,6 +258,9 @@ class HelperService : Service(), HelperHost {
                     if (HelperRules.isGarbled(turnWords.toString())) {
                         Log.w(TAG, "That wasn't meant for her: cut short")
                         cutReplyShort(HelperPrompt.GARBLED)
+                    } else if (HelperRules.readsOutOrders(turnWords.toString())) {
+                        Log.i(TAG, "Read out its own instructions: cut short")
+                        cutReplyShort(HelperPrompt.OWN_NOTES)
                     } else if (tools.way == true && offersCut < MAX_OFFERS_CUT && HelperRules.offersToDoIt(turnWords.toString())) {
                         Log.i(TAG, "Offered to do it, though she is being guided: cut short")
                         offersCut++
@@ -286,6 +291,7 @@ class HelperService : Service(), HelperHost {
                 garbled = false
                 muted = false
                 ringThisTurn = false
+                if (turnWords.isNotBlank()) lastTurn = turnWords.toString()
                 turnWords.clear()
                 turnTools = false
             }
@@ -453,7 +459,7 @@ class HelperService : Service(), HelperHost {
         noteTouch()
         Log.i(TAG, "Box \"$name\": $news, passed over $passedOver")
         // She has been told what to type already, and would only hear it all again.
-        if (news == BoxNews.Pressed && passedOver.isEmpty() && HelperRules.saysWhatToType(itsWords.toString())) return
+        if (news == BoxNews.Pressed && passedOver.isEmpty() && HelperRules.saysWhatToType(turnWords.toString().ifBlank { lastTurn })) return
         tell(name, HelperPrompt.box(name, news, passedOver), afterSpeaking = true)
     }
 
