@@ -2,11 +2,9 @@ package com.oldlauncher.app.helper
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.res.Configuration
 import android.database.ContentObserver
 import android.os.Handler
@@ -53,11 +51,6 @@ class ScreenHelper : AccessibilityService() {
     private val scope = MainScope()
     @Volatile private var last: Snapshot? = null
 
-    /** The lock screen coming and going, and the screen turning on, all of which the big buttons follow. */
-    private val screenChanges = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = navBar.refresh()
-    }
-
     /** The carer switching between buttons and gestures in Android's settings. */
     private val navigationMode by lazy {
         object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -71,11 +64,6 @@ class ScreenHelper : AccessibilityService() {
         running = this
         Helper.screenHelperChanged()
         scope.launch { app.store.config.collect { navBar.setWanted(it.bigNavBar) } }
-        registerReceiver(screenChanges, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_USER_PRESENT)
-        })
         contentResolver.registerContentObserver(Settings.Secure.getUriFor("navigation_mode"), false, navigationMode)
     }
 
@@ -101,7 +89,6 @@ class ScreenHelper : AccessibilityService() {
         if (::overlay.isInitialized) overlay.hideAll()
         if (::navBar.isInitialized) {
             navBar.remove()
-            runCatching { unregisterReceiver(screenChanges) }
             runCatching { contentResolver.unregisterContentObserver(navigationMode) }
         }
         scope.coroutineContext.cancelChildren()
@@ -110,10 +97,8 @@ class ScreenHelper : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        // Windows come and go as apps open, and as Android's bar hides for a full-screen video.
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            navBar.refresh()
-        }
+        // In case the big buttons are missing or out of place.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) navBar.refresh()
         if (!Helper.isOn) return
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {

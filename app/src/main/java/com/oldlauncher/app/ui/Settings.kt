@@ -233,7 +233,7 @@ private fun BigNavBarSettings(config: Config) {
     Heading("Back and Home buttons")
     SwitchRow(
         "Big Back and Home buttons", config.bigNavBar,
-        "Covers Android's small buttons along the bottom with two big ones, Back and Home, in every app",
+        "Covers Android's small buttons along the bottom with two big ones, Back and Home, which are always there",
     ) { on -> context.app.store.update { it.copy(bigNavBar = on) } }
     if (!config.bigNavBar) return
     if (!screenHelper) {
@@ -252,7 +252,7 @@ private fun BigNavBarSettings(config: Config) {
             trailing = { TextButton({ context.openSettings(Intent(Settings.ACTION_SETTINGS)) }) { Text("Open", fontSize = 17.sp) } },
         )
     }
-    Note("They hide on the home screen, and when an app such as a video fills the whole screen.")
+    Note("They stay on every screen. When an app such as a video fills the whole screen, they cover the bottom of it.")
 }
 
 // Shared pieces of the settings screens.

@@ -53,7 +53,7 @@ object HelperPrompt {
                 )
                 if (bigButtons) {
                     appendLine(
-                        "- Along the bottom of the screen, in every app but her home screen, are two big buttons: Back on the left " +
+                        "- Along the bottom of the screen, always, are two big buttons: Back on the left " +
                             "and Home on the right. They aren't in look_at_screen's list and can't be highlighted, so describe them, " +
                             "such as \"the big Back button at the bottom on the left\".",
                     )

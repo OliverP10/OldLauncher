@@ -94,13 +94,14 @@ To build it yourself instead:
 ## Big Back and Home buttons
 
 - Turn them on in Carer settings, Display and battery. They lie exactly over Android's small Back, Home and Recents
-  buttons along the bottom, in every app, as two big buttons: Back on the left and Home on the right. Apps already
-  keep clear of that strip, so nothing they show is covered. Android can't make its bar taller, so they are as tall
+  buttons along the bottom as two big buttons: Back on the left and Home on the right. Apps already keep clear of
+  that strip, so nothing they show is covered. Android can't make its bar taller, so they are as tall
   as it is.
 - They need the **OldLauncher screen helper** turned on, and Android set to 3-button navigation (Android's settings,
   System, Navigation mode). With gesture navigation there are no buttons to cover, so they don't show.
-- They hide on her home screen, on the lock screen, and when an app such as a video fills the whole screen and
-  Android hides its own bar. A tablet's taskbar of apps along the bottom is covered by them too.
+- They are always there: on her home screen, on the lock screen and in every app. When an app such as a video fills
+  the whole screen, Android hides its own bar but these stay, covering the bottom of the picture. A tablet's
+  taskbar of apps along the bottom is covered by them too.
 - Recents, the third button, is left out on purpose. It is rarely needed and easy to press by mistake.
 
 ## Good to know

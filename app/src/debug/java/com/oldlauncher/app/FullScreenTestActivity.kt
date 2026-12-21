@@ -10,7 +10,7 @@ import android.widget.TextView
 
 /**
  * Debug builds only: fills the screen and hides Android's bars, as a video player does, to check the big Back and
- * Home buttons hide too. adb shell am start -n com.oldlauncher.app/.FullScreenTestActivity
+ * Home buttons stay. adb shell am start -n com.oldlauncher.app/.FullScreenTestActivity
  */
 class FullScreenTestActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {

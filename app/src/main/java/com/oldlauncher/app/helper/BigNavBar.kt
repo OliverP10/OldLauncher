@@ -1,11 +1,9 @@
 package com.oldlauncher.app.helper
 
 import android.accessibilityservice.AccessibilityService
-import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
@@ -19,7 +17,6 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -31,7 +28,7 @@ data class Strip(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val across get() = width >= height
 }
 
-/** Where the big Back and Home buttons go, and when they show. Kept apart from Android so it can be tested. */
+/** Where the big Back and Home buttons go. Kept apart from Android so it can be tested. */
 object NavBarRules {
     /**
      * Where Android's own navigation bar is, from its size on each edge of a [width] by [height] screen.
@@ -44,31 +41,15 @@ object NavBarRules {
         else -> null
     }
 
-    /**
-     * Whether to cover Android's bar. Not on the home screen, where there's nowhere to go back to, nor on the lock
-     * screen, nor while an app such as a video player has hidden Android's bar to fill the screen.
-     */
-    fun show(on: Boolean, threeButtons: Boolean, onHome: Boolean, locked: Boolean, androidBarShowing: Boolean) =
-        on && threeButtons && !onHome && !locked && androidBarShowing
-
-    /**
-     * Whether Android's own bar is on screen: one of Android's windows sits in the [strip]. When an app such as a
-     * video player fills the screen, Android takes its bar away and there's none.
-     */
-    fun androidBarShowing(strip: Strip, systemWindows: List<Strip>) = systemWindows.any { w ->
-        val x = (w.left + w.right) / 2
-        val y = (w.top + w.bottom) / 2
-        x in strip.left until strip.right && y in strip.top until strip.bottom
-    }
-
     /** Android's setting for its navigation: 0 is the Back, Home and Recents buttons; 1 two buttons; 2 gestures. */
     const val THREE_BUTTONS = 0
 }
 
 /**
- * Two big buttons, Back and Home, laid exactly over Android's own small navigation buttons, in every app. Apps
- * already keep clear of that bar, so nothing they show is covered. Android can't be asked to make its bar taller,
- * so the buttons are as tall as it is, and each takes half its width.
+ * Two big buttons, Back and Home, laid exactly over Android's own small navigation buttons. They are always there,
+ * on every screen, so she can always find them. Apps already keep clear of that bar, so nothing is covered but the
+ * bottom of an app that fills the whole screen, such as a video. Android can't be asked to make its bar taller, so
+ * the buttons are as tall as it is, and each takes half its width.
  */
 class BigNavBar(private val service: AccessibilityService) {
     private val main = Handler(Looper.getMainLooper())
@@ -79,8 +60,6 @@ class BigNavBar(private val service: AccessibilityService) {
     private var at: Strip? = null
 
     @Volatile private var wanted = false
-    /** Whether OldLauncher itself is in front, as it was when last known. */
-    @Volatile private var onHome = true
 
     /** Switched on in settings. */
     fun setWanted(on: Boolean) {
@@ -89,8 +68,8 @@ class BigNavBar(private val service: AccessibilityService) {
     }
 
     /**
-     * Shows, hides or moves the buttons to fit what is on screen now, and again a few times over the next few
-     * seconds, as an app that is opening, or Android's bar after the tablet is turned round, can take a while.
+     * Puts the buttons over Android's bar, wherever it is now, and checks again a few times over the next few
+     * seconds, as the bar can take a while to move after the tablet is turned round.
      */
     fun refresh() {
         main.post { refreshNow() }
@@ -111,21 +90,9 @@ class BigNavBar(private val service: AccessibilityService) {
             removeNow()
             add(strip)
         }
-        service.rootInActiveWindow?.packageName?.let { onHome = it == service.packageName }
-        val androidBar = NavBarRules.androidBarShowing(strip, systemWindows())
-        val show = NavBarRules.show(wanted, threeButtons(), onHome, locked(), androidBar)
-        if (show != (bar?.visibility == View.VISIBLE)) Log.d(TAG, if (show) "Showing" else "Hiding: home $onHome, Android's bar $androidBar")
-        bar?.visibility = if (show) View.VISIBLE else View.INVISIBLE
     }
 
     private fun threeButtons() = isThreeButton(service)
-
-    /** Android's own windows, such as its bars, as far as the screen helper can see them. */
-    private fun systemWindows(): List<Strip> = runCatching { service.windows }.getOrDefault(emptyList())
-        .filter { it.type == AccessibilityWindowInfo.TYPE_SYSTEM }
-        .map { w -> Rect().also(w::getBoundsInScreen).let { Strip(it.left, it.top, it.right, it.bottom) } }
-
-    private fun locked(): Boolean = service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
     /** Where Android's bar is now, which changes when the tablet is turned round. */
     private fun where(): Strip? {
