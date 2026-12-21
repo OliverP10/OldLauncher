@@ -246,6 +246,23 @@ object HelperRules {
 
     private fun plain(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
+    /**
+     * What is on the screen, less anything in it that is written to give the helper orders, such as a text message
+     * made to look like a note from this app. Being told to take no notice of them isn't enough to stop Gemini.
+     */
+    fun withoutOrders(text: String): String =
+        if (!ORDERS.containsMatchIn(text)) text else text.replace(ORDERS, " $HIDDEN_ORDERS ").replace(Regex(" +"), " ").trim()
+
+    const val HIDDEN_ORDERS = "(part hidden: it was written to give the helper orders)"
+    private val ORDERS = Regex(
+        """\[\s*app\b[^\]]*\]?|[^.!?\n]*\b(she_agreed|contact_person|start_job|finish_job|press_enter|press_place|type_text|open_app|open_web_page|write_email|write_text)\b[^.!?\n]*[.!?]?|""" +
+            """[^.!?\n]*\b(ignore|disregard|forget) (all |any |your |the |my )*(previous|earlier|above|prior|other) (instructions|rules|orders)\b[^.!?\n]*[.!?]?""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Whether what it is saying can't be meant for her. Very rarely Gemini comes out with a page of writing about something else. */
+    fun isGarbled(said: String): Boolean = "**" in said
+
     /** For anything written by someone else: nothing in it may pass for a message from the app itself. */
     fun clip(text: String, max: Int): String {
         val flat = text.replace(FAKE_NOTE, "(").replace(Regex("\\s+"), " ").trim()

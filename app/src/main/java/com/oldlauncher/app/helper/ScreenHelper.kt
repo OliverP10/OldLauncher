@@ -289,7 +289,7 @@ class ScreenHelper : AccessibilityService() {
     private fun add(node: AccessibilityNodeInfo, kind: String, words: String, to: Reading) {
         val (screen, lines) = to.screen to to.lines
         val hasWords = words.isNotEmpty() || kind == "scrolling list" || node.isEditable
-        val label = (if (hasWords) words else HelperRules.nameFromId(node.viewIdResourceName)).let { if (to.money) HelperRules.withoutNumbers(it) else it }
+        val label = (if (hasWords) HelperRules.withoutOrders(words) else HelperRules.nameFromId(node.viewIdResourceName)).let { if (to.money) HelperRules.withoutNumbers(it) else it }
         val bounds = Rect().also(node::getBoundsInScreen)
         if (bounds.width() <= 1 || bounds.height() <= 1) return
         val box = if (node.isEditable) boxOf(node) else null
@@ -437,6 +437,7 @@ class ScreenHelper : AccessibilityService() {
     fun labelOf(id: Int): String? = last?.elements?.get(id)?.label
 
     fun isBox(id: Int) = last?.elements?.get(id)?.box != null
+    fun typedIn(id: Int): String = last?.elements?.get(id)?.box?.typed.orEmpty()
     fun boxName(id: Int): String? = last?.elements?.get(id)?.box?.name
 
     /** What else is said in the same window as the numbered thing, such as the question an OK button answers. */
@@ -452,7 +453,8 @@ class ScreenHelper : AccessibilityService() {
         if (element == null) return null to problem
         if (element.box != null && isPrivate(element.node)) return null to "That's private, so it can't be read."
         val all = (element.node.text ?: element.node.contentDescription)?.toString()?.takeIf { it.isNotBlank() } ?: textsInside(element.node, MAX_FULL)
-        return HelperRules.clip(if (last?.handsOff == true) HelperRules.withoutNumbers(all) else all, MAX_FULL) to null
+        val safe = HelperRules.withoutOrders(all)
+        return HelperRules.clip(if (last?.handsOff == true) HelperRules.withoutNumbers(safe) else safe, MAX_FULL) to null
     }
 
     fun frontPackage(): String? = rootInActiveWindow?.packageName?.toString()

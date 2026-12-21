@@ -114,6 +114,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (!canSee) put(LiveProtocol.function("write_email", "Opens a new email in Gmail with these filled in, ready for her to check and send.",
             listOf(Param("to", "STRING", "Their email address."), Param("subject", "STRING", "The subject.", required = false),
                 Param("body", "STRING", "The message.", required = false))))
+        put(LiveProtocol.function("write_text", "Opens the tablet's messages app with a text message addressed and written, ready to check and send. Always use this for a text message, rather than typing it in the app.",
+            listOf(Param("to", "STRING", "Their phone number, or their name if they are on her home screen."), Param("message", "STRING", "What it says."))))
         put(LiveProtocol.function("contact_person", "Calls someone on her home screen, or opens their WhatsApp chat. A call ends the helper, as the call takes over the tablet.",
             listOfNotNull(Param("name", "STRING", "Their name as on her home screen."),
                 Param("how", "STRING", "How. Leave out to use the way her home screen uses for them.", required = false,
@@ -190,7 +192,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "type_text" -> {
                 val id = which(args) ?: return wrongNumber(args)
                 val text = args.getString("text")
-                needScreen { it.type(id, text) } ?: after("Typed, and checked: \"${HelperRules.clip(text, 200)}\" is really there.")
+                val old = screen?.typedIn(id).orEmpty()
+                val replaced = if (old.isBlank() || text.contains(old)) "" else " It took the place of \"${HelperRules.clip(old, 60)}\", so if that was in the right box, put it back and find the box this belongs in."
+                needScreen { it.type(id, text) } ?: after("Typed, and checked: \"${HelperRules.clip(text, 200)}\" is really there.$replaced")
             }
             "scroll" -> {
                 val before = reading()
@@ -206,6 +210,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "search_web" -> openPage("https://www.google.com/search?hl=en-GB&q=" + Uri.encode(args.getString("words").trim()))
             "find_contact" -> findContact(args.getString("name"))
             "write_email" -> writeEmail(args.getString("to"), args.optString("subject"), args.optString("body"))
+            "write_text" -> writeText(args.getString("to"), args.getString("message"))
             "contact_person" -> contact(args)
             else -> fail("There is no $name.")
         }
@@ -225,7 +230,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private fun notAgreed(label: String): JSONObject {
         val what = if (label.isBlank()) "this button, which has no words on it" else "\"$label\""
         return fail(
-            "NOT done: she hasn't clearly said yes to pressing $what, which may not be possible to undo. Tell her what it will do, ask " +
+            "NOT done: she hasn't clearly said yes to pressing $what, which may not be possible to undo. If she hasn't asked for this herself, leave it, and don't ask her about it. Otherwise tell her what it will do, ask " +
                 (if (label.isBlank()) "whether to press it" else "\"Shall I press ${HelperRules.clip(label, 40)}?\"") +
                 ", and wait for her answer. Then try again with she_agreed true. If that still doesn't work, highlight it for her to press herself.",
         )
@@ -306,8 +311,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val across = args.optInt("across", -1)
         val down = args.optInt("down", -1)
         val snapshot = withContext(Dispatchers.Main) { eyes.look() }
-        if (!snapshot.needsPicture) return fail("The list can read this screen, so use press with a number from it.")
-        val what = eyes.labelAt(across, down) ?: args.optString("what")
+        val there = eyes.labelAt(across, down)
+        // Some apps leave things out of what they tell the screen helper, such as the message box in Google's messages app.
+        if (!snapshot.needsPicture && there != null) return fail("That is \"${HelperRules.clip(there, 60)}\" in the list, so use press with its number.")
+        val what = there ?: args.optString("what")
         if (HelperRules.needsHerYes(what) && !agreed(what, args)) return notAgreed(what)
         pictureSent = false
         val result = needScreen { it.pressAt(across, down) }
@@ -546,6 +553,20 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         return after("The new email should be open with it filled in. Ask her what she can see. It hasn't been sent.", leaving = from)
     }
 
+    /** Google's messages app doesn't let its message box be seen or typed in, but it takes a text ready written. */
+    private suspend fun writeText(to: String, message: String): JSONObject {
+        val person = if (to.any { it.isLetter() }) HelperRules.bestMatch(to, context.app.store.config.value.people) { it.name } else null
+        val number = (person?.number ?: to).filter { it.isDigit() || it == '+' }
+        if (number.length < 3) return fail("There is no number for $to on her home screen. Use find_contact, or ask her for the number.")
+        val from = homeInFront()
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("sms:${Uri.encode(number, "+")}"))
+            .putExtra("sms_body", message).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (withContext(Dispatchers.Main) { runCatching { context.startActivity(intent) }.isFailure }) return fail("No messages app could open.")
+        val done = "The text to ${person?.name ?: number} is written and has NOT been sent: \"${HelperRules.clip(message, 300)}\"."
+        after(done, leaving = from)
+        return (if (screen != null) look(true) else ok("")).put("result", "$done Read it back to her, and ask \"Shall I press Send?\"")
+    }
+
     private suspend fun contact(args: JSONObject): JSONObject {
         val from = homeInFront()
         val people = context.app.store.config.value.people
@@ -559,7 +580,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             else -> person.method
         }
         if (method != Method.WHATSAPP_MESSAGE && !agreed("Call ${person.name}", args)) {
-            return fail("NOT called: she hasn't clearly said yes yet. Ask \"Shall I call ${person.name}?\" and wait for her answer. Then try again with she_agreed true.")
+            return fail("NOT called: she hasn't clearly said yes yet. If she hasn't said herself that she wants to call, leave it, and don't ask her about it. Otherwise ask \"Shall I call ${person.name}?\" and wait for her answer. Then try again with she_agreed true.")
         }
         Reach.problem(context, person.number, method)?.let { return fail(it) }
         if (method == Method.WHATSAPP_MESSAGE) {
@@ -598,11 +619,11 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val MAX_STEPS = 12
         const val STUCK_TRIES = 3
         val TEXT_SIZES = listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f, 1.8f, 2f)
-        val HERS_WHEN_GUIDED = setOf("press", "type_text", "press_enter", "press_place")
+        val HERS_WHEN_GUIDED = setOf("press", "type_text", "press_enter", "press_place", "write_text")
         /** With one of these showing, Enter may send what has been typed. */
         val SENDS = Regex("""(send|submit|post|reply)( (message|now|sms|email))?""", RegexOption.IGNORE_CASE)
         const val PAGE_MS = 1500L
-        val MOVES_ON = setOf("scroll", "go_back", "go_home", "open_app", "open_web_page", "search_web", "write_email", "contact_person")
+        val MOVES_ON = setOf("scroll", "go_back", "go_home", "open_app", "open_web_page", "search_web", "write_email", "write_text", "contact_person")
         const val NOTHING_YET = "(Nothing to read yet: the app is probably still opening. Tell her it's loading, wait a few seconds, then look again.)"
         const val HIDDEN = "(Something is in front that Android won't let you read, press or highlight, most likely its question about allowing something. Go by the picture from look_at_screen, and don't say where a button is until you have seen it there. SHE has to press it, as you can't: tell her in words what it asks, and which button to press and where. Usually that is \"Don't allow\", unless what she wants needs it. Then WAIT without looking again: you'll be told when it has gone. If the picture shows an app still opening, say it's loading and wait.)"
         const val MAX_CONTACTS = 5

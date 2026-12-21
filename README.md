@@ -106,6 +106,7 @@ To build it yourself instead:
   end. If it gets stuck, it asks a slower Gemini model that reasons better for the next step.
 - It can make the sound louder, the screen brighter or the writing bigger when she says she can't hear or see. The last
   two need "Modify system settings" allowed, as the brightness buttons do.
+- It can write a text message and open it ready to send, for a number or someone on her home screen.
 - It can also open apps and web pages, look things up such as the weather on Google in Chrome, look people up in the
   tablet's contacts, and get in touch with the people on her home screen. It turns cookies down where it can.
 - The tablet's microphone is ignored while the helper is talking and for a moment after, so it doesn't hear itself.

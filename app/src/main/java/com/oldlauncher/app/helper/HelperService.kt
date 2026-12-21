@@ -71,6 +71,8 @@ class HelperService : Service(), HelperHost {
     /** What it has said, and whether it has used any tools, in this turn alone. */
     private val turnWords = StringBuilder()
     private var turnTools = false
+    /** It has come out with something that can't be meant for her, so the rest of it isn't played. */
+    private var garbled = false
     private val toolJobs = ConcurrentHashMap<String, Job>()
     private val oneAtATime = Mutex()
 
@@ -196,7 +198,7 @@ class HelperService : Service(), HelperHost {
             }
             is LiveEvent.Audio -> {
                 heardHer()
-                if (!saidGoodbye) audio.play(event.pcm)
+                if (!saidGoodbye && !garbled) audio.play(event.pcm)
             }
             is LiveEvent.Heard -> {
                 if (itsWords.isNotEmpty()) {
@@ -219,6 +221,12 @@ class HelperService : Service(), HelperHost {
                 itsWords.append(event.text)
                 turnWords.append(event.text)
                 Log.i(TAG, "Gemini: ${event.text}")
+                if (!garbled && !leaving && HelperRules.isGarbled(turnWords.toString())) {
+                    Log.w(TAG, "That wasn't meant for her: cut short")
+                    garbled = true
+                    audio.flush()
+                    itsWords.clear()
+                }
             }
             LiveEvent.Interrupted -> {
                 Log.i(TAG, "Interrupted")
@@ -232,11 +240,14 @@ class HelperService : Service(), HelperHost {
                     Log.i(TAG, "Asked her to press something without a ring")
                     tell("ring", HelperPrompt.NO_RING, afterSpeaking = false)
                 }
+                if (garbled) tell("garbled", HelperPrompt.GARBLED, afterSpeaking = false)
+                garbled = false
                 turnWords.clear()
                 turnTools = false
             }
             is LiveEvent.ToolCalls -> {
                 heardHer()
+                garbled = false
                 runTools(event.calls)
             }
             is LiveEvent.ToolCancelled -> event.ids.forEach { toolJobs.remove(it)?.cancel() }
@@ -582,7 +593,7 @@ class HelperService : Service(), HelperHost {
         const val TAG = "Helper"
         val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place")
         /** Nothing is opened, pressed or pointed at until she has said whether she wants it done or to be guided. */
-        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job")
+        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job", "write_text")
         const val WORDS_TRIES = 8
         const val SCREEN_CHECK_MS = 300L
         const val CHANNEL = "helper"
