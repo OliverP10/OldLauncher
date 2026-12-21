@@ -105,7 +105,7 @@ fun SetupChecklist(config: Config) {
         calls && !WhatsAppHelper.isTurnedOn(context)
     }
 
-    val needsScreenHelper = remember(checks, config) { config.helperOn && !ScreenHelper.isTurnedOn(context) }
+    val needsScreenHelper = remember(checks, config) { (config.helperOn || config.bigNavBar) && !ScreenHelper.isTurnedOn(context) }
     val needsKey = remember(checks, config) { config.helperOn && context.app.store.geminiKey.isBlank() }
 
     if (homeRole.held && missing.isEmpty() && !needsBrightness && !needsHelper && !needsScreenHelper && !needsKey &&
@@ -136,7 +136,8 @@ fun SetupChecklist(config: Config) {
     if (needsScreenHelper) {
         Todo(
             "Allow: Screen helper",
-            "So the voice helper can see the screen and point at buttons. Turn on ${context.getString(R.string.screen_helper)}",
+            (if (config.helperOn) "So the voice helper can see the screen and point at buttons" else "For the big Back and Home buttons") +
+                ". Turn on ${context.getString(R.string.screen_helper)}",
         ) { context.openSettings(WhatsAppHelper.settingsIntent()) }
         if (!needsHelper) RestrictedNote()
     }

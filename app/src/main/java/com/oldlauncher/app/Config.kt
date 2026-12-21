@@ -151,6 +151,8 @@ data class Config(
     val helperVoice: String = DEFAULT_HELPER_VOICE,
     /** Anything the helper should know, written by the family. */
     val helperNotes: String = "",
+    /** Big Back and Home buttons over Android's own, shown by the screen helper. */
+    val bigNavBar: Boolean = false,
 ) {
     val people: List<Person> get() = items.filterIsInstance<Person>()
     val sosPerson: Person? get() = people.find { it.id == sosPersonId }
@@ -193,6 +195,7 @@ data class Config(
         put("helperName", helperName)
         put("helperVoice", helperVoice)
         put("helperNotes", helperNotes)
+        put("bigNavBar", bigNavBar)
     }.toString()
 
     companion object {
@@ -224,6 +227,7 @@ data class Config(
                 helperName = o.optString("helperName", d.helperName),
                 helperVoice = HELPER_VOICES.find { it.first == o.optString("helperVoice") }?.first ?: d.helperVoice,
                 helperNotes = o.optString("helperNotes", d.helperNotes),
+                bigNavBar = o.optBoolean("bigNavBar", d.bigNavBar),
             )
         }
 

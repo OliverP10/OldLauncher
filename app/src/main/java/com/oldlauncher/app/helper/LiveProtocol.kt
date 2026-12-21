@@ -83,7 +83,9 @@ object LiveProtocol {
             })
             .put(
                 "realtimeInputConfig",
-                JSONObject().put(
+                // Otherwise any sound, such as its own echo, cuts off what it is saying and cancels what it was about
+                // to do. The microphone is off while it speaks, so she couldn't talk over it anyway.
+                JSONObject().put("activityHandling", "NO_INTERRUPTION").put(
                     "automaticActivityDetection",
                     // Older people often pause mid-sentence, so it waits a little longer before answering.
                     JSONObject().put("silenceDurationMs", 900).put("prefixPaddingMs", 300),
@@ -117,11 +119,15 @@ object LiveProtocol {
             .put("turnComplete", reply),
     ).toString()
 
-    fun toolResponse(id: String, name: String, response: JSONObject): String = JSONObject().put(
+    fun toolResponses(answers: List<Pair<LiveEvent.ToolCall, JSONObject>>): String = JSONObject().put(
         "toolResponse",
         JSONObject().put(
             "functionResponses",
-            JSONArray().put(JSONObject().put("id", id).put("name", name).put("response", response)),
+            JSONArray().apply {
+                answers.forEach { (call, response) ->
+                    put(JSONObject().put("id", call.id).put("name", call.name).put("response", response))
+                }
+            },
         ),
     ).toString()
 
