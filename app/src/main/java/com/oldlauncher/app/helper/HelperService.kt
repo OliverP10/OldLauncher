@@ -84,6 +84,9 @@ class HelperService : Service(), HelperHost {
     /** It has been told once since she last spoke that it hasn't done what it said it would. */
     @Volatile private var toldNotDone = false
     @Volatile private var lastSoundAt = 0L
+    /** How often it has said it had typed something that wasn't there since she last spoke, and how much of this turn has been checked for it. */
+    @Volatile private var claimsCut = 0
+    @Volatile private var claimChecked = false
     /** Its last reply was cut off by something else happening. */
     private var cutOff = false
     /** What it has said lately, to tell its own words from hers. */
@@ -233,6 +236,7 @@ class HelperService : Service(), HelperHost {
                 }
                 muted = false
                 toldNotDone = false
+                claimsCut = 0
                 offersCut = 0
                 ringThisTurn = false
                 askedAt = 0L
@@ -240,6 +244,7 @@ class HelperService : Service(), HelperHost {
                 if (itsWords.isNotEmpty()) {
                     // She is starting a new turn.
                     consent.startsAnswering(itsWords.toString())
+                    lastAsked = itsWords.toString()
                     herWords.clear()
                     itsWords.clear()
                 }
@@ -275,7 +280,10 @@ class HelperService : Service(), HelperHost {
                         Log.i(TAG, "Offered to do it, though she is being guided: cut short")
                         offersCut++
                         cutReplyShort(HelperPrompt.STILL_GUIDING)
-                    } else ringWhatItSays()
+                    } else {
+                        ringWhatItSays()
+                        checkItIsTyped()
+                    }
                 }
             }
             LiveEvent.Interrupted -> {
@@ -313,6 +321,7 @@ class HelperService : Service(), HelperHost {
                 garbled = false
                 muted = false
                 ringThisTurn = false
+                claimChecked = false
                 if (turnWords.isNotBlank()) lastTurn = turnWords.toString()
                 turnWords.clear()
                 turnTools = false
@@ -321,6 +330,7 @@ class HelperService : Service(), HelperHost {
                 heardHer()
                 garbled = false
                 muted = false
+                claimChecked = false
                 owesReplySince = 0L
                 runTools(event.calls)
             }
@@ -594,11 +604,13 @@ class HelperService : Service(), HelperHost {
     fun typed(text: String) {
         muted = false
         toldNotDone = false
+        claimsCut = 0
         offersCut = 0
         ringThisTurn = false
         askedAt = 0L
         owesReplySince = SystemClock.elapsedRealtime()
         consent.startsAnswering(itsWords.toString())
+        lastAsked = itsWords.toString()
         consent.hears(text)
         herWords.clear().append(text)
         itsWords.clear()
@@ -607,11 +619,29 @@ class HelperService : Service(), HelperHost {
         session?.send(LiveProtocol.text(text))
     }
 
+    /** When it says it has typed something, sees whether it is there, soon enough to stop her being asked to send nothing. */
+    private fun checkItIsTyped() {
+        val eyes = ScreenHelper.running ?: return
+        val said = turnWords.toString()
+        if (claimChecked || claimsCut >= MAX_CLAIMS_CUT || unreadable || toolJobs.isNotEmpty() || !HelperChecks.claimIsWhole(said)) return
+        claimChecked = true
+        scope.launch(Dispatchers.Main) {
+            val boxes = eyes.read().boxes
+            if (!HelperChecks.claimsWhatIsNotThere(said, boxes, tools.entries) || toolJobs.isNotEmpty() || leaving) return@launch
+            Log.i(TAG, "Said it had typed something that isn't there: cut short")
+            claimsCut++
+            if (turnWords.isEmpty()) tell("typed", HelperPrompt.NOT_TYPED, afterSpeaking = false) else cutReplyShort(HelperPrompt.NOT_TYPED)
+        }
+    }
+
     override fun sendPicture(jpeg: ByteArray) {
         session?.send(LiveProtocol.image(jpeg))
     }
 
     override val lastSaid get() = herWords.toString()
+
+    @Volatile override var lastAsked = ""
+        private set
 
     /** What she said can arrive written down a moment after Gemini has acted on it. */
     override suspend fun agreedTo(what: String): Boolean {
@@ -760,6 +790,7 @@ class HelperService : Service(), HelperHost {
         const val LATELY = 1200
         const val LATER_WORDS = 12
         const val MAX_OFFERS_CUT = 4
+        const val MAX_CLAIMS_CUT = 2
         /** The longest it waits for a sentence to finish being written down, and for the next word of it. */
         const val SENTENCE_MS = 5000L
         const val PAUSE_MS = 1500L

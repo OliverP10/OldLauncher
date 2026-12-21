@@ -186,6 +186,32 @@ class HelperChecksTest {
         assertEquals(listOf("19:15 | Douglas | 23:00 | Heysham", "02:00 | Larne | 23:00 | Heysham"), rows)
     }
 
+    @Test fun knowsWhenItHasNotTypedWhatItSays() {
+        val said = "I've typed \"Hihow are you\". Shall I press Send?"
+        val empty = listOf(Box("Message", ""))
+        val typed = listOf(HelperChecks.Entry("Hi, how are you?", "Message"))
+        // Said without doing it, and typed but lost since.
+        assertTrue(HelperChecks.claimsWhatIsNotThere(said, empty, emptyList()))
+        assertTrue(HelperChecks.claimsWhatIsNotThere(said, empty, typed))
+        assertTrue(HelperChecks.claimsWhatIsNotThere(said, listOf(Box("Message", "See you soon")), emptyList()))
+        assertTrue(HelperChecks.claimsWhatIsNotThere("I have typed that for you.", empty, emptyList()))
+        // Really there, or somewhere that can't be seen.
+        assertFalse(HelperChecks.claimsWhatIsNotThere(said, listOf(Box("Message", "Hi, how are you?")), typed))
+        assertFalse(HelperChecks.claimsWhatIsNotThere(said, emptyList(), typed))
+        assertFalse(HelperChecks.claimsWhatIsNotThere("I have typed: I'll be there at three. Shall I press Send?", emptyList(), listOf(HelperChecks.Entry("I'll be there at three", ""))))
+        // An address leaves its box, and none of these say anything has been typed.
+        assertFalse(HelperChecks.claimsWhatIsNotThere("I've typed \"sue@example.com\".", listOf(Box("To", ""), Box("Subject", "")), listOf(HelperChecks.Entry("sue@example.com", "To"))))
+        for (other in listOf("I've put it on the screen for you.", "You've typed \"Hi\".", "I've typed it and sent it.", "I haven't typed it yet."))
+            assertFalse(other, HelperChecks.claimsWhatIsNotThere(other, empty, emptyList()))
+    }
+
+    @Test fun waitsToHearWhatItSaysItTyped() {
+        assertFalse(HelperChecks.claimIsWhole("I've typed \"Hi. How"))
+        assertTrue(HelperChecks.claimIsWhole("I've typed \"Hi. How are you?\""))
+        assertFalse(HelperChecks.claimIsWhole("I've typed it"))
+        assertTrue(HelperChecks.claimIsWhole("I've typed it for you."))
+    }
+
     @Test fun aRowKeepsItsStatusButNotTheToolbar() {
         val toolbar = List(4) { HelperChecks.Cell("See $it tabs", it * 200, 0, it * 200 + 150, 40, button = true) }
         val rows = HelperChecks.rows(

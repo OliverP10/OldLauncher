@@ -34,6 +34,7 @@ class HelperDebugReceiver : BroadcastReceiver() {
         override fun stopNow(why: String) = Unit
         override suspend fun agreedTo(what: String) = false
         override val lastSaid = ""
+        override val lastAsked = ""
         override suspend fun think(question: String, jpeg: ByteArray?): String? = null
     }
 

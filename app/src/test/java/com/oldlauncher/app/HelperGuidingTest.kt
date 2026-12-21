@@ -21,6 +21,23 @@ class HelperGuidingTest {
         Thing(7, "Close tab", "button", "top right"),
     )
 
+    @Test fun aQuestionCanBeWhatSheWantsToWrite() {
+        for (said in listOf("What would you like to say?", "What would you like the subject to be?", "That's the address in. What should the message say?", "Tell me what you'd like to write.", "What would you like me to put?"))
+            assertTrue(said, HelperRules.asksWhatToWrite(said))
+        for (said in listOf("What would you like help with today?", "Shall I press Send?", "Who would you like to write to?", "What would you like me to search for in the email?", ""))
+            assertFalse(said, HelperRules.asksWhatToWrite(said))
+        for (said in listOf("Can you look that up", "Google how many episodes there are", "look it up please", "Can you find out for me", "Search for it"))
+            assertTrue(said, HelperRules.asksToLookUp(said))
+        for (said in listOf("How many episodes are there in Game of Thrones?", "No, don't look it up", "Look at the garden, it's lovely", "Put it in the message"))
+            assertFalse(said, HelperRules.asksToLookUp(said))
+    }
+
+    @Test fun knowsWhenItAsksWhichWay() {
+        assertTrue(HelperRules.asksWhichWay("Would you like me to do that for you, or would you like to be guided through it?"))
+        assertTrue(HelperRules.asksWhichWay("Would you like me to do it for you, or guide you through it?"))
+        assertFalse(HelperRules.asksWhichWay("I'll guide you through it. Press Gmail."))
+    }
+
     @Test fun noticesWhenItOnlySaysItWill() {
         for (said in listOf("I'll scroll up to check the older messages in the chat.", "None there. Let me have a look further up.", "I\u2019m going to search for that now."))
             assertTrue(said, HelperRules.saysItWill(said))
