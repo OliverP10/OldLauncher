@@ -37,6 +37,19 @@ class Store(context: Context) {
 
     fun markSeeded() = prefs.edit { putBoolean("seeded", true) }
 
+    /**
+     * The carer's Gemini API key, for the voice helper. Kept out of [Config], so it is never written anywhere else.
+     * The app is never backed up, so it stays on this device.
+     */
+    var geminiKey: String
+        get() = prefs.getString("geminiKey", "").orEmpty()
+        set(value) = prefs.edit { putString("geminiKey", value.trim()) }
+
+    /** The Gemini model that last worked for the helper. */
+    var helperModel: String
+        get() = prefs.getString("helperModel", "").orEmpty()
+        set(value) = prefs.edit { putString("helperModel", value) }
+
     @Synchronized
     fun update(change: (Config) -> Config) {
         val next = change(_config.value)

@@ -1,5 +1,6 @@
 package com.oldlauncher.app
 
+import android.Manifest
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -38,6 +39,7 @@ import com.oldlauncher.app.ui.LauncherTheme
 import com.oldlauncher.app.ui.Page
 import com.oldlauncher.app.ui.SettingsScreen
 import com.oldlauncher.app.ui.SosScreen
+import com.oldlauncher.app.helper.Helper
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -77,6 +79,12 @@ class MainActivity : ComponentActivity() {
 
     /** The widget being added, while Android or the widget's app is asking about it. */
     private var newWidget: NewWidget? = null
+
+    /** Asked for the first time the helper starts, if the carer hasn't allowed it already. */
+    private val askForMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) Helper.start(this)
+        else Toast.makeText(this, "The helper needs the microphone to hear you", Toast.LENGTH_LONG).show()
+    }
 
     private val askToBind = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) configureNewWidget() else dropNewWidget()
@@ -186,12 +194,28 @@ class MainActivity : ComponentActivity() {
         newWidget = null
     }
 
+    /** The Help button by the clock, and Try the helper in its settings. */
+    private fun toggleHelper() {
+        when {
+            Helper.isOn -> Helper.stop(this, "the Help button")
+            app.store.geminiKey.isBlank() ->
+                Toast.makeText(this, "The helper needs setting up first, in carer settings", Toast.LENGTH_LONG).show()
+            !has(Manifest.permission.RECORD_AUDIO) -> askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            else -> Helper.start(this)
+        }
+    }
+
     private fun contact(person: Person) {
         lifecycleScope.launch {
-            val started = Reach.start(this@MainActivity, person, person.method) ||
-                // Better to open the chat than do nothing, if WhatsApp hasn't listed this person for calls yet.
-                person.method.isWhatsAppCall && Reach.start(this@MainActivity, person, Method.WHATSAPP_MESSAGE)
-            if (!started) {
+            val called = Reach.start(this@MainActivity, person, person.method)
+            // Better to open the chat than do nothing, if the call can't start by itself. The helper says so itself
+            // when it can't press call. Without it, this is said first, as it can't be shown once WhatsApp is open.
+            if (!called && person.method.isWhatsAppCall && !WhatsAppHelper.isRunning) {
+                Toast.makeText(this@MainActivity, "Tap the call button at the top of WhatsApp", Toast.LENGTH_LONG).show()
+            }
+            val chat = !called && person.method.isWhatsAppCall &&
+                Reach.start(this@MainActivity, person, Method.WHATSAPP_MESSAGE)
+            if (!called && !chat) {
                 Toast.makeText(this@MainActivity, "${person.name} can't be called from here", Toast.LENGTH_LONG).show()
             }
         }
@@ -271,6 +295,7 @@ class MainActivity : ComponentActivity() {
                             },
                             focus = nav.focus ?: nav.before?.let { before -> config.items.find { it.id !in before }?.id },
                             onSos = app.sos::start,
+                            onHelper = ::toggleHelper,
                         )
                         Screen.AllApps -> AllAppsScreen(
                             apps = apps.filter { it.packageName !in config.hiddenPackages },
@@ -291,6 +316,7 @@ class MainActivity : ComponentActivity() {
                             onAddWidget = ::addWidget,
                             onResize = { nav.screen = Screen.Resize(it.id) },
                             onArrange = { nav.screen = Screen.Arrange },
+                            onTryHelper = { home(); toggleHelper() },
                             onBack = home,
                         )
                     }

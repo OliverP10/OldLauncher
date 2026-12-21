@@ -214,6 +214,20 @@ class LogicTest {
         assertEquals(listOf(Method.WHATSAPP_CALL, Method.PHONE), sosOrder(Method.WHATSAPP_MESSAGE, messageSent = true))
     }
 
+    @Test fun theHelperOnlyPressesInTheRightPersonsChat() {
+        val mary = WhatsAppHelper.Chat("447700900123", listOf("Mary", "Mum"), "Mary")
+        assertTrue(mary.matches("+44 7700 900123"))
+        assertTrue(mary.matches("07700 900123"))
+        assertFalse(mary.matches("+1 7700 900123"))
+        assertFalse(mary.matches("900123"))
+        assertFalse(mary.matches("Call me on +44 7700 900123"))
+        assertTrue(mary.matches("mum"))
+        assertTrue(mary.matches(" ~Mary "))
+        assertFalse(mary.matches("Tom"))
+        assertFalse(mary.matches("+44 7700 900456"))
+        assertFalse(mary.matches("Mary Smith"))
+    }
+
     @Test fun numbersAreCleaned() = assertEquals("+441234567890", cleanNumber(" +44 (1234) 567-890"))
 
     @Test fun batteryAlerts() {

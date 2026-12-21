@@ -9,7 +9,7 @@ Android 8 or newer.
   A small badge on the photo shows which: a phone, a video camera or a chat bubble.
 - **Web pages:** open in Chrome, or the usual browser if Chrome isn't installed. Add one by typing the address, or from
   Chrome with Share > Add to home page. Each shows the site's own icon unless you choose a photo. Fetching those
-  icons is the only thing the launcher uses the internet for.
+  icons, and the voice helper, are the only things the launcher uses the internet for.
 - **Widgets:** any installed app's widgets, in any size. Change the size later from Edit the home screen.
 - **Buttons from widgets:** a tile that presses one button inside a widget, such as one that starts a voice chat.
   Choose the widget, then touch the button. The widget stays out of sight behind the tile. The button is found by
@@ -28,9 +28,15 @@ Android 8 or newer.
   can set how quiet Quieter and how dark Darker can go. Brightness needs "Modify system settings" allowed once, which settings ask for.
 - **All apps:** an optional tile at the end of the page that opens a list of every app.
 - **Icon size:** five sizes, in settings under Display and battery. Photos and widgets change with it.
-- **SOS button:** hold for 1.5 seconds, then a 5 second countdown that can be cancelled. It contacts one person by phone
+- **SOS button:** hold for 1.5 seconds, then a 5 second countdown that can be cancelled. It beeps when touched, each
+  second of the countdown, on the alarm volume so it is heard even when the volume has been turned down, and is
+  quiet once it is getting in touch. It also turns every volume and the brightness right up, so the call can be
+  heard and the screen seen. They stay up afterwards until turned down. It contacts one person by phone
   or WhatsApp, and tries the other ways if the chosen one can't start. It can also send a WhatsApp message first,
   then call (see WhatsApp below).
+- **Voice helper:** an optional Help button by the clock that starts a spoken helper, Google's Gemini. It can talk
+  her through anything on the tablet, such as finding an email, by putting a ring round each button to press, or do
+  it for her. See Voice helper below.
 - **Carer settings:** the cog at the top. Pressing Home closes them.
 - **Battery warning:** a large "Please charge your tablet" message, plus a notification if another app is open.
 
@@ -55,12 +61,35 @@ To build it yourself instead:
 - WhatsApp doesn't let other apps press its call or send buttons. The **OldLauncher WhatsApp helper** does it instead:
   an accessibility service, turned on from the Carer settings list. It opens the chat and presses Voice call or Video
   call when contacts have no entry for them, and presses send for the SOS message before the SOS calls. It finds the
-  buttons by name, only looks at WhatsApp, and only acts straight after OldLauncher has opened a chat. If WhatsApp
-  renames its buttons the chat opens instead, and the SOS still calls.
+  buttons by name, only looks at WhatsApp, and only acts straight after OldLauncher has opened a chat. WhatsApp is
+  opened fresh each time, and nothing is pressed until the top of the chat shows that person's number, or a name
+  they are saved under in the tablet's contacts or OldLauncher. A chat with someone else, or one whose person it
+  can't make out, is never messaged or called. If it can't press the button within 10 seconds,
+  it says so in a message at the bottom of the screen, and the SOS still calls.
 - Android blocks turning the helper on for apps from outside the Play Store at first. If it says it's a restricted
   setting: Settings, Apps, OldLauncher, the three dots, Allow restricted settings, then try again.
 - Without the helper, calls with no contacts entry open the chat, and an SOS message is typed in ready but has to be
   sent by hand.
+
+## Voice helper
+
+- Turn it on in Carer settings, Voice helper. It needs a free Gemini API key from Google AI Studio
+  (aistudio.google.com, Get API key), pasted into the key box there. The key stays on the tablet.
+- The Help button by the clock starts it. While it's on, the edge of the screen glows purple, the Help button turns
+  into a pulsing Stop button, and a Stop helper button floats over other apps. Drag that button up, down or to the
+  other side if it is in the way. It remembers where it was left.
+- It stops when she says she's finished, presses either Stop button, presses the power button, starts an SOS, or a
+  phone or WhatsApp call starts. If she says nothing, it checks in after a minute, warns after two, and says
+  goodbye after three.
+- To see and press things it uses the **OldLauncher screen helper**, a second accessibility service turned on from the
+  Carer settings list. Without it, the helper can only talk. It reads the screen when it needs to, never presses
+  anything that sends, deletes, calls or pays until she has said yes, and keeps out of banking, payment and remote
+  control apps and password boxes.
+- It can also open apps and web pages, look people up in the tablet's contacts, start a new email in Gmail with
+  everything filled in, and get in touch with the people on her home screen.
+- Google's free tier is used, so what she says and pictures of her screen may be used by Google to improve its
+  products. It uses Gemini 4 Live, and falls back to the older Gemini 2.5 voice model if a key can't use it. Free
+  keys get no Google Search on the newer models, so the helper only searches the web on 2.5.
 
 ## Good to know
 
@@ -71,7 +100,7 @@ To build it yourself instead:
 ## Code
 
 Kotlin and Jetpack Compose, one module. `Config.kt` holds the settings, `Reach.kt` calls and WhatsApp, `Widgets.kt`
-widgets, `WhatsAppHelper.kt` pressing WhatsApp's buttons, `WidgetButtons.kt` pressing buttons inside them, `Sos.kt` the SOS, and `ui/` the screens. Run the tests with `.\gradlew.bat testDebugUnitTest`.
+widgets, `WhatsAppHelper.kt` pressing WhatsApp's buttons, `WidgetButtons.kt` pressing buttons inside them, `Sos.kt` the SOS, `helper/` the voice helper, and `ui/` the screens. Run the tests with `.\gradlew.bat testDebugUnitTest`.
 
 To build a signed release APK, put a `keystore.properties` next to `settings.gradle.kts` with `storeFile`,
 `storePassword`, `keyAlias` and `keyPassword`, then run `.\gradlew.bat assembleRelease`. Without that file the release

@@ -39,8 +39,8 @@ object Reach {
     suspend fun start(context: Context, person: Person, method: Method, message: String = ""): Boolean =
         when (method) {
             Method.PHONE -> phone(context, person.number)
-            Method.WHATSAPP_CALL -> whatsAppCall(context, person.number, VOICE_ROW)
-            Method.WHATSAPP_VIDEO -> whatsAppCall(context, person.number, VIDEO_ROW)
+            Method.WHATSAPP_CALL -> whatsAppCall(context, person, VOICE_ROW)
+            Method.WHATSAPP_VIDEO -> whatsAppCall(context, person, VIDEO_ROW)
             Method.WHATSAPP_MESSAGE -> whatsAppMessage(context, person.number, message)
         }
 
@@ -79,13 +79,35 @@ object Reach {
         return open(context, Intent(Intent.ACTION_DIAL, uri))
     }
 
-    /** WhatsApp doesn't let other apps press send, so this stops with the message typed and ready. */
+    /**
+     * Opens the chat with [message] typed and ready. WhatsApp doesn't let other apps press send, which
+     * [WhatsAppHelper] does instead where it is turned on. Any screen WhatsApp was left on is closed first, so the
+     * chat with someone else can't show while this one opens.
+     */
     private fun whatsAppMessage(context: Context, number: String, message: String): Boolean {
         val digits = internationalDigits(context, number) ?: return false
         val uri = Uri.parse("https://wa.me/$digits").buildUpon()
             .apply { if (message.isNotEmpty()) appendQueryParameter("text", message) }
             .build()
-        return open(context, Intent(Intent.ACTION_VIEW, uri).setPackage(WHATSAPP))
+        val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(WHATSAPP).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        return open(context, intent)
+    }
+
+    /** Who [WhatsAppHelper] should see at the top of [person]'s chat before it presses anything. */
+    suspend fun whatsAppChat(context: Context, person: Person): WhatsAppHelper.Chat? {
+        val digits = internationalDigits(context, person.number) ?: return null
+        return WhatsAppHelper.Chat(digits, contactNames(context, person.number) + person.name, person.name)
+    }
+
+    /** The names this number is saved under in the device's contacts, which WhatsApp shows them by. */
+    private suspend fun contactNames(context: Context, number: String): List<String> = withContext(Dispatchers.IO) {
+        if (!context.has(Manifest.permission.READ_CONTACTS)) return@withContext emptyList()
+        val lookup = Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        runCatching {
+            context.contentResolver.query(lookup, arrayOf(PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
+                buildList { while (it.moveToNext()) it.getString(0)?.let(::add) }
+            }
+        }.getOrNull().orEmpty()
     }
 
     /**
@@ -93,14 +115,16 @@ object Reach {
      * Opening one, as the Contacts app does, starts the call. When WhatsApp is linked to a phone it adds none, so
      * [WhatsAppHelper] opens the chat and presses the call button there instead.
      */
-    private suspend fun whatsAppCall(context: Context, number: String, type: String): Boolean {
+    private suspend fun whatsAppCall(context: Context, person: Person, type: String): Boolean {
+        val number = person.number
         val row = callRow(context, number, type)
         if (row != null) {
             val uri = ContentUris.withAppendedId(Data.CONTENT_URI, row)
             return open(context, Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).setPackage(WHATSAPP))
         }
         val button = if (type == VIDEO_ROW) WhatsAppHelper.Button.VIDEO_CALL else WhatsAppHelper.Button.VOICE_CALL
-        return WhatsAppHelper.openAndPress(button) { whatsAppMessage(context, number, "") }
+        val chat = whatsAppChat(context, person) ?: return false
+        return WhatsAppHelper.openAndPress(button, chat) { whatsAppMessage(context, number, "") }
     }
 
     private suspend fun callRow(context: Context, number: String, type: String): Long? = withContext(Dispatchers.IO) {

@@ -67,6 +67,7 @@ sealed class Page(val parent: Page?) {
     data object Sos : Page(Menu)
     data object AllApps : Page(Menu)
     data object Display : Page(Menu)
+    data object Helper : Page(Menu)
 }
 
 @Composable
@@ -78,6 +79,7 @@ fun SettingsScreen(
     onAddWidget: (AppWidgetProviderInfo, Boolean) -> Unit,
     onResize: (Sized) -> Unit,
     onArrange: () -> Unit,
+    onTryHelper: () -> Unit,
     onBack: () -> Unit,
 ) {
     var page by remember(start) { mutableStateOf(start ?: Page.Menu) }
@@ -114,6 +116,7 @@ fun SettingsScreen(
         Page.Sos -> SosSettings(config, back)
         Page.AllApps -> AllAppsSettings(config, apps, back)
         Page.Display -> DisplaySettings(config, back)
+        Page.Helper -> HelperSettings(config, onTryHelper, back)
     }
 }
 
@@ -135,6 +138,10 @@ private fun Menu(config: Config, open: (Page) -> Unit, onEditPage: () -> Unit, o
             onClick = { open(Page.AllApps) },
         )
         SettingRow("Display and battery", "Icon size, text size, colours, low battery warning", onClick = { open(Page.Display) })
+        SettingRow(
+            "Voice helper", if (config.helperOn) "On: a Help button by the clock starts Gemini" else "Turned off",
+            onClick = { open(Page.Helper) },
+        )
         Heading("This ${context.deviceName}")
         SettingRow(
             "Android settings", "Wi-Fi, sound, updates and more",

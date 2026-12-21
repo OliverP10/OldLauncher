@@ -1,0 +1,69 @@
+package com.oldlauncher.app.helper
+
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class HelperState { OFF, STARTING, LISTENING, SPEAKING, WORKING, RECONNECTING }
+
+/** The voice helper: Gemini, listening and talking, until she or something else stops it. */
+object Helper {
+    private val _state = MutableStateFlow(HelperState.OFF)
+    val state: StateFlow<HelperState> = _state.asStateFlow()
+    val isOn get() = _state.value != HelperState.OFF
+
+    @Volatile internal var service: HelperService? = null
+
+    /** Shown on the home screen's button, in the notification and on the glowing edge over other apps. */
+    internal fun set(state: HelperState) {
+        if (_state.value == state) return
+        _state.value = state
+        ScreenHelper.running?.showOn(state)
+    }
+
+    /** Needs the microphone permission and a Gemini key, which the home screen checks first. */
+    fun start(context: Context) {
+        if (isOn) return
+        set(HelperState.STARTING)
+        ContextCompat.startForegroundService(context, Intent(context, HelperService::class.java))
+    }
+
+    fun stop(context: Context, why: String) {
+        val running = service
+        if (running != null) running.finish(why) else {
+            Log.i(TAG, "Stopped before it started: $why")
+            set(HelperState.OFF)
+            context.stopService(Intent(context, HelperService::class.java))
+        }
+    }
+
+    fun toggle(context: Context) = if (isOn) stop(context, "the home screen button") else start(context)
+
+    /** She touched or typed something in an app, so she isn't idle. */
+    fun noteTouch() = service?.noteTouch()
+
+    /**
+     * She pressed what the helper pointed at, or, where the app can't say so, the screen changed under it.
+     * [app] is what is in front now.
+     */
+    fun highlightPressed(label: String, pressed: Boolean, app: String) = service?.highlightPressed(label, pressed, app)
+
+    /** A call is ringing or has started in another app. */
+    fun callStarted(context: Context) {
+        if (isOn) stop(context, "a call")
+    }
+
+    /** The screen helper was just turned on, or came back: it shows the edge if the helper is already running. */
+    fun screenHelperChanged() {
+        ScreenHelper.running?.showOn(_state.value)
+    }
+
+    /** For testing on the emulator: words typed in as if she had said them. */
+    fun typed(text: String) = service?.typed(text)
+
+    private const val TAG = "Helper"
+}

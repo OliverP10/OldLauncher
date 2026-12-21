@@ -109,6 +109,16 @@ const val CONTROLS_ID = "controls"
 /** Wider than any page, so it is narrowed to the page's full width. */
 const val FULL_WIDTH = 99
 
+/** Gemini's voices that suit the helper, with how each sounds. All are women's voices. */
+val HELPER_VOICES = listOf(
+    "Sulafat" to "Warm",
+    "Vindemiatrix" to "Gentle",
+    "Achernar" to "Soft",
+    "Aoede" to "Breezy",
+    "Kore" to "Firm",
+)
+const val DEFAULT_HELPER_VOICE = "Sulafat"
+
 const val DEFAULT_SOS_MESSAGE = "This is an SOS. I need help. Please call me or come to me."
 
 /** Everything the carer can set. */
@@ -134,6 +144,13 @@ data class Config(
     val lowestVolume: Int = 0,
     /** Items kept in a top corner of the page, by id. */
     val pins: Map<String, Corner> = emptyMap(),
+    /** Shows the voice helper's button by the clock. Its Gemini key is kept apart, in [Store.geminiKey]. */
+    val helperOn: Boolean = false,
+    /** What the helper calls her. */
+    val helperName: String = "",
+    val helperVoice: String = DEFAULT_HELPER_VOICE,
+    /** Anything the helper should know, written by the family. */
+    val helperNotes: String = "",
 ) {
     val people: List<Person> get() = items.filterIsInstance<Person>()
     val sosPerson: Person? get() = people.find { it.id == sosPersonId }
@@ -172,6 +189,10 @@ data class Config(
         put("lowestBrightness", lowestBrightness)
         put("lowestVolume", lowestVolume)
         put("pins", JSONObject(pins.mapValues { it.value.name }))
+        put("helperOn", helperOn)
+        put("helperName", helperName)
+        put("helperVoice", helperVoice)
+        put("helperNotes", helperNotes)
     }.toString()
 
     companion object {
@@ -199,6 +220,10 @@ data class Config(
                         Corner.entries.find { it.name == p.optString(id) }?.let { id to it }
                     }.toMap()
                 }.orEmpty(),
+                helperOn = o.optBoolean("helperOn", d.helperOn),
+                helperName = o.optString("helperName", d.helperName),
+                helperVoice = HELPER_VOICES.find { it.first == o.optString("helperVoice") }?.first ?: d.helperVoice,
+                helperNotes = o.optString("helperNotes", d.helperNotes),
             )
         }
 

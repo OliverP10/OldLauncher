@@ -36,7 +36,9 @@ import com.oldlauncher.app.Controls
 import com.oldlauncher.app.Method
 import com.oldlauncher.app.R
 import com.oldlauncher.app.WhatsAppHelper
+import com.oldlauncher.app.app
 import com.oldlauncher.app.has
+import com.oldlauncher.app.helper.ScreenHelper
 
 private class Need(val title: String, val why: String, val permissions: List<String>)
 
@@ -46,13 +48,18 @@ private fun needs(config: Config): List<Need> = buildList {
     if (methods.any { it != Method.WHATSAPP_MESSAGE }) {
         add(Need("Calls", "Start calls from a photo or the SOS button", listOf(Manifest.permission.CALL_PHONE)))
     }
-    if (methods.any { it.isWhatsAppCall }) {
+    if (methods.any { it.isWhatsAppCall } || config.helperOn) {
         add(
             Need(
-                "Contacts", "Find people in WhatsApp, so it can call them",
+                "Contacts",
+                if (methods.any { it.isWhatsAppCall }) "Find people in WhatsApp, so it can call them"
+                else "So the voice helper can find people's email addresses",
                 listOf(Manifest.permission.READ_CONTACTS),
             ),
         )
+    }
+    if (config.helperOn) {
+        add(Need("Microphone", "So the voice helper can hear", listOf(Manifest.permission.RECORD_AUDIO)))
     }
     if (Build.VERSION.SDK_INT >= 33) {
         add(
@@ -98,7 +105,12 @@ fun SetupChecklist(config: Config) {
         calls && !WhatsAppHelper.isTurnedOn(context)
     }
 
-    if (homeRole.held && missing.isEmpty() && !needsBrightness && !needsHelper && config.sosPerson != null) {
+    val needsScreenHelper = remember(checks, config) { config.helperOn && !ScreenHelper.isTurnedOn(context) }
+    val needsKey = remember(checks, config) { config.helperOn && context.app.store.geminiKey.isBlank() }
+
+    if (homeRole.held && missing.isEmpty() && !needsBrightness && !needsHelper && !needsScreenHelper && !needsKey &&
+        config.sosPerson != null
+    ) {
         SettingRow("Everything is set up", leading = { Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) })
         return
     }
@@ -121,6 +133,14 @@ fun SetupChecklist(config: Config) {
         ) { context.openSettings(WhatsAppHelper.settingsIntent()) }
         RestrictedNote()
     }
+    if (needsScreenHelper) {
+        Todo(
+            "Allow: Screen helper",
+            "So the voice helper can see the screen and point at buttons. Turn on ${context.getString(R.string.screen_helper)}",
+        ) { context.openSettings(WhatsAppHelper.settingsIntent()) }
+        if (!needsHelper) RestrictedNote()
+    }
+    if (needsKey) Note("The voice helper needs a Gemini key: open Voice helper below.")
     if (config.sosPerson == null) {
         Note(
             if (config.people.isEmpty()) "Add a person to the home page, then choose them for the SOS button."

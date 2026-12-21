@@ -98,6 +98,7 @@ import com.oldlauncher.app.Method
 import com.oldlauncher.app.Person
 import com.oldlauncher.app.R
 import com.oldlauncher.app.Sized
+import com.oldlauncher.app.SosSound
 import com.oldlauncher.app.TILE_DP
 import com.oldlauncher.app.WebLink
 import com.oldlauncher.app.Widget
@@ -151,6 +152,7 @@ fun HomeScreen(
     /** While editing, the item to show outlined to begin with, such as the one just added or changed. */
     focus: String?,
     onSos: () -> Unit,
+    onHelper: () -> Unit,
 ) {
     val context = LocalContext.current
     val device = context.deviceName
@@ -177,7 +179,7 @@ fun HomeScreen(
         val columns = ((maxWidth + TileGap) / (TILE_DP * config.iconScale).dp).toInt().coerceAtLeast(fewest)
         val sized = config.items.find { it.id == resizing } as? Sized
         Column {
-            Header(battery, showSos = config.sosPerson != null, onSettings, onSos)
+            Header(battery, showSos = config.sosPerson != null, showHelper = config.helperOn, onSettings, onSos, onHelper)
             // At the top, as some tablets draw their Back and Home buttons over the bottom of the page.
             if (sized != null) ResizeBar(sized, sized.title(context, apps), columns, onResized, onResizeDone)
             if (arranging) {
@@ -427,7 +429,14 @@ fun AppIcon(icon: Bitmap, modifier: Modifier) =
     Image(remember(icon) { icon.asImageBitmap() }, contentDescription = null, modifier = modifier)
 
 @Composable
-private fun Header(battery: BatteryInfo?, showSos: Boolean, onSettings: () -> Unit, onSos: () -> Unit) {
+private fun Header(
+    battery: BatteryInfo?,
+    showSos: Boolean,
+    showHelper: Boolean,
+    onSettings: () -> Unit,
+    onSos: () -> Unit,
+    onHelper: () -> Unit,
+) {
     val context = LocalContext.current
     val now = rememberMinute()
     val datePattern = remember { DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM") }
@@ -444,6 +453,7 @@ private fun Header(battery: BatteryInfo?, showSos: Boolean, onSettings: () -> Un
                 fontSize = if (wide) 60.sp else 40.sp, fontWeight = FontWeight.Bold, maxLines = 1,
             )
             if (wide) DateAndCharge(date, charge, Modifier.weight(1f).padding(start = 12.dp))
+            if (showHelper) HelperButton(onHelper, if (wide) 132.dp else 104.dp)
             if (showSos) SosButton(onSos)
             IconButton(onSettings, Modifier.size(52.dp)) {
                 Icon(
@@ -526,6 +536,7 @@ private fun SosButton(onSos: () -> Unit) {
             .background(SosRed)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
+                    SosSound.pressed()
                     coroutineScope {
                         // Timed by the clock, not an animation: with Android's animations turned off,
                         // an animation would finish at once and a single tap would start the SOS.
