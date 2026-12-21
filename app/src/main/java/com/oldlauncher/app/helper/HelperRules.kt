@@ -12,6 +12,54 @@ object HelperRules {
     /** Pressing these does something that can't be taken back, so she has to have said yes first. */
     fun needsHerYes(label: String): Boolean = risky.containsMatchIn(label)
 
+    /** The button that turns cookies down, when [label] is the one that takes them all and both are [onScreen]. */
+    fun turnsDown(label: String, onScreen: Collection<String>): String? =
+        if (!ACCEPT_ALL.containsMatchIn(label)) null else onScreen.find { REJECT_ALL.containsMatchIn(it) }
+
+    private val ACCEPT_ALL = Regex("""^(accept|allow|agree to) (all|cookies)\b""", RegexOption.IGNORE_CASE)
+    private val REJECT_ALL = Regex("""^(reject|decline|refuse) (all|cookies)\b|^(only )?(necessary|essential) (cookies )?only\b""", RegexOption.IGNORE_CASE)
+
+    private val stop = Regex(
+        """stop|(stop|end|finish|close) (it|that|this|now|listening|talking|helping|(the )?(helper|chat|call|conversation|session))|""" +
+            """(good ?)?bye( bye)?|that( i)?s all|(switch|turn) (yourself |the helper |it )?off|you can (stop|go)|""" +
+            """i dont need (you|any more help|any help)( any ?more)?""",
+    )
+    private val polite = Regex("""\b(ok|okay|right|no|yes|well|um|oh|thanks|thank you|cheers|please|now|then|gemini|helper|for now|for today|for your help|very much|can you|could you|just)\b""")
+
+    /**
+     * Whether all she said was that she wants it to stop, so it stops even if Gemini doesn't. Only when that is the
+     * whole of it: "how do I stop these emails" is not, nor is "I'm done", which may only mean with one step.
+     */
+    fun asksToStop(said: String): Boolean {
+        val words = said.lowercase().replace(Regex("['\u2019]"), "").replace(Regex("[^a-z]+"), " ").trim()
+        if (words.isEmpty() || words.length > 80) return false
+        if (stop.matches(words)) return true
+        return stop.matches(words.replace(polite, " ").replace(Regex(" +"), " ").trim())
+    }
+
+    /** Whether she has asked to be guided (true) or to have it done for her (false), or null if she hasn't said. */
+    fun wantsGuiding(said: String): Boolean? {
+        val words = said.lowercase().replace(Regex("['\\u2019]"), "")
+        return when {
+            TAKE_OVER.containsMatchIn(words) -> false
+            GUIDE_ME.containsMatchIn(words) -> true
+            else -> null
+        }
+    }
+
+    private val TAKE_OVER = Regex("""\b(do|finish|write|send) (it|that|this|one|the rest) for me\b|\byou (can |just |please )*do it\b|\btake over\b|\bdont (guide|show) me\b""")
+    private val GUIDE_ME = Regex("""\b(show me (how|what|where)|guide me|teach me|(talk|take|walk) me through|do it myself|help me do it)\b""")
+
+    /** Whether it has asked her to press something on the screen, which it should have put a ring round. */
+    fun asksHerToPress(said: String): Boolean = Regex("[^.!?]+[.!?]?").findAll(said).any { match ->
+        val sentence = match.value.lowercase().replace('\u2019', '\'')
+        PRESS.containsMatchIn(sentence) && !sentence.endsWith("?") && !NOT_HERS.containsMatchIn(sentence)
+    }
+
+    private val PRESS = Regex("""\b(press|tap)\b""")
+    /** What it is doing itself, and what can't have a ring round it. */
+    private val NOT_HERS = Regex("""\b(i|i'll|i'm|me|i've|you'll)\b|\b(back|home|power|stop|helper) button\b|\bkey(board)?\b""")
+
     private val money = Regex(
         """bank|paypal|wallet|monzo|revolut|starling|nationwide|halifax|barclays|lloyds|natwest|santander|hsbc|""" +
             """\btsb\b|first ?direct|metro ?bank|building society|coinbase|crypto|binance|western ?union|""" +
@@ -83,11 +131,25 @@ object HelperRules {
     fun whichElement(id: Int, name: String, labels: Map<Int, String>): Int? {
         val wanted = plain(name)
         if (wanted.isEmpty()) return id.takeIf { it in labels }
-        fun matches(label: String) = plain(label).let { it.isNotEmpty() && (it == wanted || it.contains(wanted) || wanted.contains(it)) }
+        // Whole words only, and never a different number: "15" is not the "1" on a clock.
+        val numbers = numbersIn(wanted)
+        fun matches(label: String): Boolean {
+            val here = plain(label)
+            if (here.isEmpty()) return false
+            if ((numbers.isNotEmpty() || here.all { it.isDigit() }) && numbersIn(here) != numbers) return false
+            return " $here".contains(" $wanted") || " $wanted ".contains(" $here ") || (here.all { it.isDigit() } && numbersIn(here) == numbers)
+        }
         labels[id]?.let { if (matches(it)) return id }
         labels.entries.firstOrNull { plain(it.value) == wanted }?.let { return it.key }
         return labels.entries.filter { matches(it.value) }.minByOrNull { plain(it.value).length }?.key
     }
+
+    private fun numbersIn(text: String) = Regex("\\d+").findAll(text).map { it.value.trimStart('0').ifEmpty { "0" } }.toList()
+
+    /** Buttons that finish something off, after which what was saved needs checking against what she asked for. */
+    fun finishes(label: String): Boolean = FINISH.matches(plain(label))
+
+    private val FINISH = Regex("""(ok|okay|save|done|set|add|create|apply|finish|update)( (alarm|event|timer|reminder|contact|changes))?""")
 
     private fun plain(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 

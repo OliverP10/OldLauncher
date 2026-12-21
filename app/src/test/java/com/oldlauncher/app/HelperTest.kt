@@ -27,6 +27,7 @@ class HelperTest {
         assertEquals("go_home", setup.getJSONArray("tools").getJSONObject(0).getJSONArray("functionDeclarations").getJSONObject(0).getString("name"))
         // Free keys get no Google Search on the newer models, which then refuse the session.
         assertEquals(1, setup.getJSONArray("tools").length())
+        assertEquals("NO_INTERRUPTION", setup.getJSONObject("realtimeInputConfig").getString("activityHandling"))
         // Without these, a session ends after 15 minutes, or 2 once a picture has been sent.
         assertTrue(setup.getJSONObject("contextWindowCompression").has("slidingWindow"))
         assertFalse(setup.getJSONObject("sessionResumption").has("handle"))
@@ -61,7 +62,7 @@ class HelperTest {
         val note = JSONObject(LiveProtocol.note("[App: hi]", reply = true)).getJSONObject("clientContent")
         assertTrue(note.getBoolean("turnComplete"))
         assertEquals("user", note.getJSONArray("turns").getJSONObject(0).getString("role"))
-        val answer = JSONObject(LiveProtocol.toolResponse("7", "press", JSONObject().put("result", "ok")))
+        val answer = JSONObject(LiveProtocol.toolResponses(listOf(LiveEvent.ToolCall("7", "press", JSONObject()) to JSONObject().put("result", "ok"))))
             .getJSONObject("toolResponse").getJSONArray("functionResponses").getJSONObject(0)
         assertEquals("7", answer.getString("id"))
         assertEquals("ok", answer.getJSONObject("response").getString("result"))
@@ -102,6 +103,43 @@ class HelperTest {
         }
     }
 
+    @Test fun stopsWhenThatIsAllSheAsks() {
+        listOf("Stop", "Stop.", "stop please", "OK, thank you, goodbye.", "Bye bye", "That's all, thanks.", "Can you stop now please?",
+            "No thank you, that's all for now", "End the chat", "Switch yourself off", "Stop listening", "Goodbye Gemini").forEach {
+            assertTrue(it, HelperRules.asksToStop(it))
+        }
+        listOf("", "OK", "Thank you", "How do I stop these emails?", "I'm done", "I've finished", "Stop the video", "Don't stop", "Say goodbye to Sue for me",
+            "That's all I want to say to her", "Where is the bus stop", "Turn the volume off").forEach {
+            assertFalse(it, HelperRules.asksToStop(it))
+        }
+    }
+
+    @Test fun noticesWhenSheIsAskedToPressSomething() {
+        listOf("Well done. Now, press the Subject line, just below.", "Just tap the empty box, Nan.", "Press Send at the top right").forEach {
+            assertTrue(it, HelperRules.asksHerToPress(it))
+        }
+        listOf("I'll press Compose now.", "Shall I press Send?", "Would you like to press it yourself?", "Press the big Back button.", "Well done, Nan.",
+            "What would you like to say?", "I'm pressing Compose, at the bottom.", "Type it with the keyboard.").forEach {
+            assertFalse(it, HelperRules.asksHerToPress(it))
+        }
+    }
+
+    @Test fun turnsCookiesDownWhenItCan() {
+        assertEquals("Reject all", HelperRules.turnsDown("Accept all", listOf("Cookies", "Reject all", "Accept all")))
+        assertEquals("Reject all cookies", HelperRules.turnsDown("Accept All Cookies", listOf("Reject all cookies", "Accept All Cookies")))
+        assertNull(HelperRules.turnsDown("Accept all", listOf("Accept all", "More options")))
+        assertNull(HelperRules.turnsDown("Accept", listOf("Reject all", "Accept")))
+        assertNull(HelperRules.turnsDown("Reject all", listOf("Reject all", "Accept all")))
+    }
+
+    @Test fun hearsWhetherSheWantsToBeGuided() {
+        listOf("Show me how to look up the weather", "Guide me please", "I want to do it myself", "Can you talk me through it?").forEach {
+            assertEquals(it, true, HelperRules.wantsGuiding(it))
+        }
+        listOf("Do it for me please", "You do it", "Can you take over?", "Don't guide me, you do it").forEach { assertEquals(it, false, HelperRules.wantsGuiding(it)) }
+        listOf("Send an email", "Show me the photos", "What's the weather?", "Yes please").forEach { assertNull(it, HelperRules.wantsGuiding(it)) }
+    }
+
     @Test fun banksAndRemoteControlAppsAreHandsOff() {
         assertTrue(HelperRules.handsOff("uk.co.hsbc.hsbcukmobilebanking", "HSBC UK"))
         assertTrue(HelperRules.handsOff("com.example", "Nationwide"))
@@ -128,6 +166,24 @@ class HelperTest {
         assertEquals(null, HelperRules.whichElement(16, "Outlook", home))
         assertEquals(null, HelperRules.whichElement(99, "", home))
         assertEquals(4, HelperRules.whichElement(4, "Stop", home))
+    }
+
+    @Test fun neverTakesOneNumberForAnother() {
+        val hours = mapOf(2 to "09", 4 to "00", 5 to "AM", 10 to "1", 13 to "3", 14 to "8:30 AM alarm", 15 to "12")
+        assertEquals(null, HelperRules.whichElement(13, "15", hours))
+        assertEquals(null, HelperRules.whichElement(10, "10", hours))
+        assertEquals(null, HelperRules.whichElement(10, "minutes", hours))
+        assertEquals(2, HelperRules.whichElement(13, "9", hours))
+        assertEquals(5, HelperRules.whichElement(5, "switch \"AM\" (off)", hours))
+        assertEquals(14, HelperRules.whichElement(14, "alarm", hours))
+        assertEquals(15, HelperRules.whichElement(15, "12", hours))
+        assertEquals(1, HelperRules.whichElement(1, "15", mapOf(1 to "15 minutes", 2 to "5 minutes")))
+        assertEquals(2, HelperRules.whichElement(1, "am", mapOf(1 to "Camera", 2 to "AM")))
+    }
+
+    @Test fun knowsWhatFinishesAJob() {
+        listOf("OK", "Save", "Done", "Set alarm").forEach { assertTrue(it, HelperRules.finishes(it)) }
+        listOf("Alarm", "Settings", "Add label", "Cancel", "7").forEach { assertFalse(it, HelperRules.finishes(it)) }
     }
 
     @Test fun findsAppsTheWaySheSaysThem() {

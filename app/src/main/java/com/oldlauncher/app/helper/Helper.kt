@@ -48,9 +48,19 @@ object Helper {
 
     /**
      * She pressed what the helper pointed at, or, where the app can't say so, the screen changed under it.
-     * [app] is what is in front now.
+     * [app] is what is in front now, and [instead] something else she pressed.
      */
-    fun highlightPressed(label: String, pressed: Boolean, app: String) = service?.highlightPressed(label, pressed, app)
+    fun highlightPressed(label: String, pressed: Boolean, app: String, instead: String?) =
+        service?.highlightPressed(label, pressed, app, instead)
+
+    /** Whether the helper is doing something itself just now, so what changes on screen isn't her doing. */
+    val isWorking get() = service?.isWorking == true
+
+    /** Something has happened with the text box she is using. */
+    fun boxNews(name: String, news: BoxNews, passedOver: List<String>) = service?.boxNews(name, news, passedOver)
+
+    /** She pressed the big Back or Home button. */
+    fun navPressed(button: String) = service?.navPressed(button)
 
     /** A call is ringing or has started in another app. */
     fun callStarted(context: Context) {

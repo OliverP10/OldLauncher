@@ -85,11 +85,22 @@ To build it yourself instead:
   Carer settings list. Without it, the helper can only talk. It reads the screen when it needs to, never presses
   anything that sends, deletes, calls or pays until she has said yes, and keeps out of banking, payment and remote
   control apps and password boxes.
-- It can also open apps and web pages, look people up in the tablet's contacts, start a new email in Gmail with
-  everything filled in, and get in touch with the people on her home screen.
+- For a job such as an email, it asks whether she would like it done for her or to be guided through it. Guiding puts a
+  ring round each thing in turn for her to press and type herself, and the helper can't press anything for her. Doing
+  it for her happens on the screen, a step at a time, with a ring round each thing before it is pressed, and it asks
+  before sending. Nothing is done in the background.
+- It checks each step against what the screen really shows. It knows when a box is still empty, won't go past one or
+  send without it unless she wants it left, checks that what it typed went in, and says so when a press did nothing.
+- It can also open apps and web pages, look things up such as the weather on Google in Chrome, look people up in the
+  tablet's contacts, and get in touch with the people on her home screen. It turns cookies down where it can.
+- The tablet's microphone is ignored while the helper is talking and for a moment after, so it doesn't hear itself.
+  That means she can't talk over it, but the Stop buttons always work. "Stop" or "goodbye" ends it, whatever else it
+  hears.
+- Android hides its own questions, such as "Allow notifications?", from the helper. It goes by a picture of the
+  screen and tells her which button to press, but can't put a ring round it.
 - Google's free tier is used, so what she says and pictures of her screen may be used by Google to improve its
   products. It uses Gemini 4 Live, and falls back to the older Gemini 2.5 voice model if a key can't use it. Free
-  keys get no Google Search on the newer models, so the helper only searches the web on 2.5.
+  keys get no built-in Google Search on the newer models, so on those it searches in Chrome, where she can see it.
 
 ## Big Back and Home buttons
 

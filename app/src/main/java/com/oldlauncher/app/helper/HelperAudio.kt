@@ -22,14 +22,15 @@ class HelperAudio(private val onMic: (ByteArray) -> Unit) {
     private val queue = LinkedBlockingQueue<ByteArray>()
     @Volatile private var running = false
     @Volatile private var flushes = 0
-    @Volatile private var lastPlayedAt = 0L
+    /** When what has been written so far will have finished coming out of the speaker. */
+    @Volatile private var playedBy = 0L
     @Volatile private var playing = false
 
     private var record: AudioRecord? = null
     private var track: AudioTrack? = null
 
     /** Whether it is speaking, or has only just stopped. */
-    val speaking: Boolean get() = playing || queue.isNotEmpty() || SystemClock.elapsedRealtime() - lastPlayedAt < ECHO_TAIL_MS
+    val speaking: Boolean get() = playing || queue.isNotEmpty() || SystemClock.elapsedRealtime() - playedBy < ECHO_TAIL_MS
 
     /** Needs the microphone permission. Returns false if the microphone couldn't be opened. */
     @SuppressLint("MissingPermission")
@@ -91,13 +92,13 @@ class HelperAudio(private val onMic: (ByteArray) -> Unit) {
                 }
                 playing = true
                 val flushAt = flushes
+                playedBy = maxOf(playedBy, SystemClock.elapsedRealtime()) + chunk.size * 1000L / (LiveProtocol.OUTPUT_RATE * 2)
                 var offset = 0
                 while (running && offset < chunk.size && flushAt == flushes) {
                     val wrote = speaker.write(chunk, offset, chunk.size - offset)
                     if (wrote <= 0) break
                     offset += wrote
                 }
-                lastPlayedAt = SystemClock.elapsedRealtime() + chunk.size * 1000L / (LiveProtocol.OUTPUT_RATE * 2)
             }
         }
         return true
@@ -118,7 +119,7 @@ class HelperAudio(private val onMic: (ByteArray) -> Unit) {
                 it.play()
             }
         }
-        lastPlayedAt = SystemClock.elapsedRealtime()
+        playedBy = SystemClock.elapsedRealtime()
     }
 
     fun stop() {
@@ -145,6 +146,6 @@ class HelperAudio(private val onMic: (ByteArray) -> Unit) {
         const val CHUNK_BYTES = LiveProtocol.INPUT_RATE / 10 * 2
 
         /** The speaker's own buffer, and the room's echo, outlast the last sound written. */
-        const val ECHO_TAIL_MS = 500L
+        const val ECHO_TAIL_MS = 600L
     }
 }

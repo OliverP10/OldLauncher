@@ -256,12 +256,18 @@ class HelperOverlay(private val context: Context) {
         mine.inset((-20 * density).toInt(), (-20 * density).toInt())
         if (!Rect.intersects(mine, target)) return
         val onLeft = layout.x < screen().width() / 2
-        snap(view, layout, !onLeft)
+        val otherSide = Rect(mine).apply { offsetTo(screen().width() - mine.left - mine.width(), mine.top) }
+        if (!Rect.intersects(otherSide, target)) return snap(view, layout, !onLeft)
+        // Something as wide as the screen, such as a text box: go below it, or above if that would cover the keyboard.
+        val gap = (24 * density).toInt()
+        val below = target.bottom + gap
+        layout.y = if (below < screen().height() / 2) below else maxOf(0, target.top - gap - view.height)
+        runCatching { windows.updateViewLayout(view, layout) }
     }
 
     companion object {
         private const val TAG = "HelperOverlay"
-        private const val HIGHLIGHT_MS = 60_000L
+        private const val HIGHLIGHT_MS = 180_000L
 
         /** The helper's colour: a deep violet that nothing else on the tablet uses. */
         val HELPER_COLOUR = Color.rgb(91, 63, 217)

@@ -94,6 +94,11 @@ class BigNavBar(private val service: AccessibilityService) {
 
     private fun threeButtons() = isThreeButton(service)
 
+    private fun press(name: String, action: Int) {
+        service.performGlobalAction(action)
+        Helper.navPressed(name)
+    }
+
     /** Where Android's bar is now, which changes when the tablet is turned round. */
     private fun where(): Strip? {
         val thinnest = (THINNEST_DP * density).toInt()
@@ -138,9 +143,9 @@ class BigNavBar(private val service: AccessibilityService) {
             orientation = if (strip.across) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             setBackgroundColor(DIVIDER)
             val size = if (strip.across) strip.height else strip.width
-            addView(button("◀  Back", "Back", size) { service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }, half(strip))
+            addView(button("◀  Back", "Back", size) { press("Back", AccessibilityService.GLOBAL_ACTION_BACK) }, half(strip))
             addView(View(service).apply { setBackgroundColor(DIVIDER) }, gap(strip))
-            addView(button("●  Home", "Home", size) { service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) }, half(strip))
+            addView(button("●  Home", "Home", size) { press("Home", AccessibilityService.GLOBAL_ACTION_HOME) }, half(strip))
         }
         if (runCatching { windows.addView(view, layout) }.onFailure { Log.w(TAG, "Couldn't cover the navigation bar", it) }.isSuccess) {
             bar = view

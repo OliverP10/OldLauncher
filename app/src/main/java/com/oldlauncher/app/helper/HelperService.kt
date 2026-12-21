@@ -65,10 +65,22 @@ class HelperService : Service(), HelperHost {
     /** Her last words, and its reply so far, to pick up from if the connection drops mid-reply. */
     private val herWords = StringBuilder()
     private val itsWords = StringBuilder()
+    /** What it has said, and whether it has used any tools, in this turn alone. */
+    private val turnWords = StringBuilder()
+    private var turnTools = false
     private val toolJobs = ConcurrentHashMap<String, Job>()
     private val oneAtATime = Mutex()
+
+    /** Whether something Android won't let it read, such as a question about allowing something, was last in front. */
+    @Volatile private var unreadable = false
+    private val doing = ConcurrentHashMap.newKeySet<String>()
+
+    /** The same for two calls that would do the same thing. */
+    private val LiveEvent.ToolCall.same get() = "$name ${args.optString("name")} ${args.optString("text")} ${args.optString("way")}"
     @Volatile private var finishing = false
-    @Volatile private var stopWhenQuiet = false
+    /** She has asked to stop, or it has said goodbye: it finishes speaking, listens to nothing more, and ends. */
+    @Volatile private var leaving = false
+    @Volatile private var saidGoodbye = false
     private var focus: AudioFocusRequest? = null
     private var receiverOn = false
 
@@ -113,7 +125,7 @@ class HelperService : Service(), HelperHost {
             !has(Manifest.permission.RECORD_AUDIO) -> return fail("no microphone permission", "Sorry, the helper isn't allowed to use the microphone yet.")
         }
         // Nor while something Gemini asked for is still being done, which it waits for.
-        audio = HelperAudio { pcm -> if (ready && !finishing && toolJobs.isEmpty()) session?.send(LiveProtocol.audio(pcm)) }
+        audio = HelperAudio { pcm -> if (ready && !finishing && !leaving && toolJobs.isEmpty()) session?.send(LiveProtocol.audio(pcm)) }
         if (!audio.start()) return fail("microphone", "Sorry, the helper couldn't use the microphone.")
         tools = HelperTools(this, this)
         // Numbers from an earlier session mean nothing to this one.
@@ -177,7 +189,10 @@ class HelperService : Service(), HelperHost {
                     resumeAfterDrop = false
                 }
             }
-            is LiveEvent.Audio -> audio.play(event.pcm)
+            is LiveEvent.Audio -> {
+                heardHer()
+                if (!saidGoodbye) audio.play(event.pcm)
+            }
             is LiveEvent.Heard -> {
                 if (itsWords.isNotEmpty()) {
                     // She is starting a new turn.
@@ -185,18 +200,37 @@ class HelperService : Service(), HelperHost {
                     itsWords.clear()
                 }
                 herWords.append(event.text)
+                turnWords.clear()
+                turnTools = false
                 lastHerAt = SystemClock.elapsedRealtime()
                 reminders = 0
                 goodbyeAt = 0L
                 Log.i(TAG, "Her: ${event.text}")
             }
             is LiveEvent.Said -> {
+                heardHer()
                 itsWords.append(event.text)
+                turnWords.append(event.text)
                 Log.i(TAG, "Gemini: ${event.text}")
             }
-            LiveEvent.Interrupted -> audio.flush()
-            LiveEvent.TurnComplete -> Unit
-            is LiveEvent.ToolCalls -> event.calls.forEach(::runTool)
+            LiveEvent.Interrupted -> {
+                Log.i(TAG, "Interrupted")
+                if (leaving) saidGoodbye = true else audio.flush()
+            }
+            LiveEvent.TurnComplete -> {
+                heardHer()
+                if (leaving && turnWords.isNotEmpty()) saidGoodbye = true
+                if (!turnTools && !unreadable && ScreenHelper.running?.hasPointed == false && HelperRules.asksHerToPress(turnWords.toString())) {
+                    Log.i(TAG, "Asked her to press something without a ring")
+                    tell("ring", HelperPrompt.NO_RING, afterSpeaking = false)
+                }
+                turnWords.clear()
+                turnTools = false
+            }
+            is LiveEvent.ToolCalls -> {
+                heardHer()
+                runTools(event.calls)
+            }
             is LiveEvent.ToolCancelled -> event.ids.forEach { toolJobs.remove(it)?.cancel() }
             is LiveEvent.Resumable -> handle = event.handle
             is LiveEvent.GoAway -> {
@@ -205,6 +239,7 @@ class HelperService : Service(), HelperHost {
             }
             is LiveEvent.Usage -> Log.d(TAG, "Tokens so far: ${event.totalTokens}")
             is Closed -> if (!event.byUs && !finishing) {
+                if (leaving) return finish("the connection closing")
                 if (!everReady) {
                     refused += model
                     val next = LiveProtocol.MODELS.firstOrNull { it !in refused }
@@ -238,18 +273,48 @@ class HelperService : Service(), HelperHost {
         }
     }
 
-    private fun runTool(call: LiveEvent.ToolCall) {
-        Log.i(TAG, "Tool ${call.name} ${call.args}")
-        lastWorkAt = SystemClock.elapsedRealtime()
-        val job = scope.launch {
-            // One at a time, in the order asked, as each changes what the next one sees.
-            val result = oneAtATime.withLock { tools.run(call.name, call.args) }
-            Log.i(TAG, "Tool ${call.name} -> ${result.toString().take(400)}")
-            lastWorkAt = SystemClock.elapsedRealtime()
-            if (isActive) session?.send(LiveProtocol.toolResponse(call.id, call.name, result))
+    /**
+     * Runs what Gemini asked for, one at a time in the order asked, as each changes what the next one sees. They are
+     * answered all together at the end: given one answer early, it says the rest is done before it is.
+     */
+    private fun runTools(calls: List<LiveEvent.ToolCall>) {
+        calls.find { it.name == "stop_helper" }?.let { stop ->
+            // Nothing can cancel this one. It is only answered if it still has to say goodbye.
+            Log.i(TAG, "Tool stop_helper")
+            leave("she said goodbye")
+            if (turnWords.isNotEmpty()) saidGoodbye = true
+            else session?.send(LiveProtocol.toolResponses(listOf(stop to JSONObject().put("result", "Say a very short goodbye now."))))
+            return
         }
-        toolJobs[call.id] = job
-        job.invokeOnCompletion { toolJobs.remove(call.id) }
+        turnTools = true
+        val alreadySaid = turnWords.isNotEmpty()
+        // Nothing new is started once she has asked to stop.
+        if (leaving) return
+        lastWorkAt = SystemClock.elapsedRealtime()
+        // It sometimes asks for the same thing again before the first has finished, which could send something twice.
+        val repeats = calls.filter { it.name in ONCE_AT_A_TIME && !doing.add(it.same) }
+        val job = scope.launch {
+            val answers = oneAtATime.withLock {
+                calls.map { call ->
+                    Log.i(TAG, "Tool ${call.name} ${call.args}")
+                    val result = if (call in repeats) JSONObject().put("result", "Not done again: you had already asked for this. Go by the answer you got to that.")
+                    else tools.run(call.name, call.args)
+                    if (call.name == "highlight" && alreadySaid && !result.has("error")) {
+                        result.put("result", "The ring is showing. You have already told her what to press, so say nothing more and wait.")
+                    }
+                    Log.i(TAG, "Tool ${call.name} -> ${result.toString().take(400)}")
+                    call to result
+                }
+            }
+            lastWorkAt = SystemClock.elapsedRealtime()
+            unreadable = ScreenHelper.running?.isHidden == true
+            if (isActive) session?.send(LiveProtocol.toolResponses(answers))
+        }
+        calls.forEach { toolJobs[it.id] = job }
+        job.invokeOnCompletion {
+            calls.forEach { toolJobs.remove(it.id) }
+            (calls - repeats.toSet()).forEach { doing.remove(it.same) }
+        }
     }
 
     /** Once a second: what to show, whether she has gone quiet, and whether a call has started. */
@@ -270,7 +335,13 @@ class HelperService : Service(), HelperHost {
             }
             if (speaking || toolJobs.isNotEmpty()) lastWorkAt = now
             if (audioManager != null && audioManager.mode in CALL_MODES) return finish("a call")
-            if (stopWhenQuiet && !speaking && now - lastWorkAt > 800) return finish("she said goodbye")
+            if (leaving) continue
+            if (unreadable && toolJobs.isEmpty() && ScreenHelper.running?.isHidden == false) {
+                unreadable = false
+                Log.i(TAG, "What Android hid has gone")
+                noteTouch()
+                tell("question", HelperPrompt.QUESTION_GONE, afterSpeaking = false)
+            }
             if (goodbyeAt > 0 && now - goodbyeAt > GOODBYE_MS && !speaking) return finish("nobody was talking")
 
             // Quiet counts from when she last spoke or touched something, not from Gemini's own reminders.
@@ -290,12 +361,47 @@ class HelperService : Service(), HelperHost {
         if (reminders > 0 && goodbyeAt == 0L) reminders = 0
     }
 
-    fun highlightPressed(label: String, pressed: Boolean, app: String) {
-        // When a press of the helper's own changed the screen, the result already says so.
-        if (toolJobs.isNotEmpty()) return
+    val isWorking get() = toolJobs.isNotEmpty()
+
+    fun highlightPressed(label: String, pressed: Boolean, app: String, instead: String?) {
+        // When something the helper did itself changed the screen, the result already says so.
+        if (!pressed && toolJobs.isNotEmpty()) return
         noteTouch()
-        Log.i(TAG, if (pressed) "She pressed \"$label\"" else "The screen changed under \"$label\", now $app")
-        if (ready) session?.send(LiveProtocol.note(HelperPrompt.pressed(label, pressed, app), reply = true))
+        Log.i(TAG, if (pressed) "She pressed \"$label\"" else "The screen changed under \"$label\", now $app, pressed instead: $instead")
+        tell("pressed", HelperPrompt.pressed(label, pressed, app, instead), afterSpeaking = false)
+    }
+
+    fun boxNews(name: String, news: BoxNews, passedOver: List<String>) {
+        noteTouch()
+        Log.i(TAG, "Box \"$name\": $news, passed over $passedOver")
+        tell(name, HelperPrompt.box(name, news, passedOver), afterSpeaking = true)
+    }
+
+    /** Once she has asked for something, so that pressing Home before that doesn't set it talking. */
+    fun navPressed(button: String) {
+        noteTouch()
+        if (herWords.isEmpty()) return
+        Log.i(TAG, "She pressed $button")
+        tell("pressed", HelperPrompt.navPressed(button), afterSpeaking = false)
+    }
+
+    /** What Gemini hasn't been told yet, by what it is about, so newer news replaces older. */
+    private val untold = linkedMapOf<String, String>()
+    @Volatile private var telling: Job? = null
+
+    /** Tells Gemini something has happened, once it has finished what it is doing, so the news isn't lost. */
+    private fun tell(about: String, note: String, afterSpeaking: Boolean) {
+        if (leaving) return
+        synchronized(untold) {
+            untold.remove(about)
+            untold[about] = note
+        }
+        telling?.cancel()
+        telling = scope.launch {
+            while (!ready || toolJobs.isNotEmpty() || (afterSpeaking && audio.speaking)) delay(200)
+            val notes = synchronized(untold) { untold.values.joinToString("\n").also { untold.clear() } }
+            if (notes.isNotEmpty()) session?.send(LiveProtocol.note(notes, reply = true))
+        }
     }
 
     fun typed(text: String) {
@@ -310,9 +416,33 @@ class HelperService : Service(), HelperHost {
         session?.send(LiveProtocol.image(jpeg))
     }
 
-    override fun stopAfterSpeaking() {
-        stopWhenQuiet = true
-        lastWorkAt = SystemClock.elapsedRealtime()
+    /** Acts on what she has just said once it is all in. Stops as soon as she asks, whatever Gemini makes of it: a stray sound could have it chatting on instead. */
+    private fun heardHer() {
+        val said = herWords.toString()
+        if (!leaving && HelperRules.asksToStop(said)) leave("she asked it to stop")
+        if (said == choiceHeard) return
+        choiceHeard = said
+        // What she says counts even if Gemini doesn't pass it on.
+        HelperRules.wantsGuiding(said)?.let {
+            tools.way = it
+            Log.i(TAG, if (it) "She wants to be guided" else "She wants it done for her")
+        }
+    }
+
+    private var choiceHeard = ""
+
+    /** Lets it finish one goodbye, then ends. Nothing she or the room says from here on is sent. */
+    private fun leave(why: String) {
+        if (leaving || finishing) return
+        leaving = true
+        Log.i(TAG, "Leaving: $why")
+        telling?.cancel()
+        toolJobs.values.forEach { it.cancel() }
+        scope.launch {
+            val latest = SystemClock.elapsedRealtime() + LEAVE_MS
+            while (SystemClock.elapsedRealtime() < latest && !(saidGoodbye && !audio.speaking)) delay(100)
+            finish(why)
+        }
     }
 
     override fun stopNow(why: String) = finish(why)
@@ -408,6 +538,7 @@ class HelperService : Service(), HelperHost {
 
     private companion object {
         const val TAG = "Helper"
+        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person")
         const val CHANNEL = "helper"
         const val NOTIFICATION_ID = 7
         const val ACTION_STOP = "com.oldlauncher.app.STOP_HELPER"
@@ -415,6 +546,8 @@ class HelperService : Service(), HelperHost {
         const val REMINDER_MS = 60_000L
         const val QUIET_MINUTES = 3
         const val GOODBYE_MS = 20_000L
+        /** The longest a goodbye can take. */
+        const val LEAVE_MS = 8_000L
 
         /** Out of allowance, or a model this key can't use or that doesn't take these settings. */
         val MODEL_REFUSED = setOf(1007, 1008, 1011)
