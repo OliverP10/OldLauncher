@@ -129,6 +129,7 @@ git tag v1.3
 git push origin v1.3
 ```
 
-It runs the tests, builds the APK, signs it and publishes a release with `OldLauncher.apk` attached. To write the
+It runs the tests, builds the APK, signs it and publishes a release with `OldLauncher.apk` attached. A tag
+with a dash, such as `v1.5-beta1`, publishes a pre-release for trying out, which isn't shown as the latest. To write the
 release notes yourself, create the release on GitHub first and then push the tag. The signing key is kept in the
 repository's secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD` and `KEY_ALIAS`.

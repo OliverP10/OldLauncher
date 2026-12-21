@@ -1,7 +1,8 @@
 # Builds, tests and signs the app on GitHub.
 #
-# Pushing a tag such as v1.3 publishes a release with OldLauncher.apk attached. Running it by hand, from the
-# Actions tab, only builds the APK and keeps it with the run, to check that a build works.
+# Pushing a tag such as v1.3 publishes a release with OldLauncher.apk attached. A tag with a dash, such as
+# v1.5-beta1, publishes a pre-release instead, which GitHub never offers as the latest version. Running it by hand,
+# from the Actions tab, only builds the APK and keeps it with the run, to check that a build works.
 #
 # The signing key comes from these repository secrets:
 #   KEYSTORE_BASE64    release.jks, base64 encoded
@@ -70,7 +71,11 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" OldLauncher.apk --clobber
           else
-            gh release create "$TAG" OldLauncher.apk --title "OldLauncher ${TAG#v}" --generate-notes --latest
+            case "$TAG" in
+              *-*) kind=--prerelease ;;
+              *) kind=--latest ;;
+            esac
+            gh release create "$TAG" OldLauncher.apk --title "OldLauncher ${TAG#v}" --generate-notes "$kind"
           fi
 
       - name: Remove the signing key
