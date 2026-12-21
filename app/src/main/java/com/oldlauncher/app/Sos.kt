@@ -43,13 +43,15 @@ class Sos(private val context: Context, private val store: Store, private val sc
         turnEverythingUp()
         job?.cancel()
         job = scope.launch {
+            SosSound.say(context, store.config.value.helperVoice)
             val vibrator = context.getSystemService(Vibrator::class.java)
             for (second in COUNTDOWN_SECONDS downTo 1) {
                 _state.value = SosState.Countdown(second)
                 vibrator?.vibrate(VibrationEffect.createOneShot(200, VibrationEffect.DEFAULT_AMPLITUDE))
-                SosSound.tick()
+                if (SosSound.mustBeep) SosSound.tick()
                 delay(1000)
             }
+            SosSound.stopTalking()
             contact()
         }
     }
@@ -61,7 +63,7 @@ class Sos(private val context: Context, private val store: Store, private val sc
     private fun turnEverythingUp() {
         val audio = context.getSystemService(AudioManager::class.java)
         if (audio != null && !audio.isVolumeFixed) {
-            for (stream in LOUD_STREAMS) {
+            for (stream in Volume.STREAMS) {
                 // Ringing and notifications can't be changed while Do Not Disturb is on, which leaves the rest.
                 runCatching { audio.setStreamVolume(stream, audio.getStreamMaxVolume(stream), 0) }
                     .onFailure { Log.w("Sos", "Could not turn up stream $stream", it) }
@@ -97,17 +99,12 @@ class Sos(private val context: Context, private val store: Store, private val sc
     /** Stops the countdown, or closes the screen that follows it. */
     fun close() {
         job?.cancel()
+        SosSound.stopTalking()
         _state.value = SosState.Idle
     }
 
     private companion object {
-        const val COUNTDOWN_SECONDS = 5
-
-        /** Calls, media, ringing, alarms (which the SOS beeps use), notifications and the tablet's own sounds. */
-        val LOUD_STREAMS = listOf(
-            AudioManager.STREAM_VOICE_CALL, AudioManager.STREAM_MUSIC, AudioManager.STREAM_RING,
-            AudioManager.STREAM_ALARM, AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM,
-        )
+        const val COUNTDOWN_SECONDS = 10
 
         /** Time for WhatsApp to send the message before the call takes over. */
         const val MESSAGE_GOES_MS = 1500L

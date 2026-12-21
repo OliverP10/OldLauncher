@@ -99,7 +99,7 @@ fun HelperSettings(config: Config, onTry: () -> Unit, onBack: () -> Unit) {
         Choice("Voice", HELPER_VOICES.map { (voice, sound) -> voice to sound }, config.helperVoice) { voice ->
             store.update { it.copy(helperVoice = voice) }
         }
-        Note("All are women's voices, speaking British English. Try the helper to hear the chosen one.")
+        Note("All are women's voices, speaking British English. Try the helper to hear the chosen one. The SOS countdown uses it too.")
 
         Heading("Notes for the helper")
         OutlinedTextField(
