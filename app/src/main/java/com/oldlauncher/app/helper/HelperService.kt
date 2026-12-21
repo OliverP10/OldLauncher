@@ -17,6 +17,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.text.format.DateFormat
@@ -54,9 +55,11 @@ class HelperService : Service(), HelperHost {
     private var session: LiveSession? = null
     @Volatile private var ready = false
     private var handle: String? = null
-    /** The model in use, and those already refused this time. */
-    private var model = LiveProtocol.MODELS.first()
-    private val refused = mutableSetOf<String>()
+    /** How it is connecting, and the other ways still to try if that is refused. */
+    private var attempt = LiveProtocol.Attempt(LiveProtocol.MODELS.first(), search = false)
+    private var others = emptyList<LiveProtocol.Attempt>()
+    private val consent = Consent()
+    private var thinker: HelperThinker? = null
     private var everReady = false
     private var reconnects = 0
     /** Whether the last connection was cut off mid-conversation, rather than moved on from on Gemini's notice. */
@@ -68,6 +71,8 @@ class HelperService : Service(), HelperHost {
     /** What it has said, and whether it has used any tools, in this turn alone. */
     private val turnWords = StringBuilder()
     private var turnTools = false
+    /** It has come out with something that can't be meant for her, so the rest of it isn't played. */
+    private var garbled = false
     private val toolJobs = ConcurrentHashMap<String, Job>()
     private val oneAtATime = Mutex()
 
@@ -133,13 +138,16 @@ class HelperService : Service(), HelperHost {
         val now = SystemClock.elapsedRealtime()
         lastHerAt = now
         lastWorkAt = now
-        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_DREAMING_STARTED) })
         receiverOn = true
         takeAudioFocus()
-        // Starts with whichever model worked last time, so a refused one doesn't slow every start.
-        model = app.store.helperModel.takeIf { it in LiveProtocol.MODELS } ?: LiveProtocol.MODELS.first()
+        thinker = HelperThinker(key)
+        val attempts = LiveProtocol.attempts(app.store.helperRefused, System.currentTimeMillis())
+        attempt = attempts.first()
+        others = attempts.drop(1)
         connect(key)
         scope.launch { tick() }
+        scope.launch { watchScreen() }
     }
 
     private fun connect(key: String) {
@@ -156,7 +164,7 @@ class HelperService : Service(), HelperHost {
             today = DateFormat.format("EEEE d MMMM yyyy, h:mm a", Date()).toString(),
             bigButtons = config.bigNavBar && BigNavBar.isThreeButton(this),
         )
-        val setup = LiveProtocol.setup(model, system, config.helperVoice, tools.declarations(canSee), handle)
+        val setup = LiveProtocol.setup(attempt.model, system, config.helperVoice, tools.declarations(canSee), handle, attempt.search)
         val next = LiveSession(key, setup)
         session = next
         ready = false
@@ -177,29 +185,30 @@ class HelperService : Service(), HelperHost {
                 Helper.set(HelperState.LISTENING)
                 if (!everReady) {
                     everReady = true
-                    Log.i(TAG, "Connected to $model")
-                    app.store.helperModel = model
+                    Log.i(TAG, "Connected to ${attempt.name}")
                     session?.send(LiveProtocol.note(HelperPrompt.greeting(app.store.config.value.helperName), reply = true))
                 } else {
                     Log.i(TAG, "Reconnected")
                     // Whatever it was in the middle of was lost with the old connection.
                     if (resumeAfterDrop) {
-                        session?.send(LiveProtocol.note(HelperPrompt.resume(herWords.toString(), itsWords.toString()), reply = true))
+                        session?.send(LiveProtocol.note(HelperPrompt.resume(herWords.toString(), itsWords.toString(), tools.goal), reply = true))
                     }
                     resumeAfterDrop = false
                 }
             }
             is LiveEvent.Audio -> {
                 heardHer()
-                if (!saidGoodbye) audio.play(event.pcm)
+                if (!saidGoodbye && !garbled) audio.play(event.pcm)
             }
             is LiveEvent.Heard -> {
                 if (itsWords.isNotEmpty()) {
                     // She is starting a new turn.
+                    consent.startsAnswering(itsWords.toString())
                     herWords.clear()
                     itsWords.clear()
                 }
                 herWords.append(event.text)
+                consent.hears(event.text)
                 turnWords.clear()
                 turnTools = false
                 lastHerAt = SystemClock.elapsedRealtime()
@@ -212,6 +221,12 @@ class HelperService : Service(), HelperHost {
                 itsWords.append(event.text)
                 turnWords.append(event.text)
                 Log.i(TAG, "Gemini: ${event.text}")
+                if (!garbled && !leaving && HelperRules.isGarbled(turnWords.toString())) {
+                    Log.w(TAG, "That wasn't meant for her: cut short")
+                    garbled = true
+                    audio.flush()
+                    itsWords.clear()
+                }
             }
             LiveEvent.Interrupted -> {
                 Log.i(TAG, "Interrupted")
@@ -219,16 +234,20 @@ class HelperService : Service(), HelperHost {
             }
             LiveEvent.TurnComplete -> {
                 heardHer()
+                Log.i(TAG, "Turn finished")
                 if (leaving && turnWords.isNotEmpty()) saidGoodbye = true
                 if (!turnTools && !unreadable && ScreenHelper.running?.hasPointed == false && HelperRules.asksHerToPress(turnWords.toString())) {
                     Log.i(TAG, "Asked her to press something without a ring")
                     tell("ring", HelperPrompt.NO_RING, afterSpeaking = false)
                 }
+                if (garbled) tell("garbled", HelperPrompt.GARBLED, afterSpeaking = false)
+                garbled = false
                 turnWords.clear()
                 turnTools = false
             }
             is LiveEvent.ToolCalls -> {
                 heardHer()
+                garbled = false
                 runTools(event.calls)
             }
             is LiveEvent.ToolCancelled -> event.ids.forEach { toolJobs.remove(it)?.cancel() }
@@ -241,17 +260,22 @@ class HelperService : Service(), HelperHost {
             is Closed -> if (!event.byUs && !finishing) {
                 if (leaving) return finish("the connection closing")
                 if (!everReady) {
-                    refused += model
-                    val next = LiveProtocol.MODELS.firstOrNull { it !in refused }
+                    val next = others.firstOrNull()
+                    if (event.code in MODEL_REFUSED) app.store.noteHelperRefused(attempt.name, System.currentTimeMillis())
                     // Not for no internet, where none would work. A wrong key is refused by every model in turn.
                     if (next != null && event.code in MODEL_REFUSED) {
-                        Log.i(TAG, "$model refused (${event.code} ${event.reason.take(80)}), trying $next")
-                        model = next
+                        Log.i(TAG, "${attempt.name} refused (${event.code} ${event.reason.take(80)}), trying ${next.name}")
+                        attempt = next
+                        others = others.drop(1)
                         connect(key)
                     } else {
                         fail("connection ${event.code} ${event.reason}", "Sorry, the helper can't connect right now. Please try again later.")
                     }
-                } else reconnect(key)
+                } else {
+                    // Refused before it got going again: the earlier session can't be carried on, so it starts afresh.
+                    if (!ready) handle = null
+                    reconnect(key)
+                }
             }
         }
     }
@@ -298,7 +322,9 @@ class HelperService : Service(), HelperHost {
                 calls.map { call ->
                     Log.i(TAG, "Tool ${call.name} ${call.args}")
                     val result = if (call in repeats) JSONObject().put("result", "Not done again: you had already asked for this. Go by the answer you got to that.")
-                    else tools.run(call.name, call.args)
+                    else if (call.name in WAITS_FOR_HER && HelperRules.asksWhichWay(turnWords.toString())) {
+                        JSONObject().put("error", "NOT done: you have only just asked whether to do it for her or guide her. Say nothing more, and wait for her answer.")
+                    } else tools.run(call.name, call.args)
                     if (call.name == "highlight" && alreadySaid && !result.has("error")) {
                         result.put("result", "The ring is showing. You have already told her what to press, so say nothing more and wait.")
                     }
@@ -405,6 +431,8 @@ class HelperService : Service(), HelperHost {
     }
 
     fun typed(text: String) {
+        consent.startsAnswering(itsWords.toString())
+        consent.hears(text)
         herWords.clear().append(text)
         itsWords.clear()
         lastHerAt = SystemClock.elapsedRealtime()
@@ -416,12 +444,27 @@ class HelperService : Service(), HelperHost {
         session?.send(LiveProtocol.image(jpeg))
     }
 
+    override val lastSaid get() = herWords.toString()
+
+    /** What she said can arrive written down a moment after Gemini has acted on it. */
+    override suspend fun agreedTo(what: String): Boolean {
+        repeat(WORDS_TRIES) {
+            if (consent.covers(what, SystemClock.elapsedRealtime())) return true
+            delay(200)
+        }
+        Log.i(TAG, "No clear yes to \"$what\"")
+        return false
+    }
+
+    override suspend fun think(question: String, jpeg: ByteArray?): String? = thinker?.nextStep(question, jpeg)
+
     /** Acts on what she has just said once it is all in. Stops as soon as she asks, whatever Gemini makes of it: a stray sound could have it chatting on instead. */
     private fun heardHer() {
         val said = herWords.toString()
         if (!leaving && HelperRules.asksToStop(said)) leave("she asked it to stop")
         if (said == choiceHeard) return
         choiceHeard = said
+        tools.sheSpoke()
         // What she says counts even if Gemini doesn't pass it on.
         HelperRules.wantsGuiding(said)?.let {
             tools.way = it
@@ -448,7 +491,17 @@ class HelperService : Service(), HelperHost {
     override fun stopNow(why: String) = finish(why)
 
     private val screenOff = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = finish("the screen turning off")
+        override fun onReceive(context: Context, intent: Intent) =
+            finish(if (intent.action == Intent.ACTION_DREAMING_STARTED) "the screensaver" else "the screen turning off")
+    }
+
+    /** Android can be several seconds late in saying the screen is off, and it mustn't go on listening until then. */
+    private suspend fun watchScreen() {
+        val power = getSystemService(PowerManager::class.java) ?: return
+        while (scope.isActive && !finishing) {
+            if (!power.isInteractive) return finish("the screen turning off")
+            delay(SCREEN_CHECK_MS)
+        }
     }
 
     private fun takeAudioFocus() {
@@ -538,7 +591,11 @@ class HelperService : Service(), HelperHost {
 
     private companion object {
         const val TAG = "Helper"
-        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person")
+        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place")
+        /** Nothing is opened, pressed or pointed at until she has said whether she wants it done or to be guided. */
+        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job", "write_text")
+        const val WORDS_TRIES = 8
+        const val SCREEN_CHECK_MS = 300L
         const val CHANNEL = "helper"
         const val NOTIFICATION_ID = 7
         const val ACTION_STOP = "com.oldlauncher.app.STOP_HELPER"

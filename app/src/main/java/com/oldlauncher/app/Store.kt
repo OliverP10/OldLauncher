@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
 
 /** Holds the launcher's settings in private storage. */
 class Store(context: Context) {
@@ -20,6 +21,8 @@ class Store(context: Context) {
     val setUp: StateFlow<Boolean> = _setUp.asStateFlow()
 
     init {
+        // Earlier versions stayed with whichever model last worked, even once a better one was allowed again.
+        if (prefs.contains("helperModel")) prefs.edit { remove("helperModel") }
         // Earlier versions kept settings behind a PIN, chosen the first time they were opened.
         if (prefs.contains("pin")) {
             prefs.edit { listOf("pin", "pinFailures", "pinLockedUntil").forEach(::remove) }
@@ -43,12 +46,21 @@ class Store(context: Context) {
      */
     var geminiKey: String
         get() = prefs.getString("geminiKey", "").orEmpty()
-        set(value) = prefs.edit { putString("geminiKey", value.trim()) }
+        set(value) {
+            if (value.trim() == geminiKey) return
+            // What one key was refused, another may be allowed.
+            prefs.edit { putString("geminiKey", value.trim()).remove("helperRefused") }
+        }
 
-    /** The Gemini model that last worked for the helper. */
-    var helperModel: String
-        get() = prefs.getString("helperModel", "").orEmpty()
-        set(value) = prefs.edit { putString("helperModel", value) }
+    /** When each of the helper's ways of connecting was last refused, by its name. */
+    val helperRefused: Map<String, Long>
+        get() = runCatching {
+            val saved = JSONObject(prefs.getString("helperRefused", null) ?: return emptyMap())
+            saved.keys().asSequence().associateWith(saved::getLong)
+        }.getOrDefault(emptyMap())
+
+    fun noteHelperRefused(name: String, at: Long) =
+        prefs.edit { putString("helperRefused", JSONObject(helperRefused + (name to at)).toString()) }
 
     @Synchronized
     fun update(change: (Config) -> Config) {

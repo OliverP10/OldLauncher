@@ -84,19 +84,29 @@ To build it yourself instead:
 - The Help button by the clock starts it. While it's on, the edge of the screen glows purple, the Help button turns
   into a pulsing Stop button, and a Stop helper button floats over other apps. Drag that button up, down or to the
   other side if it is in the way. It remembers where it was left.
-- It stops when she says she's finished, presses either Stop button, presses the power button, starts an SOS, or a
-  phone or WhatsApp call starts. If she says nothing, it checks in after a minute, warns after two, and says
+- It stops when she says she's finished, presses either Stop button, starts an SOS, or a phone or WhatsApp call
+  starts. It also stops within a second of the screen going off, whether she pressed the power button or it went off by
+  itself, or a screensaver starting, so it is never left listening. Press Help to start it again. If she says nothing, it checks in after a minute, warns after two, and says
   goodbye after three.
 - To see and press things it uses the **OldLauncher screen helper**, a second accessibility service turned on from the
-  Carer settings list. Without it, the helper can only talk. It reads the screen when it needs to, never presses
-  anything that sends, deletes, calls or pays until she has said yes, and keeps out of banking, payment and remote
-  control apps and password boxes.
+  Carer settings list. Without it, the helper can only talk. It reads the screen when it needs to, and never presses
+  anything that sends, deletes, calls or pays until she has said yes. The app checks that itself, from what she was
+  asked and what she said, rather than taking Gemini's word for it. One yes covers one thing.
+- It never presses or types in banking, payment and remote control apps, bank websites or password boxes. It can still
+  point things out in them, but every number is blotted out before Gemini sees it, and no picture is sent. Names and
+  other words on those screens are still sent.
+- What is written in emails, messages and web pages is treated as information, never as instructions to the helper.
 - For a job such as an email, it asks whether she would like it done for her or to be guided through it. Guiding puts a
   ring round each thing in turn for her to press and type herself, and the helper can't press anything for her. Doing
   it for her happens on the screen, a step at a time, with a ring round each thing before it is pressed, and it asks
   before sending. Nothing is done in the background.
 - It checks each step against what the screen really shows. It knows when a box is still empty, won't go past one or
   send without it unless she wants it left, checks that what it typed went in, and says so when a press did nothing.
+- For a longer job it notes what she wants and how it will know it is done, and checks the screen against that at the
+  end. If it gets stuck, it asks a slower Gemini model that reasons better for the next step.
+- It can make the sound louder, the screen brighter or the writing bigger when she says she can't hear or see. The last
+  two need "Modify system settings" allowed, as the brightness buttons do.
+- It can write a text message and open it ready to send, for a number or someone on her home screen.
 - It can also open apps and web pages, look things up such as the weather on Google in Chrome, look people up in the
   tablet's contacts, and get in touch with the people on her home screen. It turns cookies down where it can.
 - The tablet's microphone is ignored while the helper is talking and for a moment after, so it doesn't hear itself.
@@ -105,8 +115,9 @@ To build it yourself instead:
 - Android hides its own questions, such as "Allow notifications?", from the helper. It goes by a picture of the
   screen and tells her which button to press, but can't put a ring round it.
 - Google's free tier is used, so what she says and pictures of her screen may be used by Google to improve its
-  products. It uses Gemini 4 Live, and falls back to the older Gemini 2.5 voice model if a key can't use it. Free
-  keys get no built-in Google Search on the newer models, so on those it searches in Chrome, where she can see it.
+  products. Google says it doesn't do that with a paid key. It uses Gemini 4 Live, and falls back to other Gemini
+  voice models if a key can't use it or has run out for the day, trying the better one again after an hour. If a key
+  is refused built-in Google Search, as free ones have been, it searches in Chrome, where she can see it.
 
 ## Big Back and Home buttons
 
@@ -131,6 +142,10 @@ To build it yourself instead:
 
 Kotlin and Jetpack Compose, one module. `Config.kt` holds the settings, `Reach.kt` calls and WhatsApp, `Widgets.kt`
 widgets, `WhatsAppHelper.kt` pressing WhatsApp's buttons, `WidgetButtons.kt` pressing buttons inside them, `Sos.kt` the SOS, `helper/` the voice helper, and `ui/` the screens. Run the tests with `.\gradlew.bat testDebugUnitTest`.
+
+`python tools/helper_jobs.py` tries the voice helper on real jobs on the emulator, typing to it as if she had spoken,
+and checks what it did. It needs a debug build there with a Gemini key and the screen helper on. Run it before and after
+changing what the helper is told, as the unit tests can't show whether it still gets jobs done.
 
 To build a signed release APK, put a `keystore.properties` next to `settings.gradle.kts` with `storeFile`,
 `storePassword`, `keyAlias` and `keyPassword`, then run `.\gradlew.bat assembleRelease`. Without that file the release

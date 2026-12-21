@@ -34,6 +34,8 @@ import java.io.ByteArrayOutputStream
 /** Something on screen the helper can point at or press, numbered for Gemini. [box] is set for a text box. */
 class Element(
     val id: Int, val node: AccessibilityNodeInfo, val kind: String, val label: String, val bounds: Rect, val box: Box? = null,
+    /** Whether [label] is really on it, rather than what its makers called it. */
+    val hasWords: Boolean = true,
 )
 
 /** What was on screen when the helper last looked. [text] is what Gemini is told. */
@@ -41,9 +43,11 @@ class Snapshot(
     val app: String, val packageName: String, val text: String, val elements: Map<Int, Element>,
     /** Whether something is in front that Android won't let the helper read, as with its own questions about allowing things. */
     val hidden: Boolean = false,
+    /** Whether it is about money, or lets someone else in: the helper may only point things out there. */
+    val handsOff: Boolean = false,
 ) {
     /** Too few words to go on, as in games, maps and some web pages: a picture is needed instead. */
-    val needsPicture get() = elements.values.count { it.label.isNotBlank() } < 4
+    val needsPicture get() = elements.values.count { it.label.isNotBlank() && it.hasWords } < 4
 
     val boxes get() = elements.values.mapNotNull { it.box }
 
@@ -107,7 +111,26 @@ class ScreenHelper : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    /** When anything on screen last changed, to tell when a page has finished opening. */
+    @Volatile var changedAt = 0L
+        private set
+
+    /** Told about every change on screen only while the helper is on, as there can be a great many. */
+    private fun watchChanges(on: Boolean) {
+        val info = serviceInfo ?: return
+        val every = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        val wanted = if (on) info.eventTypes or every else info.eventTypes and every.inv()
+        if (wanted == info.eventTypes) return
+        info.eventTypes = wanted
+        serviceInfo = info
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        // Not the helper's own ring and Stop button coming and going.
+        if (event.packageName != packageName || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            changedAt = android.os.SystemClock.elapsedRealtime()
+        }
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
         // In case the big buttons are missing or out of place.
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) navBar.refresh()
         if (!Helper.isOn) return
@@ -159,10 +182,41 @@ class ScreenHelper : AccessibilityService() {
     /** Reads the screen for Gemini, which then uses the numbers it was given. */
     fun look(): Snapshot = read().also { last = it }
 
-    /** Reads the screen without changing which numbers Gemini's mean. */
-    fun read(): Snapshot {
+    /** What each thing was numbered last time, so it keeps its number for as long as it is there. */
+    private val numbers = mutableMapOf<String, Int>()
+    private var numbersFor = ""
+
+    /** One reading of the screen as it is put together. */
+    private inner class Reading(val screen: Rect, val money: Boolean) {
         val elements = linkedMapOf<Int, Element>()
         val lines = StringBuilder()
+        private val seen = mutableMapOf<String, Int>()
+
+        fun number(what: String): Int {
+            val nth = (seen[what] ?: 0).also { seen[what] = it + 1 }
+            return numbers.getOrPut("$what|$nth") { numbers.size + 1 }
+        }
+    }
+
+    /** The site last seen in a browser's address bar, which goes out of sight as the page is scrolled. */
+    private var site = ""
+    private var siteIn = ""
+
+    private var wasMoney = false
+
+    private fun siteOf(root: AccessibilityNodeInfo?, packageName: String): String {
+        if (packageName != siteIn) {
+            siteIn = packageName
+            site = ""
+        }
+        val bar = ADDRESS_BARS.firstNotNullOfOrNull { root?.findAccessibilityNodeInfosByViewId("$packageName:id/$it")?.firstOrNull() }
+        // Half typed, it isn't the page being shown.
+        if (bar != null && !bar.isFocused) bar.text?.toString()?.let { site = it }
+        return site
+    }
+
+    /** Reads the screen, leaving what [look] last saw as it is. */
+    @Synchronized fun read(): Snapshot {
         var keyboard = false
         val screen = screenSize()
         val windows = runCatching { windows }.getOrDefault(emptyList())
@@ -182,54 +236,74 @@ class ScreenHelper : AccessibilityService() {
 
         val packageName = (active ?: roots.firstOrNull())?.packageName?.toString().orEmpty()
         val app = appName(packageName)
+        if (packageName != numbersFor || numbers.size > MAX_NUMBERS) {
+            numbers.clear()
+            numbersFor = packageName
+        }
+        val money = HelperRules.handsOff(packageName, app) || HelperRules.handsOffSite(siteOf(active, packageName))
+        if (money != wasMoney) Log.i(TAG, if (money) "On a screen about money: numbers hidden, no pictures, no pressing" else "Off the screen about money")
+        wasMoney = money
+        val reading = Reading(screen, money)
+        val elements = reading.elements
+        val lines = reading.lines
         for (root in roots) {
             if (elements.size >= MAX_ELEMENTS || lines.length > MAX_CHARS) break
             if (roots.size > 1) {
                 val owner = root.packageName?.toString().orEmpty()
                 lines.append("— ").append(if (owner == packageName) "main window" else "on top: ${appName(owner)}").append('\n')
             }
-            walk(root, false, elements, lines, screen)
+            walk(root, null, reading)
         }
         if (keyboard) lines.append("(The on-screen keyboard is showing.)\n")
         if (elements.isEmpty()) {
             Log.d(TAG, "Nothing readable. Windows: " + windows.joinToString { "${it.type}/${it.root?.packageName}/${it.isActive}" } +
                 "; active root: ${active?.packageName}")
         }
-        return Snapshot(app, packageName, lines.toString(), elements, elements.isEmpty() && isHidden)
+        return Snapshot(app, packageName, lines.toString(), elements, elements.isEmpty() && isHidden, money)
     }
 
-    private fun walk(node: AccessibilityNodeInfo, inButton: Boolean, out: MutableMap<Int, Element>, lines: StringBuilder, screen: Rect) {
-        if (out.size >= MAX_ELEMENTS || lines.length > MAX_CHARS) return
+    /** [button] is what the button round [node] says, or null when it isn't in one. */
+    private fun walk(node: AccessibilityNodeInfo, button: String?, to: Reading) {
+        if (to.elements.size >= MAX_ELEMENTS || to.lines.length > MAX_CHARS) return
+        val inButton = button != null
         if (!node.isVisibleToUser) return
         val own = (node.text ?: node.contentDescription)?.toString()?.takeIf { it.isNotBlank() }
         // Web pages often make a whole pop-up pressable, which must not hide the real buttons inside it.
-        val acts = node.isEditable || node.isCheckable || (node.isClickable && !isWholePanel(node, screen))
-        var nowInButton = inButton
-        if (acts && (!inButton || node.isEditable || node.isCheckable)) {
+        val acts = node.isEditable || node.isCheckable || (node.isClickable && !isWholePanel(node, to.screen))
+        var nowIn = button
+        // A button inside another is only worth listing if it says what it does, such as a star beside an email.
+        if (acts && (!inButton || node.isEditable || node.isCheckable || own != null)) {
             val label = own ?: if (node.isEditable) "" else textsInside(node)
-            add(node, kindOf(node), label, out, lines, screen)
-            nowInButton = true
+            // A switch often has no words of its own, only those of the row it is in.
+            val shown = label.ifEmpty { if (node.isCheckable) button.orEmpty() else "" }
+            add(node, kindOf(node), shown, to)
+            nowIn = shown
         } else if (own != null && !inButton) {
-            add(node, if (node.className?.contains("Image") == true) "picture" else "text", own, out, lines, screen)
+            add(node, if (node.className?.contains("Image") == true) "picture" else "text", own, to)
         } else if (node.isScrollable && !inButton) {
-            add(node, "scrolling list", "", out, lines, screen)
+            add(node, "scrolling list", "", to)
         }
-        for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, nowInButton, out, lines, screen) }
+        for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, nowIn, to) }
     }
 
-    private fun add(node: AccessibilityNodeInfo, kind: String, label: String, out: MutableMap<Int, Element>, lines: StringBuilder, screen: Rect) {
+    private fun add(node: AccessibilityNodeInfo, kind: String, words: String, to: Reading) {
+        val (screen, lines) = to.screen to to.lines
+        val hasWords = words.isNotEmpty() || kind == "scrolling list" || node.isEditable
+        val label = (if (hasWords) HelperRules.withoutOrders(words) else HelperRules.nameFromId(node.viewIdResourceName)).let { if (to.money) HelperRules.withoutNumbers(it) else it }
         val bounds = Rect().also(node::getBoundsInScreen)
         if (bounds.width() <= 1 || bounds.height() <= 1) return
-        val id = out.size + 1
         val box = if (node.isEditable) boxOf(node) else null
         val typed = box?.typed?.let { HelperRules.clip(it, MAX_TEXT) }.orEmpty()
         val shown = if (box != null) box.name else HelperRules.clip(label, if (kind == "text") MAX_TEXT else MAX_LABEL)
+        val id = to.number("$kind|${node.viewIdResourceName}|$shown")
         // A box goes by its name and by what is in it, as Gemini may use either.
-        out[id] = Element(id, node, kind, if (typed.isEmpty() || typed == HIDDEN) shown else "$shown $typed".trim(), bounds, box)
+        to.elements[id] = Element(id, node, kind, if (typed.isEmpty() || typed == HIDDEN) shown else "$shown $typed".trim(), bounds, box, hasWords)
         lines.append('[').append(id).append("] ").append(kind)
         if (shown.isNotEmpty()) lines.append(" \"").append(shown.replace('"', '\'')).append('"')
         if (typed.isNotEmpty()) lines.append(" has in it \"").append(typed.replace('"', '\'')).append('"')
         val states = buildList {
+            if (!hasWords) add("a picture with no words")
+            if (kind == "text" && shown.endsWith("…")) add("there is more: read_in_full")
             if (node.isPassword) add("password")
             if (box != null && box.typed.isBlank()) add("EMPTY, nothing typed in it")
             if (box != null && node.isFocused) add("ready to type in")
@@ -258,11 +332,11 @@ class ScreenHelper : AccessibilityService() {
         return Box(HelperRules.clip(name, MAX_LABEL), if (typed.isNotEmpty() && isPrivate(node)) HIDDEN else typed)
     }
 
-    private fun textsInside(node: AccessibilityNodeInfo): String {
+    private fun textsInside(node: AccessibilityNodeInfo, max: Int = MAX_LABEL): String {
         val found = mutableListOf<String>()
         val waiting = ArrayDeque(listOf(node))
         var looked = 0
-        while (waiting.isNotEmpty() && looked++ < 40 && found.sumOf { it.length } < MAX_LABEL) {
+        while (waiting.isNotEmpty() && looked++ < max / 3 && found.sumOf { it.length } < max) {
             val n = waiting.removeFirst()
             if (n !== node) (n.text ?: n.contentDescription)?.toString()?.takeIf { it.isNotBlank() }?.let(found::add)
             for (i in 0 until n.childCount) n.getChild(i)?.let(waiting::addLast)
@@ -355,6 +429,7 @@ class ScreenHelper : AccessibilityService() {
 
     fun forget() {
         last = null
+        site = ""
         clearHighlight()
     }
 
@@ -362,7 +437,26 @@ class ScreenHelper : AccessibilityService() {
     fun labelOf(id: Int): String? = last?.elements?.get(id)?.label
 
     fun isBox(id: Int) = last?.elements?.get(id)?.box != null
+    fun typedIn(id: Int): String = last?.elements?.get(id)?.box?.typed.orEmpty()
     fun boxName(id: Int): String? = last?.elements?.get(id)?.box?.name
+
+    /** What else is said in the same window as the numbered thing, such as the question an OK button answers. */
+    fun wordsAround(id: Int): List<String> {
+        val elements = last?.elements ?: return emptyList()
+        val window = elements[id]?.node?.windowId ?: return emptyList()
+        return elements.values.filter { it.id != id && it.node.windowId == window }.map { it.label }
+    }
+
+    /** All that the numbered thing says, however long. */
+    fun fullText(id: Int): Pair<String?, String?> {
+        val (element, problem) = find(id)
+        if (element == null) return null to problem
+        if (element.box != null && isPrivate(element.node)) return null to "That's private, so it can't be read."
+        val all = (element.node.text ?: element.node.contentDescription)?.toString()?.takeIf { it.isNotBlank() } ?: textsInside(element.node, MAX_FULL)
+        val safe = HelperRules.withoutOrders(all)
+        return HelperRules.clip(if (last?.handsOff == true) HelperRules.withoutNumbers(safe) else safe, MAX_FULL) to null
+    }
+
     fun frontPackage(): String? = rootInActiveWindow?.packageName?.toString()
 
     /** Every numbered thing's words, from when the screen was last read. */
@@ -478,7 +572,7 @@ class ScreenHelper : AccessibilityService() {
     /** What she types in these is never read, nor told to Gemini. */
     private fun isPrivate(node: AccessibilityNodeInfo): Boolean {
         val owner = node.packageName?.toString().orEmpty()
-        return node.isPassword || HelperRules.handsOff(owner, appName(owner))
+        return node.isPassword || HelperRules.handsOff(owner, appName(owner)) || (owner == siteIn && HelperRules.handsOffSite(site))
     }
 
     private fun watchHerOwn(node: AccessibilityNodeInfo, touched: Boolean) {
@@ -561,8 +655,8 @@ class ScreenHelper : AccessibilityService() {
     /** Whether the app on screen is one the helper only shows her around. */
     fun handsOff(): String? {
         val snapshot = last ?: return null
-        return if (HelperRules.handsOff(snapshot.packageName, snapshot.app)) {
-            "The helper isn't allowed to press or type in ${snapshot.app}. Point things out with highlight and let her do it, or suggest she asks family."
+        return if (snapshot.handsOff) {
+            "The helper isn't allowed to press or type in ${snapshot.app} here, and numbers are blotted out as •. Point things out with highlight and let her do it, or suggest she asks family."
         } else null
     }
 
@@ -577,11 +671,16 @@ class ScreenHelper : AccessibilityService() {
         element.node.refresh()
     }
 
-    suspend fun press(id: Int): String? {
+    /** With [hold], pressed for a moment longer, which opens a menu in some apps. */
+    suspend fun press(id: Int, hold: Boolean = false): String? {
         val (element, problem) = find(id)
         if (element == null) return problem
         handsOff()?.let { return it }
         showFirst(element)
+        if (hold) {
+            if (element.node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return null
+            return if (tap(element.bounds.exactCenterX(), element.bounds.exactCenterY(), HOLD_MS)) null else "It couldn't be held."
+        }
         var target: AccessibilityNodeInfo? = element.node
         val size = maxOf(1L, element.bounds.width().toLong() * element.bounds.height())
         repeat(4) {
@@ -594,6 +693,34 @@ class ScreenHelper : AccessibilityService() {
         }
         // Nothing would take the press, so touch the middle of it instead, as a finger would.
         return if (tap(element.bounds.exactCenterX(), element.bounds.exactCenterY())) null else "It couldn't be pressed."
+    }
+
+    /** Presses a place on the screen, in thousandths across and down, for apps that show only a picture. */
+    suspend fun pressAt(x: Int, y: Int): String? {
+        if (x !in 0..1000 || y !in 0..1000) return "Across and down go from 0 to 1000."
+        // Android's own questions are for her to answer.
+        if (isHidden) return "Something is in front that only she can press. Tell her in words."
+        handsOff()?.let { return it }
+        val screen = screenSize()
+        return if (tap(screen.width() * x / 1000f, screen.height() * y / 1000f)) null else "It couldn't be pressed."
+    }
+
+    /** What a place on the screen says, if it is something that can be read after all. */
+    fun labelAt(x: Int, y: Int): String? {
+        val screen = screenSize()
+        val (px, py) = screen.width() * x / 1000 to screen.height() * y / 1000
+        return last?.elements?.values?.filter { it.kind != "scrolling list" && it.bounds.contains(px, py) }
+            ?.minByOrNull { it.bounds.width().toLong() * it.bounds.height() }?.label?.takeIf { it.isNotBlank() }
+    }
+
+    /** The keyboard's Enter, Search or Go key, for the box being typed in. */
+    fun enter(): String? {
+        handsOff()?.let { return it }
+        val box = focusedBox() ?: return "No text box is ready to type in."
+        if (isPrivate(box)) return "She has to do that one herself."
+        if (Build.VERSION.SDK_INT < 30) return "This tablet is too old for that. Ask her to press the search key, at the bottom right of the keyboard."
+        return if (box.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) null
+        else "The keyboard's Enter key couldn't be pressed. Look for a search or go button instead."
     }
 
     suspend fun type(id: Int, text: String): String? {
@@ -665,10 +792,19 @@ class ScreenHelper : AccessibilityService() {
         return if (swipe(x, from, x, to)) null else "It couldn't scroll."
     }
 
+    /** Moves sideways, as through photos. [right] shows what is further to the right. */
+    suspend fun scrollSideways(right: Boolean, id: Int?): String? {
+        val area = Rect(screenSize())
+        if (id != null) find(id).let { (e, p) -> e?.node?.getBoundsInScreen(area) ?: return p }
+        val (from, to) = area.left + area.width() * 0.8f to area.left + area.width() * 0.2f
+        val y = area.exactCenterY()
+        return if (if (right) swipe(from, y, to, y) else swipe(to, y, from, y)) null else "It couldn't scroll."
+    }
+
     fun back() = performGlobalAction(GLOBAL_ACTION_BACK)
     fun home() = performGlobalAction(GLOBAL_ACTION_HOME)
 
-    private suspend fun tap(x: Float, y: Float) = gesture(Path().apply { moveTo(x, y) }, 60)
+    private suspend fun tap(x: Float, y: Float, ms: Long = 60) = gesture(Path().apply { moveTo(x, y) }, ms)
 
     private suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float) =
         gesture(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, 350)
@@ -706,6 +842,7 @@ class ScreenHelper : AccessibilityService() {
     // The glowing edge and the Stop button.
 
     fun showOn(state: HelperState) {
+        runCatching { watchChanges(state != HelperState.OFF) }.onFailure { Log.w(TAG, "Couldn't change what it is told about", it) }
         checkHome()
         overlay.show(state)
     }
@@ -732,7 +869,12 @@ class ScreenHelper : AccessibilityService() {
         private const val MAX_CHARS = 9000
         private const val MAX_LABEL = 120
         private const val MAX_TEXT = 400
+        private const val MAX_FULL = 4000
+        /** Things on a long page scrolled through each get a number, so it starts again before they get too big. */
+        private const val MAX_NUMBERS = 600
         private const val MAX_PICTURE = 1024
+        private const val HOLD_MS = 800L
+        private val ADDRESS_BARS = listOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view")
         private const val WATCH_MS = 600L
         private const val POINTED_MS = 15_000L
         /** Every so many looks at the box, whether the whole screen has changed, which takes longer to tell. */

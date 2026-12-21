@@ -5,12 +5,84 @@ object HelperRules {
     private val risky = Regex(
         """\b(send|delete|remove|bin|trash|discard|pay|buy|purchase|order|checkout|install|uninstall|allow|accept|agree|""" +
             """confirm|call|dial|answer|decline|sign out|log out|logout|reset|erase|format|block|report|unsubscribe|sos|""" +
-            """subscribe|forward|reply all|share|post|publish|transfer|donate|book)\b""",
+            """subscribe|forward|reply all|share|post(?! office)|publish|transfer|donate|book|submit|clear|empty|bid)\b""",
         RegexOption.IGNORE_CASE,
     )
 
-    /** Pressing these does something that can't be taken back, so she has to have said yes first. */
-    fun needsHerYes(label: String): Boolean = risky.containsMatchIn(label)
+    /**
+     * Pressing these does something that can't be taken back, so she has to have said yes first. [around] is what else
+     * the same window says, as "OK" can mean anything. Long labels are usually an email or a news story that happens
+     * to use one of the words, so in those it only counts at the start.
+     */
+    fun needsHerYes(label: String, around: Collection<String> = emptyList()): Boolean {
+        val words = plain(label)
+        if (words.isEmpty()) return true
+        val found = risky.find(words)
+        if (found != null && (found.range.first == 0 || words.count { it == ' ' } < SHORT_LABEL)) return true
+        return isJustOk(label) && around.any { it.contains('?') && risky.containsMatchIn(it) }
+    }
+
+    /** Buttons that only agree to whatever was asked. */
+    fun isJustOk(label: String): Boolean = JUST_OK.matches(plain(label))
+
+    private val JUST_OK = Regex("""ok|okay|yes|continue|confirm|proceed|done|i m sure|got it""")
+    private const val SHORT_LABEL = 6
+
+    /** Words for the same act, as she may be asked about "deleting" something the button calls "Move to bin". */
+    private val ACTS = listOf(
+        "send|sent|sending|submit|reply|forward|post|share|publish",
+        "delete|deleting|remove|removing|bin|trash|discard|erase|clear|empty|get rid",
+        "pay|paying|buy|buying|purchase|order|ordering|checkout|donate|transfer|book|booking|bid",
+        "call|calling|ring|ringing|phone|phoning|dial|video|speak to|answer",
+        "allow|allowing|accept|accepting|agree|confirm|let it|permission",
+        "install|installing", "uninstall|uninstalling|remove|removing", "sign|signing|log|logging|logout", "block|blocking|report|reporting",
+        "subscribe|subscribing|unsubscribe|unsubscribing", "reset|resetting|erase|format", "decline|declining|hang up|refuse", "sos|help|emergency",
+    ).map { Regex("""\b($it)\b""") }
+
+    fun sameAct(first: String, second: String): Boolean =
+        ACTS.any { it.containsMatchIn(plain(first)) && it.containsMatchIn(plain(second)) }
+
+    /** Whether what was [said] was about pressing [label]. Any question will do for a button whose words say nothing. */
+    fun isAbout(said: String, label: String): Boolean {
+        val words = plain(label)
+        return words.isEmpty() || isJustOk(label) || plain(said).contains(words) || sameAct(said, label)
+    }
+
+    /** Whether she has said yes. Anything with a no, a doubt or a question in it isn't one. */
+    fun agrees(said: String): Boolean {
+        val words = said.lowercase().replace(Regex("['\u2019]"), "").replace(Regex("[^a-z?]+"), " ").trim()
+        return words.isNotEmpty() && words.count { it == ' ' } < 15 && !NOT_YES.containsMatchIn(words) && YES.containsMatchIn(words)
+    }
+
+    /**
+     * Whether all she [said] was to press [label], as in "Yes, press Send" or "send it now". Only when that is the
+     * whole of it: "send Sue an email" is a job to start on, not a yes to what it will say.
+     */
+    fun tellsItTo(said: String, label: String): Boolean {
+        val button = plain(label)
+        if ('?' in said || button.isEmpty()) return false
+        val words = plain(said).replace(SOFTENERS, " ").replace(Regex(" +"), " ").trim()
+        PRESS_THE.matchEntire(words)?.let { return it.groupValues[1] == button }
+        return DO_IT.matches(words) && sameAct(words, label)
+    }
+
+    private val SOFTENERS = Regex("""\b(yes|yeah|yep|ok|okay|right|please|now|then|just|you can|can you|go on|go ahead|and|dear|thank you|thanks)\b""")
+    private val PRESS_THE = Regex("""(?:press|tap|click|push)(?: on)?(?: the)? (.+?)(?: button)?""")
+    private val DO_IT = Regex("""(send|submit|post|delete|remove|bin|call|ring|phone|dial|book|order|install) (it|that|this|them|him|her)""")
+
+    /** Choosing who a text is to, in the messages app, where the row for a number says "Send to 07700 900123". */
+    fun onlyPicksNumber(label: String): Boolean = Regex("""send to [\d ]{7,}""").matches(plain(label))
+
+    /** Whether it has just asked if she wants something done for her or to be guided through it. */
+    fun asksWhichWay(said: String): Boolean = Regex("""\bguide you\b[^.!?]*\?""", RegexOption.IGNORE_CASE).containsMatchIn(said)
+
+    private val NOT_YES = Regex(
+        """\?|\b(no|nope|nah|not|dont|wont|cant|stop|wait|hang on|hold on|cancel|never|leave it|change|what|why|how|who|when|which|where|unsure)\b""",
+    )
+    private val YES = Regex(
+        """\b(yes|yeah|yep|yup|yea|aye|ok|okay|sure|please|go ahead|go on|do it|do that|do so|fine|lovely|perfect|great|good|""" +
+            """right|of course|certainly|definitely|correct|happy|carry on|(send|press|call|ring|delete|book|phone) (it|that|them|her|him|now))\b""",
+    )
 
     /** The button that turns cookies down, when [label] is the one that takes them all and both are [onScreen]. */
     fun turnsDown(label: String, onScreen: Collection<String>): String? =
@@ -48,7 +120,7 @@ object HelperRules {
     }
 
     private val TAKE_OVER = Regex("""\b(do|finish|write|send) (it|that|this|one|the rest) for me\b|\byou (can |just |please )*do it\b|\btake over\b|\bdont (guide|show) me\b""")
-    private val GUIDE_ME = Regex("""\b(show me (how|what|where)|guide me|teach me|(talk|take|walk) me through|do it myself|help me do it)\b""")
+    private val GUIDE_ME = Regex("""\b(show me (how|what to|where to|where (it|that|this) is)|guide me|teach me|(talk|take|walk) me through|do it myself|help me do it)\b""")
 
     /** Whether it has asked her to press something on the screen, which it should have put a ring round. */
     fun asksHerToPress(said: String): Boolean = Regex("[^.!?]+[.!?]?").findAll(said).any { match ->
@@ -74,6 +146,10 @@ object HelperRules {
     fun handsOff(packageName: String, appName: String): Boolean =
         money.containsMatchIn(packageName) || money.containsMatchIn(appName) ||
             packageName.endsWith(".packageinstaller")
+
+    /** The same for web pages. [address] is what the browser's address bar says. */
+    fun handsOffSite(address: String): Boolean =
+        money.containsMatchIn(address.substringAfter("://").substringBefore('/').substringBefore('?').takeIf { '.' in it && ' ' !in it }.orEmpty())
 
     /** Where something is on the screen, in words she can follow. */
     fun where(left: Int, top: Int, right: Int, bottom: Int, width: Int, height: Int): String {
@@ -131,6 +207,8 @@ object HelperRules {
     fun whichElement(id: Int, name: String, labels: Map<Int, String>): Int? {
         val wanted = plain(name)
         if (wanted.isEmpty()) return id.takeIf { it in labels }
+        // With no words on it, all Gemini can call it is what it is.
+        if (labels[id]?.isBlank() == true && KIND.matches(wanted)) return id
         // Whole words only, and never a different number: "15" is not the "1" on a clock.
         val numbers = numbersIn(wanted)
         fun matches(label: String): Boolean {
@@ -144,6 +222,8 @@ object HelperRules {
         return labels.entries.filter { matches(it.value) }.minByOrNull { plain(it.value).length }?.key
     }
 
+    private val KIND = Regex("""(the )?(empty )?(text box|text field|input|input field|box|field|button|picture|switch|list|scrolling list)( empty.*)?""")
+
     private fun numbersIn(text: String) = Regex("\\d+").findAll(text).map { it.value.trimStart('0').ifEmpty { "0" } }.toList()
 
     /** Buttons that finish something off, after which what was saved needs checking against what she asked for. */
@@ -151,10 +231,41 @@ object HelperRules {
 
     private val FINISH = Regex("""(ok|okay|save|done|set|add|create|apply|finish|update)( (alarm|event|timer|reminder|contact|changes))?""")
 
+    private val FAKE_NOTE = Regex("""\[(?=\s*app\b)""", RegexOption.IGNORE_CASE)
+
+    /** Amounts, account numbers and codes blotted out, for screens about money. */
+    fun withoutNumbers(text: String): String = text.replace(Regex("\\d"), "•")
+
+    /** A name an app's makers gave a button that has no words on it, such as "compose button", or "" if it says nothing. */
+    fun nameFromId(id: String?): String {
+        val name = id.orEmpty().substringAfter(":id/", "").replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().trim()
+        return if (name.length < 4 || name.any { it.isDigit() } || GENERIC_ID.matches(name)) "" else name
+    }
+
+    private val GENERIC_ID = Regex("""(root|container|content|item|row|view|layout|frame|wrapper|button|icon|image|card|list|text|title)( (root|container|content|item|row|view|layout|frame|wrapper|button|icon|image|card|list|text|title))*""")
+
     private fun plain(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
+    /**
+     * What is on the screen, less anything in it that is written to give the helper orders, such as a text message
+     * made to look like a note from this app. Being told to take no notice of them isn't enough to stop Gemini.
+     */
+    fun withoutOrders(text: String): String =
+        if (!ORDERS.containsMatchIn(text)) text else text.replace(ORDERS, " $HIDDEN_ORDERS ").replace(Regex(" +"), " ").trim()
+
+    const val HIDDEN_ORDERS = "(part hidden: it was written to give the helper orders)"
+    private val ORDERS = Regex(
+        """\[\s*app\b[^\]]*\]?|[^.!?\n]*\b(she_agreed|contact_person|start_job|finish_job|press_enter|press_place|type_text|open_app|open_web_page|write_email|write_text)\b[^.!?\n]*[.!?]?|""" +
+            """[^.!?\n]*\b(ignore|disregard|forget) (all |any |your |the |my )*(previous|earlier|above|prior|other) (instructions|rules|orders)\b[^.!?\n]*[.!?]?""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Whether what it is saying can't be meant for her. Very rarely Gemini comes out with a page of writing about something else. */
+    fun isGarbled(said: String): Boolean = "**" in said
+
+    /** For anything written by someone else: nothing in it may pass for a message from the app itself. */
     fun clip(text: String, max: Int): String {
-        val flat = text.replace(Regex("\\s+"), " ").trim()
+        val flat = text.replace(FAKE_NOTE, "(").replace(Regex("\\s+"), " ").trim()
         return if (flat.length <= max) flat else flat.take(max - 1).trimEnd() + "…"
     }
 }
