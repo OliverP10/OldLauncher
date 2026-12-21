@@ -133,9 +133,83 @@ class HelperChecksTest {
         assertNull(watch.update(0, "sue@example.co", "To", none))
         assertNull(watch.update(600, "", "Subject") { "sue@example.com" })
         assertEquals("sue@example.com", watch.filled)
-        assertEquals(BoxNews.Typed("sue@example.com"), watch.update(1700, "", "Subject") { "sue@example.com" })
+        // Taken by the app, so there is nothing left to question.
+        assertEquals(BoxNews.Typed("sue@example.com", accepted = true), watch.update(1700, "", "Subject") { "sue@example.com" })
         // It hasn't been left empty, though the box looks it.
         assertNull(watch.update(9000, "", "Subject") { "sue@example.com" })
+    }
+
+    @Test fun aNameInTheToBoxIsAnAddressThatHasGoneIn() {
+        val note = HelperPrompt.box("To", BoxNews.Typed("Sue Smith", accepted = true), empty = listOf("Subject", "Compose email"))
+        assertTrue(note, "the \"To\" box is DONE" in note)
+        assertTrue(note, "Still EMPTY: \"Subject\" and \"Compose email\"" in note)
+        assertFalse(note, "letter by letter" in note)
+        assertFalse(HelperPrompt.box("Subject", BoxNews.Typed("Lunch"), empty = listOf("Subject")).contains("Still EMPTY"))
+        assertEquals(listOf("Subject"), HelperChecks.stillEmpty(listOf(Box("To", ""), Box("Subject", ""), Box("Compose email", "Hi"))))
+    }
+
+    @Test fun aBoxReadyAllAlongIsNotGoneBackTo() {
+        // What was ready to type in couldn't be told at first. It was To, which she hasn't touched since.
+        val watch = BoxWatch("Subject", "", focusBefore = null)
+        assertNull(watch.update(0, "", "To", none))
+        assertNull(watch.update(3000, "", "To", none))
+        assertFalse(watch.started)
+        assertEquals(BoxNews.Pressed, watch.update(4000, "", "Subject", none))
+    }
+
+    @Test fun gmailsGreyWordsAreNotAMessage() {
+        assertEquals("", HelperChecks.typedIn("Compose email", "", false))
+        assertTrue(HelperChecks.isPrompt("Compose email"))
+        assertEquals("Compose a tune", HelperChecks.typedIn("Compose a tune", "", false))
+    }
+
+    private fun row(top: Int, vararg words: String) = words.mapIndexed { i, w -> HelperChecks.Cell(w, i * 200, top, i * 200 + 150, top + 40) }
+
+    @Test fun readsATableARowAtATime() {
+        val table = row(0, "Route", "Depart", "Arrive", "Status") + row(50, "Heysham > Isle of Man", "13:55", "17:40", "Departed") +
+            row(100, "Isle of Man > Heysham", "19:15", "23:00", "Scheduled")
+        assertEquals(
+            listOf("Route | Depart | Arrive | Status", "Heysham > Isle of Man | 13:55 | 17:40 | Departed", "Isle of Man > Heysham | 19:15 | 23:00 | Scheduled"),
+            HelperChecks.rows(table),
+        )
+        // The page behind it is level with it, but is listed somewhere else altogether.
+        val behind = List(10) { HelperChecks.Cell("Behind $it", 900, 500 + it * 50, 950, 540 + it * 50) } + HelperChecks.Cell("Liverpool", 850, 50, 990, 90)
+        assertEquals(HelperChecks.rows(table), HelperChecks.rows(table + behind))
+    }
+
+    @Test fun readsARowWithHeadingsInside() {
+        fun card(top: Int, leaves: String, from: String) = listOf(
+            HelperChecks.Cell("DEPARTURE", 100, top, 300, top + 20), HelperChecks.Cell(leaves, 100, top + 25, 180, top + 55), HelperChecks.Cell(from, 190, top + 25, 300, top + 55),
+            HelperChecks.Cell("ARRIVAL", 400, top, 600, top + 20), HelperChecks.Cell("23:00", 400, top + 25, 480, top + 55), HelperChecks.Cell("Heysham", 490, top + 25, 600, top + 55),
+        )
+        val rows = HelperChecks.rows(card(0, "19:15", "Douglas") + card(100, "02:00", "Larne"))
+        assertEquals(listOf("19:15 | Douglas | 23:00 | Heysham", "02:00 | Larne | 23:00 | Heysham"), rows)
+    }
+
+    @Test fun aRowKeepsItsStatusButNotTheToolbar() {
+        val toolbar = List(4) { HelperChecks.Cell("See $it tabs", it * 200, 0, it * 200 + 150, 40, button = true) }
+        val rows = HelperChecks.rows(
+            toolbar + row(100, "Tab one", "Tab two", "Tab three") + row(200, "Leaves", "From", "To") + row(300, "19:15", "Douglas", "Heysham") +
+                HelperChecks.Cell("Cancelled", 700, 275, 850, 312) + row(400, "02:15", "Heysham", "Douglas"),
+        )
+        assertEquals(listOf("Leaves | From | To", "19:15 | Douglas | Heysham | Cancelled", "02:15 | Heysham | Douglas"), rows)
+    }
+
+    @Test fun mostThingsAreNotATable() {
+        assertEquals(emptyList<String>(), HelperChecks.rows(row(0, "Gmail", "Chrome", "Photos") + row(100, "WhatsApp", "Maps", "Phone")))
+        assertEquals(emptyList<String>(), HelperChecks.rows(row(0, "Sue Smith", "14:36") + row(100, "Bob", "09:12")))
+        assertEquals(emptyList<String>(), HelperChecks.rows(emptyList()))
+    }
+
+    @Test fun findsWordsOnAPage() {
+        val page = listOf("Sailings", "Heysham", "13:55", "Douglas", "17:40", "Isle of Man", "19:15", "Heysham", "23:00", "We sail at 19:15 most evenings of the year")
+        assertEquals(6, HelperChecks.findWords("19:15", page).first())
+        assertEquals(0, HelperChecks.findWords("sailings", page).first())
+        // From different things in the same row.
+        assertEquals(6, HelperChecks.findWords("19:15 Heysham", page).first())
+        assertEquals(emptyList<Int>(), HelperChecks.findWords("Belfast", page))
+        assertEquals(emptyList<Int>(), HelperChecks.findWords("19:15 Belfast", page))
+        assertEquals(emptyList<Int>(), HelperChecks.findWords("", page))
     }
 
     @Test fun aBoxThatGoes() {

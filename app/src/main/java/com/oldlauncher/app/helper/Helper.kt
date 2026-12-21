@@ -57,7 +57,7 @@ object Helper {
     val isWorking get() = service?.isWorking == true
 
     /** Something has happened with the text box she is using. */
-    fun boxNews(name: String, news: BoxNews, passedOver: List<String>) = service?.boxNews(name, news, passedOver)
+    fun boxNews(name: String, news: BoxNews, passedOver: List<String>, empty: List<String> = emptyList()) = service?.boxNews(name, news, passedOver, empty)
 
     /** She pressed the big Back or Home button. */
     fun navPressed(button: String) = service?.navPressed(button)

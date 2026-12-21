@@ -37,7 +37,9 @@ class Consent {
         if (!HelperRules.tellsItTo(answer.toString(), label)) {
             if (!question.contains('?') || !HelperRules.agrees(answer.toString())) return false
             // A plain yes to "this, or that?" doesn't say which.
-            val about = if (HelperRules.asksEitherOr(question)) "" else HelperRules.withoutDenials(question)
+            // "Do it for me" does, when a call is all there is to do. Anything written is still to be read back to her.
+            val callForHer = label.startsWith("Call ") && HelperRules.asksWhichWay(question) && HelperRules.wantsGuiding(answer.toString()) == false
+            val about = if (HelperRules.asksEitherOr(question) && !callForHer) "" else HelperRules.withoutDenials(question)
             if (!HelperRules.isAbout("$about $answer", label)) return false
         }
         usedTurn = turn

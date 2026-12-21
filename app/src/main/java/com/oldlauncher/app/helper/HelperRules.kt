@@ -137,8 +137,24 @@ object HelperRules {
     /** Whether it has asked her to press something on the screen, which it should have put a ring round. */
     fun asksHerToPress(said: String): Boolean = Regex("[^.!?]+[.!?]?").findAll(said).any { match ->
         val sentence = match.value.lowercase().replace('\u2019', '\'')
-        PRESS.containsMatchIn(sentence) && !DONT_PRESS.containsMatchIn(sentence) && !sentence.endsWith("?") && !NOT_HERS.containsMatchIn(sentence)
+        saysItIsRinged(sentence) || PRESS.containsMatchIn(sentence) && !DONT_PRESS.containsMatchIn(sentence) && !sentence.endsWith("?") && !NOT_HERS.containsMatchIn(sentence)
     }
+
+    /** Whether it says there is a ring round something, as in "I have highlighted the subject box", so there had better be. */
+    fun saysItIsRinged(said: String): Boolean = Regex("[^.!?]+[.!?]?").findAll(said.lowercase().replace('\u2019', '\'')).any {
+        RINGED.containsMatchIn(it.value) && !it.value.endsWith("?") && !NOT_RINGED.containsMatchIn(it.value)
+    }
+
+    /** Whether she has asked to have something shown to her on the screen, rather than told or taught. */
+    fun asksToSee(said: String): Boolean = wantsGuiding(said) == null && SEE.containsMatchIn(said.lowercase().replace('\u2019', '\''))
+
+    private val SEE = Regex("""\bshow (me|us|it|them|that)\b(?! (how|what to|where to)\b)|\blet me (see|look at)\b|\b(can't|cannot|can not) see (it|them|that|the)\b""")
+    private val RINGED = Regex("""\b(i've|i have|i'll|i will|i'm|i|is|are|it's|been|just|now) (just |now )?highlight(ed|ing)?\b|^\W*(please )?highlight (the|on)\b|\b(yellow |a )ring (is )?(a)?round\b""")
+    private val NOT_RINGED = Regex("""\b(can't|cannot|can not|couldn't|haven't|hasn't|isn't|not|without|you'd like me to)\b""")
+
+    /** Whether it has already asked for what goes in a box, so she needn't be asked again as she presses it. */
+    fun hasAskedFor(said: String): Boolean = saysWhatToType(said) || said.trimEnd().endsWith("?") ||
+        Regex("""\b(tell me|let me know) (who|what)\b""", RegexOption.IGNORE_CASE).containsMatchIn(said)
 
     /** Whether it has already told her what to type, in the same breath as which box to press. */
     fun saysWhatToType(said: String): Boolean = Regex("""\btype\b(?! (here|it|in it|there)\b)[^.!?]*\w{2,}""", RegexOption.IGNORE_CASE).containsMatchIn(said) &&
@@ -175,7 +191,10 @@ object HelperRules {
      */
     fun meantBy(said: String, things: List<Thing>): Int? {
         val asked = Regex("[^.!?]+[.!?]?").findAll(said).map { it.value }.lastOrNull { asksHerToPress(it) } ?: return null
-        val words = " " + plain(asked.substring(PRESS.find(asked.lowercase())!!.range.last + 1)) + " "
+        val lower = asked.lowercase()
+        val from = listOfNotNull(PRESS.find(lower), RINGED.find(lower)).minOfOrNull { it.range.last + 1 } ?: return null
+        // What it is beside only says where it is.
+        val words = " " + plain(asked.substring(from).replace(BESIDE, "")) + " "
         val pressable = things.filter { it.kind !in NOT_PRESSED && it.label.isNotBlank() }
         // The first part of a long label, as a row in a list says a good deal besides the name on it.
         fun name(thing: Thing) = plain(thing.label.substringBefore(',')).takeIf { it.length > 2 && it !in TOO_VAGUE }
@@ -183,7 +202,7 @@ object HelperRules {
         // A name as short as "To" is an everyday word too, so it has to be called a box.
         val longest = named.maxOfOrNull { name(it)!!.length } ?: return pressable.filter { thing ->
             val short = plain(thing.label)
-            thing.kind == "text box" && short.length in 1..2 && Regex("\\b(says|called|marked|labelled) $short\\b|\\b$short (box|field|line)\\b").containsMatchIn(words)
+            thing.kind == "text box" && (short.length in 1..2 || short in NEEDS_BOX) && Regex("\\b(says|called|marked|labelled) $short\\b|\\b$short (box|field|line)\\b").containsMatchIn(words)
         }.singleOrNull()?.id
         val best = named.first { name(it)!!.length == longest }
         // Anything else that starts the same way could just as well be the one.
@@ -195,8 +214,20 @@ object HelperRules {
 
     private fun placeWords(where: String) = Regex("top|bottom|left|right|middle").findAll(where).map { it.value }.toSet()
     private val PLACE = Regex("""\b(top|bottom)( (on the )?(left|right))?\b|\b(left|right)\b""")
+    private val BESIDE = Regex("""\b(next to|beside|above the|below the|under the|underneath)\b.*""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val NOT_PRESSED = setOf("text", "picture", "scrolling list")
-    private val TOO_VAGUE = setOf("button", "text", "box", "text box", "the", "here", "it", "this", "that", "screen", "press", "type")
+    /** Words that only mean a text box when they are called one. */
+    private val NEEDS_BOX = setOf("name", "email", "message", "number")
+    private val TOO_VAGUE = setOf("name", "number", "button", "text", "box", "text box", "the", "here", "it", "this", "that", "screen", "press", "type")
+
+    /** Whether the last thing it said was that it is about to do something, as in "I'll scroll up to check", so it had better do it. */
+    fun saysItWill(said: String): Boolean {
+        val last = Regex("[^.!?]+[.!?]*\\s*$").find(said.lowercase().replace('\u2019', '\''))?.value?.trim() ?: return false
+        return WILL_DO.containsMatchIn(last) && !last.endsWith("?") && !NOT_YET.containsMatchIn(last)
+    }
+
+    private val WILL_DO = Regex("""\b(i'll|i will|let me|i'm going to|i am going to) (just |now |quickly |also )*(scroll|look|check|search|find|open|go|try|see|have a|take a)\b""")
+    private val NOT_YET = Regex("""\b(when|once|if|after|until|unless|as soon as|whenever)\b""")
 
     /** Whether it is offering to press or type something for her, which it mustn't once she has chosen to be guided. */
     fun offersToDoIt(said: String): Boolean = OFFERS.containsMatchIn(said.lowercase())
@@ -224,6 +255,15 @@ object HelperRules {
         return SAYS_DONE.containsMatchIn(words) && !NOT_DONE.containsMatchIn(words)
     }
 
+    /** Whether she says that something is right as it is, whatever it looks like. */
+    fun saysRight(said: String): Boolean {
+        val words = said.lowercase().replace(Regex("['\u2019]"), "")
+        return SAYS_RIGHT.containsMatchIn(words) && !NOT_RIGHT.containsMatchIn(words)
+    }
+
+    private val SAYS_RIGHT = Regex("""\b(its|thats|that is|it is|theyre) (all |quite |definitely )?(correct|right|fine)\b|^(yes )?(correct|leave it)\b""")
+    private val NOT_RIGHT = Regex("""\b(not|isnt|how|what|why|if|is (it|that) right|but)\b""")
+
     private val SAYS_DONE = Regex("""\b(i have|ive|i did|i already|its (already )?(there|in|done|gone)|(all )?done (it|that)|thats done|already (done|did|pressed|typed|put|sent))\b|^(all )?done\b""")
     private val NOT_DONE = Regex("""\b(have not|havent|i have (to|a|no)\b|ive (got|no|lost)|not done|didnt|how|what|cant)\b""")
 
@@ -234,15 +274,22 @@ object HelperRules {
     fun isItsOwn(heard: String, said: String, cutOff: Boolean): Boolean {
         val words = plain(heard)
         val count = words.split(' ').size
-        if (count >= OWN_WORDS && " $words " in " ${plain(said)} ") return true
+        if (count >= OWN_WORDS && " $words " in " ${plain(said)} ") return !answersIt(words, said)
         return cutOff && count >= OWN_WORDS && ITS_WAY.containsMatchIn(heard.lowercase().replace('\u2019', '\''))
     }
 
+    /** Picking one of the things it has just asked about, such as "leave it as it is", naturally uses its own words. */
+    private fun answersIt(words: String, said: String): Boolean {
+        val asked = Regex("[^.!?]+\\?\\s*$").find(said)?.value?.let(::plain) ?: return false
+        return " $words " in " $asked " && !ASKING.containsMatchIn(words) && words.split(' ').size * 4 <= asked.split(' ').size * 3
+    }
+
+    private val ASKING = Regex("""^(would|do|does|did|shall|should|can|could|will|is|are|have|has|what|who|which|where|when|how|why)\b""")
     private const val OWN_WORDS = 5
     private val ITS_WAY = Regex("""^(i'll|i will|i've|i have|i'm|let me)\b.*\bfor you\b|\bplease press\b.*\b(top|bottom|left|right|middle|screen)\b""")
 
-    private val PRESS = Regex("""\b(press|tap)\b""")
-    private val DONT_PRESS = Regex("""\b(don't|do not|never|without|needn't|no need to) (press|tap)""")
+    private val PRESS = Regex("""\b(press|tap|select|choose|pick)\b(?! up\b)""")
+    private val DONT_PRESS = Regex("""\b(don't|do not|never|without|needn't|no need to) (press|tap|select|choose|pick)""")
     /** What it is doing itself, and what can't have a ring round it. */
     private val NOT_HERS = Regex("""\b(i|i'll|i'm|i've|you'll|(let|want|ask|for|like) me)\b|\b(back|home|power|stop|helper) button\b|\bkey(board)?\b""")
 
@@ -384,7 +431,7 @@ object HelperRules {
     /** Whether it is saying out loud what it has been told to do, such as "highlight Send (element 22) and say". */
     fun readsOutOrders(said: String): Boolean = OWN_ORDERS.containsMatchIn(said)
 
-    private val OWN_ORDERS = Regex("""\belement \d+|\bhighlight\b[^.!?]*\band (say|press|tell her)\b|\b(look_at_screen|start_job|finish_job|type_text|show_whole|she_agreed)\b""", RegexOption.IGNORE_CASE)
+    private val OWN_ORDERS = Regex("""\belement \d+|\bhighlight\b[^.!?]*\band (say|tell her)\b|\b(look_at_screen|start_job|finish_job|type_text|show_whole|she_agreed)\b""", RegexOption.IGNORE_CASE)
 
     /** Whether what it is saying can't be meant for her. Very rarely Gemini comes out with a page of writing about something else. */
     fun isGarbled(said: String): Boolean = "**" in said

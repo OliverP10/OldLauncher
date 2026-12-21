@@ -48,7 +48,10 @@ class HelperOverlay(private val context: Context) {
     @Volatile var highlighted: Element? = null
         private set
 
-    private val clearLater = Runnable { clearHighlight() }
+    private val clearLater = Runnable {
+        Log.i(TAG, "Ring taken away: it has been there a long time")
+        clearHighlight()
+    }
 
     /** On the home screen its own Help button says Stop, so the floating one would only be in the way. */
     @Volatile private var onHome = false
@@ -236,7 +239,8 @@ class HelperOverlay(private val context: Context) {
 
     fun clearHighlight() {
         highlighted = null
-        main.post { clearHighlightNow() }
+        // Not if there is a new one by then, which this was never meant for.
+        main.post { if (highlighted == null) clearHighlightNow() }
     }
 
     private fun clearHighlightNow() {

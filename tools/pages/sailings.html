@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Practice sailings</title>
+<style>
+body{font:20px sans-serif;margin:0;padding:16px} .pop{position:absolute;right:16px;top:80px;width:62%;background:#eee;padding:16px}
+.row{display:grid;grid-template-columns:3fr 1fr 1fr 2fr;padding:10px 0} .day{margin-top:70vh} .card{display:flex;gap:40px;padding:20px;border:1px solid #ccc}
+small{display:block} .row p,.card p{margin:0}
+</style></head><body>
+<!-- Set out like a ferry company's page: a table in a box over the page, and the same sailings again further down. -->
+<h1>Isle of Man Practice Ferries</h1>
+<p>Our winter sailings run every day.</p><p>Please arrive an hour early.</p><p>Bring something to read.</p>
+<div class="pop"><b>Upcoming sailings</b>
+<div class="row"><p>Route</p><p>Depart</p><p>Arrive</p><p>Status</p></div>
+<div class="row"><p>Heysham &gt; Isle of Man</p><p>02:00</p><p>06:42</p><p>Arrived</p></div>
+<div class="row"><p>Isle of Man &gt; Heysham</p><p>08:01</p><p>11:50</p><p>Arrived</p></div>
+<div class="row"><p>Heysham &gt; Isle of Man</p><p>13:55</p><p>17:40</p><p>Departed</p></div>
+<div class="row"><p>Isle of Man &gt; Heysham</p><p>19:15</p><p>23:00</p><p>Scheduled</p></div>
+</div>
+<div class="day" id="days"></div>
+<script>
+const all = [['02:00','Heysham','06:42','Douglas'],['08:01','Douglas','11:50','Heysham'],['13:55','Heysham','17:40','Douglas'],['19:15','Douglas','23:00','Heysham']]
+for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']) {
+  days.innerHTML += `<h2>${day}</h2>` + all.map(([a, b, c, d]) => `<div class="card"><div><p>DEPARTURE</p><p>${a}</p><p>${b}</p></div>
+<div><p>ARRIVAL</p><p>${c}</p><p>${d}</p></div><div><p>FERRY</p><p>Manxman</p></div></div>`).join('')
+}
+days.innerHTML += '<p>Car parking costs four pounds a day.</p>'
+</script></body></html>
