@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sue</title>
+<style>
+body{font:20px sans-serif;margin:0;padding:0 16px 40px} p{background:#eef;padding:16px;border-radius:12px;width:60%}
+nav{display:flex;overflow-x:auto} nav button{flex:0 0 300px;margin:8px;padding:12px;font:18px sans-serif}
+.picture{display:block;width:420px;height:420px;border:0;background:linear-gradient(#6bf,#6bf 60%,#fd8 60%)}
+</style></head><body>
+<!-- A chat with a picture some way back, and a row of buttons that only goes sideways. -->
+<nav id="row"></nav><div id="chat"></div>
+<script>
+row.innerHTML = [...Array(12)].map((_, i) => `<button>Person ${i + 1}</button>`).join('')
+const said = i => `<p>Sue: note number ${i}, hope you are well.</p>`
+chat.innerHTML = [1, 2, 3, 4].map(said).join('') + '<button class="picture" aria-label="Picture from Sue, the beach"></button>' +
+  [...Array(16)].map((_, i) => said(i + 5)).join('')
+addEventListener('load', () => setTimeout(() => scrollTo(0, document.body.scrollHeight), 100))
+</script></body></html>

@@ -31,6 +31,9 @@ class Consent {
         if (justAgreed && (HelperRules.isJustOk(label) || HelperRules.sameAct(usedFor, label))) return true
         if (turn == usedTurn) return false
         // "Press Send" is as clear as it gets, whether or not she had just been asked.
+        // Nor when all that was heard is the end of what the helper itself had just said.
+        val heard = answer.toString().trim()
+        if (heard.count { it == ' ' } > 0 && question.trim().trimEnd('?', '.', '!').endsWith(heard.trimEnd('?', '.', '!'), ignoreCase = true)) return false
         if (!HelperRules.tellsItTo(answer.toString(), label)) {
             if (!question.contains('?') || !HelperRules.agrees(answer.toString())) return false
             if (!HelperRules.isAbout("$question $answer", label)) return false

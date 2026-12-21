@@ -10,7 +10,34 @@ data class Box(val name: String, val typed: String)
 object HelperChecks {
     /** What is really in a text box. Android gives an empty box's hint, such as "Subject", as if it were typed in. */
     fun typedIn(text: String, hint: String, showingHint: Boolean): String =
-        if (showingHint || (hint.isNotBlank() && plain(text) == plain(hint))) "" else text
+        if (showingHint || (hint.isNotBlank() && plain(text) == plain(hint)) || (hint.isBlank() && isPrompt(text))) "" else text
+
+    /** Words an app shows in an empty box without saying they are only a hint, as WhatsApp does with "Message". */
+    fun isPrompt(text: String): Boolean = PROMPT.matches(text.trim())
+
+    private val PROMPT = Regex("""((type|write|enter) )?(a |your |here )?(message|text message|reply|caption|comment|search)( here)?(…|\.\.\.)?""", RegexOption.IGNORE_CASE)
+
+    /** Who an email is already going to. Once chosen, a person leaves the To box and is shown beside it instead. */
+    fun recipients(words: Collection<String>): String? =
+        words.firstNotNullOfOrNull { RECIPIENTS.matchEntire(it.trim())?.groupValues?.get(1)?.trim(' ', ',')?.takeIf(String::isNotBlank) }
+
+    private val RECIPIENTS = Regex("""(?:to )?recipients?: ?(.+)""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
+    /** Whether [name] is the box for who a message is to. */
+    fun isForAddress(name: String): Boolean = ADDRESS.containsMatchIn(name)
+
+    private val ADDRESS = Regex("""^to\b|\brecipients?\b""", RegexOption.IGNORE_CASE)
+
+    /** How far to move the page to bring in the part of something that is out of sight, or 0. Down the page is more than 0. */
+    fun toBringIn(top: Int, bottom: Int, height: Int, viewTop: Int, viewBottom: Int): Int {
+        val hidden = height - (bottom - top)
+        return when {
+            hidden <= 0 || height > viewBottom - viewTop -> 0
+            bottom >= viewBottom - 2 -> hidden
+            top <= viewTop + 2 -> -hidden
+            else -> 0
+        }
+    }
 
     /** Whether a box holds what was meant to go in it, allowing for tidying up by the app, as phone numbers often get. */
     fun holds(wanted: String, shown: String): Boolean {
@@ -38,6 +65,13 @@ object HelperChecks {
         val had = before.filter { it.isNotBlank() }.toSet()
         if (had.isEmpty()) return false
         return had.count { it in now } < had.size * 0.6 || now.count { it.isNotBlank() && it !in had } >= NEW_THINGS
+    }
+
+    /** Whether a page that has moved is still the same one, a bit further along, going by what it said [before] and says [now]. */
+    fun onlyScrolled(before: Collection<String>, now: Collection<String>): Boolean {
+        val had = before.filter { it.isNotBlank() }.toSet()
+        val same = had.count { it in now }
+        return same >= 2 && same * 4 >= had.size
     }
 
     /** Whether [first] comes before [second] on the page, so going to it is going back rather than skipping ahead. */
@@ -127,7 +161,7 @@ class BoxWatch(val name: String, private val before: String, private val focusBe
         if (text != told) {
             if (text.isBlank()) told = text
             // Going on to another box means she has finished with this one.
-            else if (now - changedAt >= PAUSE_MS || (focus != null && focus != name && now - changedAt >= SHORT_PAUSE_MS)) {
+            else if (now - changedAt >= (if (LOOKS_DONE.containsMatchIn(text.trim())) SHORTER_PAUSE_MS else PAUSE_MS) || (focus != null && focus != name && now - changedAt >= SHORT_PAUSE_MS)) {
                 told = text
                 return BoxNews.Typed(text)
             }
@@ -146,7 +180,10 @@ class BoxWatch(val name: String, private val before: String, private val focusBe
 
     companion object {
         /** She may type slowly, with gaps while she looks for a letter. */
-        const val PAUSE_MS = 4000L
+        const val PAUSE_MS = 7000L
+        /** After a full stop or a whole email address she has more likely finished. */
+        const val SHORTER_PAUSE_MS = 3000L
+        private val LOOKS_DONE = Regex("""[.!?]$|^\S+@\S+\.(com|uk|net|org|im|ie)$""")
         const val SHORT_PAUSE_MS = 1000L
     }
 }

@@ -65,12 +65,55 @@ class HelperChecksTest {
         assertNull(watch.update(70_000, "", "Subject", none))
         assertNull(watch.update(71_000, "Lun", "Subject", none))
         assertNull(watch.update(74_000, "Lunch", "Subject", none))
-        assertNull(watch.update(77_000, "Lunch", "Subject", none))
-        assertEquals(BoxNews.Typed("Lunch"), watch.update(78_000, "Lunch", "Subject", none))
+        // Long enough to look for the next letter.
+        assertNull(watch.update(80_000, "Lunch", "Subject", none))
+        assertEquals(BoxNews.Typed("Lunch"), watch.update(81_000, "Lunch", "Subject", none))
         assertNull(watch.update(90_000, "Lunch", "Subject", none))
         // Typing more is told too, and sooner once she moves on.
         assertNull(watch.update(91_000, "Lunch Sunday", "Subject", none))
         assertEquals(BoxNews.Typed("Lunch Sunday"), watch.update(92_000, "Lunch Sunday", "Compose email", none))
+    }
+
+    @Test fun aFullStopMeansSheHasProbablyFinished() {
+        val watch = BoxWatch("Message", "", focusBefore = null)
+        assertNull(watch.update(0, "See you at three.", "Message", none))
+        assertNull(watch.update(2000, "See you at three.", "Message", none))
+        assertEquals(BoxNews.Typed("See you at three."), watch.update(3000, "See you at three.", "Message", none))
+    }
+
+    @Test fun aHintAnAppDoesNotOwnUpTo() {
+        assertEquals("", HelperChecks.typedIn("Message", "", false))
+        assertEquals("", HelperChecks.typedIn("Type a message…", "", false))
+        assertEquals("Message Sue about lunch", HelperChecks.typedIn("Message Sue about lunch", "", false))
+        // A box with a name of its own says what is in it.
+        assertEquals("Message", HelperChecks.typedIn("Message", "Subject", false))
+    }
+
+    @Test fun someoneChosenIsNotAnEmptyBox() {
+        assertEquals("Sue Smith", HelperChecks.recipients(listOf("Compose", "Recipients: Sue Smith,", "Subject")))
+        assertNull(HelperChecks.recipients(listOf("Recipients: ", "To", "Subject")))
+        assertTrue(HelperChecks.isForAddress("To"))
+        assertFalse(HelperChecks.isForAddress("Tomorrow"))
+        // Chosen from those offered, so it shows by name and not by what she typed.
+        val watch = BoxWatch("To", "", "To")
+        assertNull(watch.update(0, "su", "To", none))
+        assertNull(watch.update(600, "", "To") { "Sue Smith" })
+        assertEquals("Sue Smith", watch.filled)
+    }
+
+    @Test fun tellsScrollingFromANewPage() {
+        val before = listOf("Ann", "Bob", "Cat", "Dan", "Eve")
+        assertTrue(HelperChecks.onlyScrolled(before, listOf("Dan", "Eve", "Fay", "Guy", "Hal")))
+        assertFalse(HelperChecks.onlyScrolled(listOf("New email", "Send", "To", "Subject", "Lunch"), listOf("Inbox", "Message sent", "New email")))
+        assertFalse(HelperChecks.onlyScrolled(emptyList(), before))
+    }
+
+    @Test fun bringsAWholePictureIntoSight() {
+        // 300 of a picture 800 high is showing at the bottom of the page.
+        assertEquals(500, HelperChecks.toBringIn(top = 1100, bottom = 1400, height = 800, viewTop = 100, viewBottom = 1400))
+        assertEquals(-500, HelperChecks.toBringIn(top = 100, bottom = 400, height = 800, viewTop = 100, viewBottom = 1400))
+        assertEquals(0, HelperChecks.toBringIn(top = 200, bottom = 1000, height = 800, viewTop = 100, viewBottom = 1400))
+        assertEquals(0, HelperChecks.toBringIn(top = 100, bottom = 1400, height = 2000, viewTop = 100, viewBottom = 1400))
     }
 
     @Test fun aBoxThatWasReadyAllAlong() {
@@ -121,7 +164,7 @@ class HelperChecksTest {
     @Test fun notesSayWhetherAStepIsFinished() {
         assertTrue(HelperPrompt.box("Subject", BoxNews.Pressed).contains("isn't finished"))
         assertTrue(HelperPrompt.box("Subject", BoxNews.Typed("Lunch")).contains("\"Lunch\""))
-        assertTrue(HelperPrompt.box("Subject", BoxNews.LeftEmpty("Compose email")).contains("still EMPTY"))
+        assertTrue(HelperPrompt.box("Subject", BoxNews.LeftEmpty("Compose email")).contains("still looks EMPTY"))
         assertTrue(HelperPrompt.pressed("Send", false, "Gmail", "Attach files").contains("\"Attach files\" rather than"))
         assertFalse(HelperPrompt.pressed("Send", false, "Gmail", null).contains("rather than"))
     }

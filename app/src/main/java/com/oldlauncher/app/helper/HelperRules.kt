@@ -60,13 +60,15 @@ object HelperRules {
      */
     fun tellsItTo(said: String, label: String): Boolean {
         val button = plain(label)
-        if ('?' in said || button.isEmpty()) return false
+        // "Can you press Send?" is her asking for it, not a doubt.
+        if (('?' in said && !CAN_YOU.containsMatchIn(said.trim())) || button.isEmpty()) return false
         val words = plain(said).replace(SOFTENERS, " ").replace(Regex(" +"), " ").trim()
         PRESS_THE.matchEntire(words)?.let { return it.groupValues[1] == button }
         return DO_IT.matches(words) && sameAct(words, label)
     }
 
-    private val SOFTENERS = Regex("""\b(yes|yeah|yep|ok|okay|right|please|now|then|just|you can|can you|go on|go ahead|and|dear|thank you|thanks)\b""")
+    private val CAN_YOU = Regex("^(please |ok |okay |yes )?(can|could|will|would) you\\b", RegexOption.IGNORE_CASE)
+    private val SOFTENERS = Regex("""\b(yes|yeah|yep|ok|okay|right|please|now|then|just|you can|(can|could|will|would) you|go on|go ahead|and|dear|for me|thank you|thanks)\b""")
     private val PRESS_THE = Regex("""(?:press|tap|click|push)(?: on)?(?: the)? (.+?)(?: button)?""")
     private val DO_IT = Regex("""(send|submit|post|delete|remove|bin|call|ring|phone|dial|book|order|install) (it|that|this|them|him|her)""")
 
@@ -125,12 +127,95 @@ object HelperRules {
     /** Whether it has asked her to press something on the screen, which it should have put a ring round. */
     fun asksHerToPress(said: String): Boolean = Regex("[^.!?]+[.!?]?").findAll(said).any { match ->
         val sentence = match.value.lowercase().replace('\u2019', '\'')
-        PRESS.containsMatchIn(sentence) && !sentence.endsWith("?") && !NOT_HERS.containsMatchIn(sentence)
+        PRESS.containsMatchIn(sentence) && !DONT_PRESS.containsMatchIn(sentence) && !sentence.endsWith("?") && !NOT_HERS.containsMatchIn(sentence)
     }
 
+    /** Whether it has already told her what to type, in the same breath as which box to press. */
+    fun saysWhatToType(said: String): Boolean = Regex("""\btype\b(?! (here|it|in it|there)\b)[^.!?]*\w{2,}""", RegexOption.IGNORE_CASE).containsMatchIn(said) &&
+        !said.trimEnd().endsWith("?")
+
+    /** Whether [site], from a browser's address bar, is a page in its own right rather than a list of search results. */
+    fun isOwnPage(site: String): Boolean = '.' in site && ' ' !in site && !Regex("""^(https?://)?(www\.)?(google|bing|duckduckgo)\.""").containsMatchIn(site.lowercase())
+
+    /** Something on the screen, for [meantBy]: its number, its words, what kind of thing it is, and where. */
+    data class Thing(val id: Int, val label: String, val kind: String, val where: String)
+
+    /**
+     * Which of the [things] on screen she has just been asked to press, so it can have a ring round it at once. Null
+     * unless there is only one it could be: a ring round the wrong thing is worse than none.
+     */
+    fun meantBy(said: String, things: List<Thing>): Int? {
+        val asked = Regex("[^.!?]+[.!?]?").findAll(said).map { it.value }.lastOrNull { asksHerToPress(it) } ?: return null
+        val words = " " + plain(asked.substring(PRESS.find(asked.lowercase())!!.range.last + 1)) + " "
+        val pressable = things.filter { it.kind !in NOT_PRESSED && it.label.isNotBlank() }
+        // The first part of a long label, as a row in a list says a good deal besides the name on it.
+        fun name(thing: Thing) = plain(thing.label.substringBefore(',')).takeIf { it.length > 2 && it !in TOO_VAGUE }
+        val named = pressable.filter { thing -> name(thing)?.let { " $it " in words } == true }
+        // A name as short as "To" is an everyday word too, so it has to be called a box.
+        val longest = named.maxOfOrNull { name(it)!!.length } ?: return pressable.filter { thing ->
+            val short = plain(thing.label)
+            thing.kind == "text box" && short.length in 1..2 && Regex("\\b(says|called|marked|labelled) $short\\b|\\b$short (box|field|line)\\b").containsMatchIn(words)
+        }.singleOrNull()?.id
+        val best = named.first { name(it)!!.length == longest }
+        // Anything else that starts the same way could just as well be the one.
+        val could = pressable.filter { "${plain(it.label)} ".startsWith("${name(best)} ") }
+        if (could.size == 1) return best.id
+        val place = PLACE.find(asked.lowercase())?.value?.let(::placeWords) ?: return null
+        return could.filter { placeWords(it.where) == place }.singleOrNull()?.id
+    }
+
+    private fun placeWords(where: String) = Regex("top|bottom|left|right|middle").findAll(where).map { it.value }.toSet()
+    private val PLACE = Regex("""\b(top|bottom)( (on the )?(left|right))?\b|\b(left|right)\b""")
+    private val NOT_PRESSED = setOf("text", "picture", "scrolling list")
+    private val TOO_VAGUE = setOf("button", "text", "box", "text box", "the", "here", "it", "this", "that", "screen", "press", "type")
+
+    /** Whether it is offering to press or type something for her, which it mustn't once she has chosen to be guided. */
+    fun offersToDoIt(said: String): Boolean = OFFERS.containsMatchIn(said.lowercase())
+
+    private val OFFERS = Regex(
+        """\b(shall i|should i|do you want me to|would you like me to|want me to|happy for me to|ready for me to)\b[^.!?]{0,40}?\b(press|tap|send|type|write|open|do (it|that|this))\b""",
+    )
+
+    /**
+     * Whether she has asked for this one step to be done, as in "can you close this?" or "tap it for me". Someone being
+     * guided may want that now and then without giving up on doing the rest herself.
+     */
+    fun asksForStep(said: String): Boolean {
+        val words = said.lowercase().replace('\u2019', '\'').trim()
+        return wantsGuiding(words) != true && STEP.containsMatchIn(words) && !ONLY_TELL.containsMatchIn(words)
+    }
+
+    private const val STEPS = "press|tap|click|push|type|write|put|close|open|clear|get rid|send|enter|fill|search|go|take|delete|remove|do"
+    private val STEP = Regex("""\b(can|could|will|would) you\b( \w+){0,2}? ($STEPS)\b|^(please |just |ok |okay |no |yes |and )*($STEPS)\b|\byou ($STEPS)\b""")
+    private val ONLY_TELL = Regex("""\b(show|guide|teach|tell|explain|help) me\b|\bhighlight\b""")
+
+    /** Whether she says she has done what she was asked to, which is to be believed over what the screen seems to say. */
+    fun saysDone(said: String): Boolean {
+        val words = said.lowercase().replace(Regex("['\u2019]"), "")
+        return SAYS_DONE.containsMatchIn(words) && !NOT_DONE.containsMatchIn(words)
+    }
+
+    private val SAYS_DONE = Regex("""\b(i have|ive|i did|i already|its (already )?(there|in|done|gone)|(all )?done (it|that)|thats done|already (done|did|pressed|typed|put|sent))\b|^(all )?done\b""")
+    private val NOT_DONE = Regex("""\b(have not|havent|i have (to|a|no)\b|ive (got|no|lost)|not done|didnt|how|what|cant)\b""")
+
+    /**
+     * Whether what was [heard] is only its own words, which Gemini now and then takes for hers. [said] is what it has
+     * said lately. After it has been [cutOff], that can be something it never got as far as saying.
+     */
+    fun isItsOwn(heard: String, said: String, cutOff: Boolean): Boolean {
+        val words = plain(heard)
+        val count = words.split(' ').size
+        if (count >= OWN_WORDS && " $words " in " ${plain(said)} ") return true
+        return cutOff && count >= OWN_WORDS && ITS_WAY.containsMatchIn(heard.lowercase().replace('\u2019', '\''))
+    }
+
+    private const val OWN_WORDS = 5
+    private val ITS_WAY = Regex("""^(i'll|i will|i've|i have|i'm|let me)\b.*\bfor you\b|\bplease press\b.*\b(top|bottom|left|right|middle|screen)\b""")
+
     private val PRESS = Regex("""\b(press|tap)\b""")
+    private val DONT_PRESS = Regex("""\b(don't|do not|never|without|needn't|no need to) (press|tap)""")
     /** What it is doing itself, and what can't have a ring round it. */
-    private val NOT_HERS = Regex("""\b(i|i'll|i'm|me|i've|you'll)\b|\b(back|home|power|stop|helper) button\b|\bkey(board)?\b""")
+    private val NOT_HERS = Regex("""\b(i|i'll|i'm|i've|you'll|(let|want|ask|for|like) me)\b|\b(back|home|power|stop|helper) button\b|\bkey(board)?\b""")
 
     private val money = Regex(
         """bank|paypal|wallet|monzo|revolut|starling|nationwide|halifax|barclays|lloyds|natwest|santander|hsbc|""" +

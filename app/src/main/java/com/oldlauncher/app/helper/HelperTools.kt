@@ -54,6 +54,11 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     @Volatile var way: Boolean? = null
     private val guiding get() = way == true
 
+    /** She has asked for this one step to be done for her, though she is being guided. */
+    @Volatile private var stepAsked = false
+    /** She has said she has done what she was shown, which counts for more than what the screen seems to say. */
+    @Volatile private var saidDone = false
+
     /** The job being done, if it is more than a step or two. */
     @Volatile var goal: Goal? = null
         private set
@@ -98,6 +103,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             put(LiveProtocol.function("scroll", "Scrolls the screen, or one list on it, to see more. Returns the screen afterwards.",
                 listOf(Param("direction", "STRING", "Which way to move through the page.", choices = listOf("down", "up", "left", "right")),
                     Param("element", "INTEGER", "A list's number, to scroll just that.", required = false))))
+            put(LiveProtocol.function("show_whole", "Moves the page just enough for all of one thing, such as a picture or message partly off the edge, to be in sight. Use it when you have found a picture she wants to see.",
+                listOf(Param("element", "INTEGER", "Its number from look_at_screen."), named)))
             put(LiveProtocol.function("go_back", "Presses Android's Back button. Returns the screen afterwards."))
         }
         put(LiveProtocol.function("adjust", "Changes the volume, the brightness or the size of the writing, everywhere on the tablet. Use it when she can't hear, can't see, or says it is too loud, bright or small.",
@@ -129,18 +136,18 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     suspend fun run(name: String, args: JSONObject): JSONObject = try {
         // The ring would be left pointing at the wrong thing.
         if (name in MOVES_ON) screen?.clearHighlight()
-        if (guiding && name in HERS_WHEN_GUIDED) fail(
+        if (guiding && !stepAsked && name in HERS_WHEN_GUIDED) fail(
             "NOT done: she chose to be guided, so she does it herself. Highlight it and tell her what to do. " +
                 "Only if she has asked you to take over, call start_job with do_it_for_her first.",
-        ) else hersToOpen(name, args)?.let { fail(
-            "NOT done: she chose to be guided, and \"$it\" is on the screen for her to press. Look at the screen, highlight it, and let her open it herself.",
-        ) } ?: when (name) {
+        ) else hersToOpen(name, args)?.let(::fail) ?: when (name) {
             "start_job" -> {
                 goal = Goal(HelperRules.clip(args.optString("job"), 300), HelperRules.clip(args.optString("finished_when"), 200))
                 way = args.getString("way") == "guide_her"
                 checked = false
+                saidDone = false
                 stuck.clear()
-                ok(if (guiding) "Guiding her: highlight each thing for her to press, one at a time." else "Doing it for her: press and type each stage where she can see.")
+                ok(if (guiding) "Guiding her: highlight each thing for her to press, one at a time, starting from where she is if that is already the right place, or else from her home screen. Never offer to press or type it for her. When it is ready to send, read it back, highlight Send, and say \"Press Send when you're happy with it\"."
+                else "Doing it for her: press and type each stage where she can see.")
             }
             "finish_job" -> finishJob(args.optBoolean("given_up"))
             "work_out_next_step" -> workOut(args.getString("problem"))
@@ -169,6 +176,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                         if (screen?.isBox(id) == true) "you'll be told when she presses it, and what she types in it." else "you'll be told when she presses it.",
                 )
             }
+            "show_whole" -> {
+                val id = which(args) ?: return wrongNumber(args)
+                needScreen { it.showAll(id) } ?: after("All of it is on the screen now.")
+            }
             "clear_highlight" -> { screen?.clearHighlight(); ok("Done.") }
             "press" -> {
                 val id = which(args) ?: return wrongNumber(args)
@@ -194,7 +205,11 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 val text = args.getString("text")
                 val old = screen?.typedIn(id).orEmpty()
                 val replaced = if (old.isBlank() || text.contains(old)) "" else " It took the place of \"${HelperRules.clip(old, 60)}\", so if that was in the right box, put it back and find the box this belongs in."
-                needScreen { it.type(id, text) } ?: after("Typed, and checked: \"${HelperRules.clip(text, 200)}\" is really there.$replaced")
+                needScreen { it.type(id, text) } ?: after("Typed, and checked: \"${HelperRules.clip(text, 200)}\" is really there.$replaced").apply {
+                    // Only the message itself is worth hearing again, and only once.
+                    val ready = withContext(Dispatchers.Main) { screen?.read()?.words }.orEmpty().any { SENDS.matches(it.trim()) }
+                    if (!guiding && ready && text.length > SHORT_TEXT) put("next", "If that is the whole message, say only: I've typed \"…\", reading it once. Shall I press Send? Then wait.")
+                }
             }
             "scroll" -> {
                 val before = reading()
@@ -207,12 +222,16 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "go_home" -> { goHome(); if (screen != null) after("Home screen showing.") else ok("Home screen showing.") }
             "open_app" -> openApp(args.getString("name"))
             "open_web_page" -> cleanUrl(args.getString("address"))?.let { openPage(it) } ?: fail("That isn't a web address.")
-            "search_web" -> openPage("https://www.google.com/search?hl=en-GB&q=" + Uri.encode(args.getString("words").trim()))
+            "search_web" -> lookHereFirst()?.let(::fail) ?: openPage("https://www.google.com/search?hl=en-GB&q=" + Uri.encode(args.getString("words").trim()))
             "find_contact" -> findContact(args.getString("name"))
             "write_email" -> writeEmail(args.getString("to"), args.optString("subject"), args.optString("body"))
             "write_text" -> writeText(args.getString("to"), args.getString("message"))
             "contact_person" -> contact(args)
             else -> fail("There is no $name.")
+        }.apply {
+            if (guiding && stepAsked && name in HERS_WHEN_GUIDED && !has("error")) {
+                put("still_guiding", "That one step is done, as she asked. She is still being guided, so highlight the next thing for her to press.")
+            }
         }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
@@ -237,20 +256,28 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     }
 
     private suspend fun finishJob(givenUp: Boolean): JSONObject {
-        val job = goal ?: return look(false)
+        val job = goal ?: return look(false).put("check", "Say nothing if you have already told her how it went.")
         if (givenUp) {
             forgetJob()
             return ok("Job dropped. Ask if there's anything else.")
         }
         checked = true
         return look(false).put("she_wanted", job.wanted).put("finished_when", job.finishedWhen).put(
-            "check", "Only tell her it's done if the screen, or an earlier answer, shows that it is, with every detail right. If not, say what is left and carry on.",
+            "check", "Only tell her it's done if the screen, or an earlier answer, shows that it is, with every detail right. Then say so once, in one short sentence, and add \"Anything else I can help with?\". If you have already said so, say nothing. If it isn't done, say what is left and carry on.",
         )
     }
 
-    /** She has said something new. Once a job has been checked, how she wanted it done says nothing about the next one. */
-    fun sheSpoke() {
+    /** She has [said] something new. Once a job has been checked, how she wanted it done says nothing about the next one. */
+    fun sheSpoke(said: String) {
         if (checked) forgetJob()
+        stepAsked = HelperRules.asksForStep(said)
+        saidDone = HelperRules.saysDone(said)
+    }
+
+    /** It has finished answering her, so a step she asked for is no longer waiting to be done. */
+    fun answered() {
+        stepAsked = false
+        saidDone = false
     }
 
     private fun forgetJob() {
@@ -328,17 +355,33 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         return result
     }
 
-    /** When guiding, the button on her home screen that she can press herself instead of having it opened for her. */
+    /** When guiding, how she can open it herself from her home screen instead of having it opened for her. */
     private suspend fun hersToOpen(tool: String, args: JSONObject): String? {
-        if (!guiding || homeInFront() == null) return null
+        if (!guiding || stepAsked) return null
         val wanted = when (tool) {
             "open_app" -> args.optString("name")
             "search_web", "open_web_page" -> "Chrome"
             else -> return null
         }
-        val buttons = withContext(Dispatchers.Main) { screen?.read()?.words }.orEmpty()
-        val app = HelperRules.bestMatch(wanted, context.app.apps.all.value) { it.label }?.label ?: return null
-        return buttons.find { it == app }
+        val eyes = screen ?: return null
+        val app = HelperRules.bestMatch(wanted, context.app.apps.all.value) { it.label } ?: return null
+        if (homeInFront() == null) {
+            // Already there, or part way through something in another app, where a page can be opened from.
+            if (tool != "open_app" || eyes.frontPackage() == app.packageName) return null
+            return "NOT done: she chose to be guided, so show her how to open it from her home screen. Ask her to press the Home button, or call go_home if she can't, then highlight ${app.label}."
+        }
+        val there = withContext(Dispatchers.Main) { eyes.read().elements.values.map { it.kind to it.label } }
+        fun button(label: String) = there.any { (kind, words) -> kind == "button" && words == label }
+        return when {
+            button(app.label) -> "NOT done: she chose to be guided, and \"${app.label}\" is on the screen for her to press. Look at the screen, highlight it, and let her open it herself."
+            button(ALL_APPS) -> "NOT done: she chose to be guided. There is no \"${app.label}\" button on her home screen, but it is under \"$ALL_APPS\". Look at the screen, highlight \"$ALL_APPS\" for her to press, then highlight \"${app.label}\" there."
+            // The page of all the apps has its name along the top.
+            there.any { (kind, words) -> kind == "text" && words == ALL_APPS } ->
+                "NOT done: she chose to be guided, and \"${app.label}\" is further along this page. Scroll to it, then highlight it for her to press."
+            context.app.store.config.value.showAllApps ->
+                "NOT done: she chose to be guided. \"${app.label}\" isn't in sight, but her home screen has \"$ALL_APPS\" at the end. Scroll down the home screen, and highlight \"${app.label}\" if it is there, or else \"$ALL_APPS\", for her to press."
+            else -> null
+        }
     }
 
     private suspend fun look(picture: Boolean): JSONObject {
@@ -354,7 +397,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 result.put("picture", "A picture of the screen has been sent as well.")
             }
         }
-        eyes.boxStillEmpty()?.let { result.put("not_finished", "The \"$it\" box you showed her is still EMPTY. She hasn't typed anything in it yet, whatever she says.") }
+        if (saidDone) result.put("she_says", "She says she has done it. Believe her, as the screen doesn't always show everything: go on to the next step without asking her to do it again.")
+        else eyes.boxStillEmpty()?.let { result.put("not_finished", "The \"$it\" box you showed her still looks EMPTY.") }
         goal?.let { result.put("job", it.wanted) }
         way?.let { result.put("she_chose", if (it) "To be guided. Don't ask her again: highlight each thing for her to press." else "To have it done for her. Don't ask her again: do each stage where she can see.") }
         eyes.handsOff()?.let { result.put("note", it) }
@@ -395,7 +439,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     /** Refuses to go on past a text box that is still empty, or to send without one, unless she wants it left. */
     private suspend fun skipping(id: Int, args: JSONObject): JSONObject? {
         val eyes = screen ?: return null
-        if (args.optBoolean("leave_empty")) return null
+        if (args.optBoolean("leave_empty") || (guiding && saidDone)) return null
         val boxes = withContext(Dispatchers.Main) { eyes.read().boxes }
         val empty = HelperChecks.leftEmpty(elementLabel(id).orEmpty(), boxes)
         if (empty.isNotEmpty()) {
@@ -489,6 +533,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val from = screen?.frontPackage()?.takeIf { it != app.packageName }
         withContext(Dispatchers.Main) { context.app.apps.launch(app) }
         val result = after("Opened ${app.label}.", leaving = from)
+        if (guiding && !stepAsked) result.put("tell_her", "Say \"There's no button for that, so I'll open it for you this time\".")
         return inFront(result, app.label, app.packageName)
     }
 
@@ -502,6 +547,19 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         else if (!there) result.put("result", "Asked for $what, but it is NOT in front: ${result.optString("app")} is. Look at the screen before telling her anything.")
         return result
     }
+
+    /**
+     * With a page already open, that is where the answer most likely is, and more to be relied on than whatever a
+     * search turns up. It is only asked to look there once for each thing she says.
+     */
+    private suspend fun lookHereFirst(): String? {
+        val page = withContext(Dispatchers.Main) { screen?.run { read(); pageOpen() } } ?: return null
+        if (toldToLookFor == host.lastSaid) return null
+        toldToLookFor = host.lastSaid
+        return "Not searched yet: she already has $page open. If the answer could be there, scroll down that page to find it, as far as it takes, and go by what it says. If that page has nothing to do with it, call search_web again."
+    }
+
+    private var toldToLookFor: String? = null
 
     private suspend fun openPage(url: String): JSONObject {
         val from = homeInFront()
@@ -564,7 +622,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (withContext(Dispatchers.Main) { runCatching { context.startActivity(intent) }.isFailure }) return fail("No messages app could open.")
         val done = "The text to ${person?.name ?: number} is written and has NOT been sent: \"${HelperRules.clip(message, 300)}\"."
         after(done, leaving = from)
-        return (if (screen != null) look(true) else ok("")).put("result", "$done Read it back to her, and ask \"Shall I press Send?\"")
+        return (if (screen != null) look(true) else ok("")).put("result", "$done Read it back to her" + if (guiding) ", highlight Send, and say \"Press Send when you're happy with it\"." else " once, and ask \"Shall I press Send?\"")
     }
 
     private suspend fun contact(args: JSONObject): JSONObject {
@@ -605,6 +663,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private companion object {
         const val TAG = "HelperTools"
         const val SETTLE_MS = 1200L
+        const val ALL_APPS = "All apps"
+        /** Anything shorter is more likely a name, a subject or a search than a message. */
+        const val SHORT_TEXT = 12
         const val CALL_AFTER_MS = 600L
         const val POLL_MS = 80L
         /** The screen counts as finished once nothing on it has changed for this long. */
@@ -625,7 +686,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val PAGE_MS = 1500L
         val MOVES_ON = setOf("scroll", "go_back", "go_home", "open_app", "open_web_page", "search_web", "write_email", "write_text", "contact_person")
         const val NOTHING_YET = "(Nothing to read yet: the app is probably still opening. Tell her it's loading, wait a few seconds, then look again.)"
-        const val HIDDEN = "(Something is in front that Android won't let you read, press or highlight, most likely its question about allowing something. Go by the picture from look_at_screen, and don't say where a button is until you have seen it there. SHE has to press it, as you can't: tell her in words what it asks, and which button to press and where. Usually that is \"Don't allow\", unless what she wants needs it. Then WAIT without looking again: you'll be told when it has gone. If the picture shows an app still opening, say it's loading and wait.)"
+        const val HIDDEN = "(Something is in front that Android won't let you read, press or highlight, most likely its question about allowing something. Go by the picture from look_at_screen, and don't say where a button is until you have seen it there. SHE has to press it, as you can't: tell her in words what it asks, and which button to press and where. If you haven't been sent a picture of it, ask her to read out what it says before you tell her which button. Then WAIT without looking again: you'll be told when it has gone. If the picture shows an app still opening, say it's loading and wait.)"
         const val MAX_CONTACTS = 5
         const val GMAIL = "com.google.android.gm"
         const val NO_SCREEN = "The screen helper is turned off, so you can't see or touch the screen. Ask her what she can see."

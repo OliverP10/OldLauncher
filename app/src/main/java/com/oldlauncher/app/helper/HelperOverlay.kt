@@ -212,20 +212,21 @@ class HelperOverlay(private val context: Context) {
 
     // The ring that points at what to press.
 
-    fun highlight(element: Element, caption: String) {
+    /** [view] is the part of the screen that can be seen, above any keyboard. */
+    fun highlight(element: Element, caption: String, view: Rect) {
         // Set straight away, so the screen helper starts watching it at once.
         highlighted = element
-        main.post { showRing(element, caption) }
+        main.post { showRing(element, caption, view) }
     }
 
-    private fun showRing(element: Element, caption: String) {
+    private fun showRing(element: Element, caption: String, inView: Rect) {
         if (highlighted !== element) return
         ring?.let {
             it.stopPulse()
             runCatching { windows.removeView(it) }
         }
         main.removeCallbacks(clearLater)
-        val view = RingView(context, density, Rect(element.bounds), caption)
+        val view = RingView(context, density, Rect(element.bounds), caption, inView)
         if (!add(view, params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, false))) return
         ring = view
         view.startPulse()
@@ -316,7 +317,9 @@ private class EdgeView(context: Context, private val density: Float) : View(cont
 }
 
 /** A thick, pulsing ring round one thing on screen, with words beside it saying what to do. */
-private class RingView(context: Context, private val density: Float, private val target: Rect, private val caption: String) : View(context) {
+private class RingView(
+    context: Context, private val density: Float, private val target: Rect, private val caption: String, private val inView: Rect,
+) : View(context) {
     private var pulse = 0f
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 700
@@ -343,8 +346,17 @@ private class RingView(context: Context, private val density: Float, private val
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(origin)
         val r = RectF(target).apply { offset(-origin[0].toFloat(), -origin[1].toFloat()) }
-        val grow = (10 + pulse * 10) * density
-        val box = RectF(r.left - grow, r.top - grow, r.right + grow, r.bottom + grow)
+        val seen = RectF(inView).apply { offset(-origin[0].toFloat(), -origin[1].toFloat()) }
+        fun ringAt(pulse: Float): RectF {
+            val grow = (10 + pulse * 10) * density
+            // Kept in sight round something as big as the screen, or partly under the keyboard.
+            val edge = (6 + (1 - pulse) * 10) * density
+            return RectF(
+                maxOf(r.left - grow, seen.left + edge), maxOf(r.top - grow, seen.top + edge),
+                minOf(r.right + grow, seen.right - edge), minOf(r.bottom + grow, seen.bottom - edge),
+            )
+        }
+        val box = ringAt(pulse).takeIf { it.width() > 0 && it.height() > 0 } ?: RectF(r)
 
         // Dims everything else a little, so the eye goes to the ring.
         canvas.save()
@@ -366,10 +378,16 @@ private class RingView(context: Context, private val density: Float, private val
         val pad = 14 * density
         val w = (0 until words.lineCount).maxOf { words.getLineWidth(it) } + pad * 2
         val h = words.height + pad * 2
-        // Below the ring if there is room, otherwise above it.
-        val below = box.bottom + 16 * density + h < height
-        val top = if (below) box.bottom + 16 * density else box.top - 16 * density - h
-        val left = (box.centerX() - w / 2).coerceIn(8 * density, width - w - 8 * density)
+        // Below the ring if there is room, otherwise above it, or inside it if that is all there is. Going by the ring at
+        // its largest, so the words stay still while it pulses.
+        val largest = ringAt(1f)
+        val gap = 12 * density
+        val top = when {
+            largest.bottom + gap + h < seen.bottom -> largest.bottom + gap
+            largest.top - gap - h > seen.top -> largest.top - gap - h
+            else -> largest.bottom - gap * 2 - h
+        }
+        val left = (largest.centerX() - w / 2).coerceIn(8 * density, width - w - 8 * density)
         val back = RectF(left, top, left + w, top + h)
         canvas.drawRoundRect(back, 18 * density, 18 * density, labelBack)
         canvas.save()
