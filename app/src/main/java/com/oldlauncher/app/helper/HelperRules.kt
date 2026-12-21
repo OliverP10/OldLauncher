@@ -147,6 +147,15 @@ object HelperRules {
     /** Whether [site], from a browser's address bar, is a page in its own right rather than a list of search results. */
     fun isOwnPage(site: String): Boolean = '.' in site && ' ' !in site && !Regex("""^(https?://)?(www\.)?(google|bing|duckduckgo)\.""").containsMatchIn(site.lowercase())
 
+    /** Whether a search for [words] shares a name with [site], as "Steam Packet sailings" does with steam-packet.com/sailing-status. */
+    fun isAboutPage(words: String, site: String): Boolean {
+        val named = Regex("[a-z0-9]{4,}").findAll(site.lowercase().replace(Regex("^(https?://)?(www\\.)?"), "")).map { it.value }.toSet() - WEB_WORDS
+        val asked = Regex("[a-z0-9]{4,}").findAll(words.lowercase()).map { it.value }.toList()
+        return asked.any { word -> named.any { it == word || (word.length > 5 && it.contains(word)) } }
+    }
+
+    private val WEB_WORDS = setOf("http", "https", "html", "index", "home", "page", "pages", "info", "today")
+
     /** Something on the screen, for [meantBy]: its number, its words, what kind of thing it is, and where. */
     data class Thing(val id: Int, val label: String, val kind: String, val where: String)
 

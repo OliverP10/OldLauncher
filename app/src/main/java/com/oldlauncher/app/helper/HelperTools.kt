@@ -114,8 +114,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         put(LiveProtocol.function("open_app", "Opens an app on the tablet by name.", listOf(Param("name", "STRING", "The app's name, such as Gmail."))))
         put(LiveProtocol.function("open_web_page", "Opens a web page in the browser.", listOf(Param("address", "STRING", "The web address, such as bbc.co.uk/news."))))
         put(LiveProtocol.function("search_web", "Searches Google in the browser, for anything about today or that you don't know: the weather, the news, opening times. Returns the results page, for you to read from.",
-            listOf(Param("words", "STRING", "What to search for, such as \"weather in Leeds today\"."),
-                Param("something_else", "BOOLEAN", "True only if a web page is open already and has nothing at all to do with this.", required = false))))
+            listOf(Param("words", "STRING", "What to search for, such as \"weather in Leeds today\"."))))
         put(LiveProtocol.function("find_contact", "Looks someone up in the tablet's contacts, for their phone number and email address.",
             listOf(Param("name", "STRING", "Their name, or part of it."))))
         // With the screen to work on, emails and messages are written where she can see, a stage at a time.
@@ -224,7 +223,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "go_home" -> { goHome(); if (screen != null) after("Home screen showing.") else ok("Home screen showing.") }
             "open_app" -> openApp(args.getString("name"))
             "open_web_page" -> cleanUrl(args.getString("address"))?.let { openPage(it) } ?: fail("That isn't a web address.")
-            "search_web" -> lookHereFirst(args.optBoolean("something_else"))?.let(::fail) ?: openPage("https://www.google.com/search?hl=en-GB&q=" + Uri.encode(args.getString("words").trim()))
+            "search_web" -> lookHereFirst(args.optString("words"))?.let(::fail) ?: openPage("https://www.google.com/search?hl=en-GB&q=" + Uri.encode(args.getString("words").trim()))
             "find_contact" -> findContact(args.getString("name"))
             "write_email" -> writeEmail(args.getString("to"), args.optString("subject"), args.optString("body"))
             "write_text" -> writeText(args.getString("to"), args.getString("message"))
@@ -553,12 +552,13 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
 
     /**
      * With a page already open, that is where the answer most likely is, and more to be relied on than whatever a
-     * search turns up. It has to have scrolled that page first, or to say that it is about [somethingElse].
+     * search turns up. If [words] are about the same thing as that page, it has to have scrolled down it first.
      */
-    private suspend fun lookHereFirst(somethingElse: Boolean): String? {
-        if (somethingElse || lookedHere == host.lastSaid) return null
+    private suspend fun lookHereFirst(words: String): String? {
+        if (lookedHere == host.lastSaid) return null
         val page = withContext(Dispatchers.Main) { screen?.run { read(); pageOpen() } } ?: return null
-        return "Not searched yet: she already has $page open. If the answer could be there, scroll down that page to find it, as far as it takes, and go by what it says. Stay on that page rather than pressing another tab. Only if that page has nothing at all to do with it, call search_web again with something_else true."
+        if (!HelperRules.isAboutPage(words, page)) return null
+        return "NOT searched: she already has $page open, and that is the place to look. Call scroll with direction down now, again and again, until you see the answer, and go by what it says. Stay on that page rather than pressing another tab. Search only if you have been right through it."
     }
 
     /** What she had last said when it last scrolled. */

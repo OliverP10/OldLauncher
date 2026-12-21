@@ -74,6 +74,13 @@ class HelperGuidingTest {
         assertTrue("scroll left before" in HelperRules.noFurther("right"))
     }
 
+    @Test fun readsThePageSheHasOpenBeforeSearching() {
+        assertTrue(HelperRules.isAboutPage("Steam Packet last boat from Douglas tomorrow", "steam-packet.com/sailing-status"))
+        assertTrue(HelperRules.isAboutPage("natwest opening times", "https://www.natwest.com/"))
+        assertFalse(HelperRules.isAboutPage("weather in Leeds today", "steam-packet.com/sailing-status"))
+        assertFalse(HelperRules.isAboutPage("shepherd's pie recipe", "www.bbc.co.uk/news"))
+    }
+
     @Test fun neverReadsOutItsOwnInstructions() {
         assertTrue(HelperRules.readsOutOrders("Now, highlight Send (element 22) and say"))
         assertTrue(HelperRules.readsOutOrders("Highlight the Send button at the top right and press it"))
