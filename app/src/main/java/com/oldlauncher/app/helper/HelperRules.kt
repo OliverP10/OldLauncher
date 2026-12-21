@@ -147,6 +147,16 @@ object HelperRules {
     /** Whether [site], from a browser's address bar, is a page in its own right rather than a list of search results. */
     fun isOwnPage(site: String): Boolean = '.' in site && ' ' !in site && !Regex("""^(https?://)?(www\.)?(google|bing|duckduckgo)\.""").containsMatchIn(site.lowercase())
 
+    /** [url], with the www that some sites can't be found without, going by what [exists]. */
+    fun withWww(url: String, exists: (String) -> Boolean): String {
+        val host = Regex("^https?://([^/:?#]+)").find(url)?.groupValues?.get(1) ?: return url
+        if (host.startsWith("www.", ignoreCase = true) || '.' !in host || exists(host) || !exists("www.$host")) return url
+        return url.replaceFirst("://", "://www.")
+    }
+
+    /** Whether the [screen] is a browser's own page saying that it couldn't open what was asked for. */
+    fun didNotLoad(screen: String): Boolean = Regex("\\b(ERR|DNS_PROBE)_[A-Z_]{4,}").containsMatchIn(screen)
+
     /** Whether a search for [words] shares a name with [site], as "Steam Packet sailings" does with steam-packet.com/sailing-status. */
     fun isAboutPage(words: String, site: String): Boolean {
         val named = Regex("[a-z0-9]{4,}").findAll(site.lowercase().replace(Regex("^(https?://)?(www\\.)?"), "")).map { it.value }.toSet() - WEB_WORDS

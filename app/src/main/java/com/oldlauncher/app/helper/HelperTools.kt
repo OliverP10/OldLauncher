@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.InetAddress
 
 /** What the tools need from the running helper. */
 interface HelperHost {
@@ -213,11 +214,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             }
             "scroll" -> {
                 val before = reading()
-                lookedHere = host.lastSaid
                 val list = args.optInt("element").takeIf { e -> e > 0 }
                 val direction = args.optString("direction")
                 needScreen { if (direction == "left" || direction == "right") it.scrollSideways(direction == "right", list) else it.scroll(direction != "up", list) }
-                    ?: changed("scroll $direction", "Scrolled", before, HelperRules.noFurther(direction))
+                    ?: changed("scroll $direction", "Scrolled", before, if (HelperRules.didNotLoad(before.orEmpty())) "but there is nothing to scroll: this page did NOT load. Tell her so, and open it again or search for it." else HelperRules.noFurther(direction)).also { lookedHere = host.lastSaid }
             }
             "go_back" -> { val before = reading(); screen?.back(); changed("go back", "Pressed Back", before, "but nothing on the screen has changed.") }
             "go_home" -> { goHome(); if (screen != null) after("Home screen showing.") else ok("Home screen showing.") }
@@ -556,7 +556,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
      */
     private suspend fun lookHereFirst(words: String): String? {
         if (lookedHere == host.lastSaid) return null
-        val page = withContext(Dispatchers.Main) { screen?.run { read(); pageOpen() } } ?: return null
+        val page = withContext(Dispatchers.Main) { screen?.run { if (HelperRules.didNotLoad(read().text)) null else pageOpen() } } ?: return null
         if (!HelperRules.isAboutPage(words, page)) return null
         return "NOT searched: she already has $page open, and that is the place to look. Call scroll with direction down now, again and again, until you see the answer, and go by what it says. Stay on that page rather than pressing another tab. Search only if you have been right through it."
     }
@@ -564,8 +564,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     /** What she had last said when it last scrolled. */
     private var lookedHere: String? = null
 
-    private suspend fun openPage(url: String): JSONObject {
+    private suspend fun openPage(address: String): JSONObject {
         val from = homeInFront()
+        val url = withContext(Dispatchers.IO) { HelperRules.withWww(address) { host -> runCatching { InetAddress.getByName(host) }.isSuccess } }
         withContext(Dispatchers.Main) { openWebPage(context, url) }
         // A page takes a moment to come, and the browser shows the last one until then.
         delay(PAGE_MS)

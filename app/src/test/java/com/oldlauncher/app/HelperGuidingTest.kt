@@ -81,6 +81,19 @@ class HelperGuidingTest {
         assertFalse(HelperRules.isAboutPage("shepherd's pie recipe", "www.bbc.co.uk/news"))
     }
 
+    @Test fun addsTheWwwASiteCantBeFoundWithout() {
+        val sites = setOf("www.steam-packet.com", "bbc.co.uk", "www.bbc.co.uk")
+        fun opened(url: String) = HelperRules.withWww(url) { it in sites }
+        assertEquals("https://www.steam-packet.com/sailing-status", opened("https://steam-packet.com/sailing-status"))
+        assertEquals("https://www.steam-packet.com/", opened("https://www.steam-packet.com/"))
+        assertEquals("https://bbc.co.uk/news", opened("https://bbc.co.uk/news"))
+        // Nothing can be found while the internet is off, so it is left as it was.
+        assertEquals("https://nowhere.example/a", opened("https://nowhere.example/a"))
+        assertEquals("http://10.0.2.2:8765/chat.html", opened("http://10.0.2.2:8765/chat.html"))
+        assertTrue(HelperRules.didNotLoad("This site can't be reached DNS_PROBE_FINISHED_NXDOMAIN"))
+        assertFalse(HelperRules.didNotLoad("Sailing Status, Steam Packet"))
+    }
+
     @Test fun neverReadsOutItsOwnInstructions() {
         assertTrue(HelperRules.readsOutOrders("Now, highlight Send (element 22) and say"))
         assertTrue(HelperRules.readsOutOrders("Highlight the Send button at the top right and press it"))

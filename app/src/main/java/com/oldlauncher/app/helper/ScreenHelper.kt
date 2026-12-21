@@ -886,7 +886,8 @@ class ScreenHelper : AccessibilityService() {
      */
     suspend fun scroll(down: Boolean, id: Int?): String? {
         lookAfresh()
-        val start = if (id != null) find(id).let { (e, p) -> e?.node ?: return p } else null
+        // If that number has gone, as they do while a page loads, the page itself is what was meant.
+        val start = id?.let { find(it).first?.node }
         var node = start
         while (node != null && !(node.isScrollable && goesDown(node))) node = node.parent
         val list = node ?: biggestScrollable(start) ?: biggestScrollable(null)
