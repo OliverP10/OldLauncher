@@ -1,5 +1,6 @@
 package com.oldlauncher.app
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -11,23 +12,74 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** The volume of videos, music and the radio. Ringing and alarms keep their own. */
+/**
+ * Every volume the tablet has, moved together: videos and music, calls, ringing, notifications, alarms and the
+ * tablet's own sounds. Levels are counted as for videos and music, and the others go to the same share of their loudest.
+ */
 class Volume(context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
+    private val notifications = context.getSystemService(NotificationManager::class.java)
 
     /** Some tablets, such as those that only play through a speaker dock, have no volume of their own. */
     val canChange: Boolean get() = !audio.isVolumeFixed
     val max: Int get() = audio.getStreamMaxVolume(STREAM)
     val current: Int get() = audio.getStreamVolume(STREAM)
 
-    fun set(level: Int) {
-        runCatching { audio.setStreamVolume(STREAM, level, 0) }.onFailure { Log.w("Volume", "Could not change", it) }
+    /** Where one press of Quieter goes, or null once every volume is at the quietest allowed. */
+    fun quieterLevel(lowestPercent: Int): Int? {
+        val floor = quietest(max, lowestPercent)
+        return quieter(current, max, lowestPercent)
+            ?: floor.takeIf { movable().any { audio.getStreamVolume(it) > levelFor(it, floor) } }
+    }
+
+    /** Where one press of Louder goes, or null once every volume is at its loudest. */
+    fun louderLevel(lowestPercent: Int): Int? = louder(current, max, lowestPercent)
+        ?: max.takeIf { movable().any { audio.getStreamVolume(it) < audio.getStreamMaxVolume(it) } }
+
+    /** Turns down whatever is louder than [level]. Anything already quieter stays as it is. */
+    fun turnDownTo(level: Int) = change(level) { now, wanted -> minOf(now, wanted) }
+
+    /** Turns up whatever is quieter than [level]. Anything already louder stays as it is. */
+    fun turnUpTo(level: Int) = change(level) { now, wanted -> maxOf(now, wanted) }
+
+    /** Puts every volume at [level]. */
+    fun set(level: Int) = change(level) { _, wanted -> wanted }
+
+    /** [level] as this [stream] counts it. */
+    fun levelFor(stream: Int, level: Int = current): Int = sameShare(level, max, audio.getStreamMaxVolume(stream))
+
+    private fun change(level: Int, pick: (now: Int, wanted: Int) -> Int) {
+        val wanted = STREAMS.associateWith { levelFor(it, level) }
+        for ((stream, to) in wanted) {
+            val now = audio.getStreamVolume(stream)
+            // Android refuses some while Do Not Disturb is on, which leaves the rest.
+            runCatching { pick(now, to).let { if (it != now) audio.setStreamVolume(stream, it, 0) } }
+                .onFailure { Log.w("Volume", "Could not change stream $stream", it) }
+        }
+    }
+
+    /** Leaves out ringing when Android won't let it change, or the buttons would never reach the end. */
+    private fun movable(): List<Int> {
+        val silenced = audio.getStreamVolume(AudioManager.STREAM_RING) == 0 && !notifications.isNotificationPolicyAccessGranted
+        val stuck = silenced || notifications.currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL
+        return if (stuck) STREAMS - RINGER_STREAMS else STREAMS
     }
 
     companion object {
+        /** The one shown on the bar, and that the beeps play at. */
         const val STREAM = AudioManager.STREAM_MUSIC
+
+        /** These follow the ringer, including when it is silenced. */
+        private val RINGER_STREAMS =
+            setOf(AudioManager.STREAM_RING, AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)
+
+        val STREAMS = listOf(STREAM, AudioManager.STREAM_VOICE_CALL, AudioManager.STREAM_ALARM) + RINGER_STREAMS
     }
 }
+
+/** The same share of [otherMax] as [level] is of [max], but never silent. */
+fun sameShare(level: Int, max: Int, otherMax: Int): Int =
+    if (max <= 0) otherMax else (level * otherMax / max.toFloat()).roundToInt().coerceIn(1, otherMax.coerceAtLeast(1))
 
 /** Takes about eight presses from quietest to loudest, whatever the tablet counts the volume in. */
 fun volumeStep(max: Int): Int = ceil(max / 8f).toInt().coerceAtLeast(1)

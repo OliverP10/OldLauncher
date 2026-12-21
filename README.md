@@ -24,16 +24,22 @@ Android 8 or newer.
 - **Pinning:** an app or widget can be pinned to the top left or top right corner of the page, in its settings. It
   stays there while everything else moves around it, and shows a lock while editing.
 - **Volume and brightness:** optional big Quieter, Louder, Darker and Brighter buttons: on the page at any size, fixed
-  at the top under the clock, or behind a tile that opens them full screen. Quieter stops short of silent, and you
+  at the top under the clock, or behind a tile that opens them full screen. The volume buttons change every volume
+  together: videos, music, calls, ringing, notifications and alarms. Quieter stops short of silent, and you
   can set how quiet Quieter and how dark Darker can go. Brightness needs "Modify system settings" allowed once, which settings ask for.
+- **Full volume for calls:** when a phone or WhatsApp call comes in, the ringer and the call itself go right up,
+  whatever the volume was. The ringer goes back when it stops ringing. The call isn't turned up when headphones or
+  hearing aids are connected, and the ringer is left alone while Do Not Disturb is on. No ringtone plays on a tablet
+  left silent, so it is also taken off silent, which needs "Do Not Disturb access" allowed once. Settings ask for
+  that, and can turn all of this off.
 - **All apps:** an optional tile at the end of the page that opens a list of every app.
 - **Icon size:** five sizes, in settings under Display and battery. Photos and widgets change with it.
-- **SOS button:** hold for 1.5 seconds, then a 5 second countdown that can be cancelled. It beeps when touched, each
-  second of the countdown, on the alarm volume so it is heard even when the volume has been turned down, and is
-  quiet once it is getting in touch. It also turns every volume and the brightness right up, so the call can be
-  heard and the screen seen. They stay up afterwards until turned down. It contacts one person by phone
-  or WhatsApp, and tries the other ways if the chosen one can't start. It can also send a WhatsApp message first,
-  then call (see WhatsApp below).
+- **SOS button:** hold for 1.5 seconds, then a 10 second countdown that can be cancelled. It beeps when touched, then
+  a recording in the voice helper's chosen voice says what is happening and to press to cancel, or it beeps each
+  second if the recording can't play. It is quiet once it is getting in touch. It also turns every volume and the
+  brightness right up, so the call can be heard and the screen seen. They stay up afterwards until turned down. It
+  contacts one person by phone or WhatsApp, and tries the other ways if the chosen one can't start. It can also send a
+  WhatsApp message first, then call (see WhatsApp below).
 - **Voice helper:** an optional Help button by the clock that starts a spoken helper, Google's Gemini. It can talk
   her through anything on the tablet, such as finding an email, by putting a ring round each button to press, or do
   it for her. See Voice helper below.
@@ -118,6 +124,25 @@ widgets, `WhatsAppHelper.kt` pressing WhatsApp's buttons, `WidgetButtons.kt` pre
 To build a signed release APK, put a `keystore.properties` next to `settings.gradle.kts` with `storeFile`,
 `storePassword`, `keyAlias` and `keyPassword`, then run `.\gradlew.bat assembleRelease`. Without that file the release
 build comes out unsigned. The key file and `keystore.properties` are never added to git.
+
+### Branches
+
+Several features can be worked on at once, each on its own branch in its own folder, so they don't get in each other's
+way:
+
+```
+git worktree add -b feature/<name> .claude/worktrees/<name> main
+```
+
+Commit a feature to its branch once it is finished and tested, and leave `main` alone. When it is time to release:
+
+1. List what is waiting with `git branch --no-merged main`, and agree which of them go in.
+2. Merge each into `main` with `git merge --no-ff <branch>`. If two changed the same lines, keep what both were for.
+3. Run the tests and try the merged app on the emulator, as features can upset each other without a conflict.
+4. Release from `main`, as below. Then remove the merged branches and their folders with `git worktree remove` and
+   `git branch -d`.
+
+Leave `versionCode` and `versionName` alone on feature branches, or every merge conflicts.
 
 ### Releasing
 

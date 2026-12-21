@@ -23,6 +23,8 @@ class App : Application() {
         private set
     lateinit var siteIcons: SiteIcons
         private set
+    lateinit var callVolume: CallVolume
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -33,6 +35,7 @@ class App : Application() {
         widgets = Widgets(this)
         sos = Sos(this, store, scope)
         siteIcons = SiteIcons(store, photos, scope)
+        callVolume = CallVolume(this, store, scope)
     }
 }
 

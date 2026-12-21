@@ -65,8 +65,6 @@ import com.oldlauncher.app.Brightness
 import com.oldlauncher.app.R
 import com.oldlauncher.app.Volume
 import com.oldlauncher.app.deviceName
-import com.oldlauncher.app.louder
-import com.oldlauncher.app.quieter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -86,9 +84,9 @@ private class Control(
 )
 
 /**
- * Volume and brightness buttons, big enough to use without the fiddly pull-down panel. Quieter stops at
- * [lowestVolume] percent and Darker at the [lowestBrightness] step. They go side by side when the space is wide and
- * short, unless [stacked].
+ * Volume and brightness buttons, big enough to use without the fiddly pull-down panel. The volume buttons change
+ * every volume together. Quieter stops at [lowestVolume] percent and Darker at the [lowestBrightness] step. They go
+ * side by side when the space is wide and short, unless [stacked].
  */
 @Composable
 fun ControlsTile(lowestVolume: Int, lowestBrightness: Int, modifier: Modifier = Modifier, stacked: Boolean = false) {
@@ -124,11 +122,14 @@ fun ControlsTile(lowestVolume: Int, lowestBrightness: Int, modifier: Modifier = 
         buildList {
             if (volume.canChange) {
                 val (now, max) = volume.current to volume.max
-                fun to(level: Int?): (() -> Unit)? = level?.let { { volume.set(it); changes++; beep(scope) } }
+                fun to(level: Int?, go: (Int) -> Unit): (() -> Unit)? =
+                    level?.let { { go(it); changes++; beep(scope) } }
                 add(
                     Control(
                         "Volume", R.drawable.ic_volume, now / max.toFloat(),
-                        "Quieter", "Louder", to(quieter(now, max, lowestVolume)), to(louder(now, max, lowestVolume)),
+                        "Quieter", "Louder",
+                        to(volume.quieterLevel(lowestVolume), volume::turnDownTo),
+                        to(volume.louderLevel(lowestVolume), volume::turnUpTo),
                     ),
                 )
             }

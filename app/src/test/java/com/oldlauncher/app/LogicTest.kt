@@ -15,6 +15,31 @@ class LogicTest {
     private val live = WidgetButton("9", 8, "Talk", ButtonRef("live_button", "Live"), 356, 172, "d.png")
     private val unnamed = WidgetButton("10", 11, "Lamp", ButtonRef(null, "Lamp"), 172, 172)
 
+    @Test fun ringerGoesBackAfterACallUnlessItWasChanged() {
+        assertTrue(ringerGoesBack(before = 2, current = 7, max = 7))
+        assertFalse(ringerGoesBack(before = 2, current = 4, max = 7))
+        assertFalse(ringerGoesBack(before = 7, current = 7, max = 7))
+        assertFalse(ringerGoesBack(before = null, current = 7, max = 7))
+    }
+
+    @Test fun everyVolumeGoesToTheSameShare() {
+        assertEquals(7, sameShare(15, 15, 7))
+        assertEquals(3, sameShare(7, 15, 7))
+        assertEquals(5, sameShare(15, 15, 5))
+        // Never silent, however few steps the other one has.
+        assertEquals(1, sameShare(1, 15, 5))
+        assertEquals(1, sameShare(0, 15, 7))
+    }
+
+    @Test fun everyVoiceHasAnSosRecording() {
+        assertEquals(HELPER_VOICES.map { it.first }.toSet(), SosSound.RECORDINGS.keys)
+    }
+
+    @Test fun callsAreLoudUntilTurnedOff() {
+        assertTrue(Config.fromJson("{}").loudCalls)
+        assertFalse(Config.fromJson("""{"loudCalls":false}""").loudCalls)
+    }
+
     @Test fun configSurvivesSaving() {
         val config = Config(
             items = listOf(mary, AppLink("a/b"), news, clock, Controls(place = ControlsPlace.TOP, columns = 3, rows = 2), tom,
@@ -24,6 +49,7 @@ class LogicTest {
             showAllApps = true, sosPersonId = "1", sosMethod = Method.WHATSAPP_MESSAGE, sosMessage = "Help \"now\"\n",
             sosAutoSend = true,
             batteryThreshold = 30, textScale = 1.4f, iconScale = 1.25f, dark = true, lowestBrightness = 3, lowestVolume = 40,
+            loudCalls = false,
         )
         assertEquals(config, Config.fromJson(config.toJson()))
         assertEquals(Config(), Config.fromJson(Config().toJson()))

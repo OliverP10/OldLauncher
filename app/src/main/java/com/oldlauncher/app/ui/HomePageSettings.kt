@@ -241,7 +241,7 @@ private fun EditControls(controls: Controls, config: Config, onResize: (Sized) -
         }
 
         Heading("Volume")
-        Note("Volume is for videos, music and the radio. Ringing, alarms and calls keep their own volume.")
+        Note("Quieter and Louder change every volume together: videos, music, calls, ringing, notifications and alarms.")
         Heading("Brightness")
         if (allowed) {
             Note("Brightness changes the whole screen, in other apps too. It turns off automatic brightness.")

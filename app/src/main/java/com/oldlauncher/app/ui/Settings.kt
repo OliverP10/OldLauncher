@@ -150,6 +150,7 @@ private fun Menu(config: Config, open: (Page) -> Unit, onEditPage: () -> Unit, o
             "Voice helper", if (config.helperOn) "On: a Help button by the clock starts Gemini" else "Turned off",
             onClick = { open(Page.Helper) },
         )
+        CallSettings(config)
         Heading("This ${context.deviceName}")
         SettingRow(
             "Android settings", "Wi-Fi, sound, updates and more",
@@ -160,6 +161,31 @@ private fun Menu(config: Config, open: (Page) -> Unit, onEditPage: () -> Unit, o
             onClick = { context.openSettings(Intent(Settings.ACTION_HOME_SETTINGS)) },
         )
     }
+}
+
+/** The switch for loud calls, and the one thing Android asks the carer to allow for it. */
+@Composable
+private fun CallSettings(config: Config) {
+    val context = LocalContext.current
+    var checks by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { checks++ }
+    val canUnsilence = remember(checks) { context.app.callVolume.canUnsilence }
+    Heading("Calls")
+    SwitchRow(
+        "Full volume for calls", config.loudCalls,
+        "When a phone or WhatsApp call comes in, ringing and the call go right up, whatever the volume was",
+    ) { on -> context.app.store.update { it.copy(loudCalls = on) } }
+    if (!config.loudCalls) return
+    if (!canUnsilence) {
+        SettingRow(
+            "Ring even if left on silent",
+            "Android needs you to allow this: choose OldLauncher under Do Not Disturb access",
+            trailing = {
+                TextButton({ context.openSettings(context.app.callVolume.askIntent()) }) { Text("Fix", fontSize = 17.sp) }
+            },
+        )
+    }
+    Note("While Do Not Disturb is on, the ringer is left as it is.")
 }
 
 fun Context.openSettings(intent: Intent) {

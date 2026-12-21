@@ -153,6 +153,8 @@ data class Config(
     val helperNotes: String = "",
     /** Big Back and Home buttons over Android's own, shown by the screen helper. */
     val bigNavBar: Boolean = false,
+    /** Rings, and starts calls, as loud as they go. On unless the carer turns it off. */
+    val loudCalls: Boolean = true,
 ) {
     val people: List<Person> get() = items.filterIsInstance<Person>()
     val sosPerson: Person? get() = people.find { it.id == sosPersonId }
@@ -196,6 +198,7 @@ data class Config(
         put("helperVoice", helperVoice)
         put("helperNotes", helperNotes)
         put("bigNavBar", bigNavBar)
+        put("loudCalls", loudCalls)
     }.toString()
 
     companion object {
@@ -228,6 +231,7 @@ data class Config(
                 helperVoice = HELPER_VOICES.find { it.first == o.optString("helperVoice") }?.first ?: d.helperVoice,
                 helperNotes = o.optString("helperNotes", d.helperNotes),
                 bigNavBar = o.optBoolean("bigNavBar", d.bigNavBar),
+                loudCalls = o.optBoolean("loudCalls", d.loudCalls),
             )
         }
 

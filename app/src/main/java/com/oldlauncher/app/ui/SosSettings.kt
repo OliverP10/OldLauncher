@@ -31,7 +31,7 @@ fun SosSettings(config: Config, onBack: () -> Unit) {
     var message by remember { mutableStateOf(config.sosMessage) }
 
     ScrollScreen("SOS button", onBack) {
-        Note("Holding the button for a moment starts a 5 second countdown, which can be cancelled.")
+        Note("Holding the button for a moment starts a 10 second countdown, which can be cancelled.")
         if (config.people.isEmpty()) {
             Text("Add someone to the home page first.", fontSize = 18.sp)
             return@ScrollScreen
