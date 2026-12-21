@@ -885,6 +885,7 @@ class ScreenHelper : AccessibilityService() {
      * browser or pages of news side by side, so the nearest thing that goes up and down is moved instead.
      */
     suspend fun scroll(down: Boolean, id: Int?): String? {
+        lookAfresh()
         val start = if (id != null) find(id).let { (e, p) -> e?.node ?: return p } else null
         var node = start
         while (node != null && !(node.isScrollable && goesDown(node))) node = node.parent
@@ -897,6 +898,8 @@ class ScreenHelper : AccessibilityService() {
             if (list.performAction(action)) {
                 delay(MOVED_MS)
                 if (read().text != before) return null
+                lookAfresh()
+                if (read().text != before) return null
             }
         }
         // Some only move for a finger, or say they have moved when they haven't.
@@ -906,6 +909,22 @@ class ScreenHelper : AccessibilityService() {
         val x = area.exactCenterX()
         val (low, high) = area.top + area.height() * 0.8f to area.top + area.height() * 0.25f
         return if (if (down) swipe(x, low, x, high) else swipe(x, high, x, low)) null else "It couldn't scroll."
+    }
+
+    /**
+     * Forgets what Android has remembered of the screen, so the next look is at what is really there. It keeps a copy,
+     * and a busy browser can move its page without saying so.
+     */
+    fun lookAfresh() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) clearCache() else rootInActiveWindow?.refresh()
+    }
+
+    /** Whether the page itself says there is more that way. */
+    fun moreThatWay(down: Boolean): Boolean {
+        val actions = biggestScrollable(null)?.actionList?.map { it.id } ?: return false
+        val ways = if (down) listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN, AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+        else listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP, AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+        return ways.any { it.id in actions }
     }
 
     /** Whether something that scrolls goes up and down, rather than only from side to side. */

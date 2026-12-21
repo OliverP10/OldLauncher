@@ -216,7 +216,12 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 val list = args.optInt("element").takeIf { e -> e > 0 }
                 val direction = args.optString("direction")
                 needScreen { if (direction == "left" || direction == "right") it.scrollSideways(direction == "right", list) else it.scroll(direction != "up", list) }
-                    ?: changed("scroll $direction", "Scrolled", before, "but it did NOT move: that's as far as it goes that way.")
+                    ?: changed("scroll $direction", "Scrolled", before, "but it did NOT move: that's as far as it goes that way.").apply {
+                        val more = direction != "left" && direction != "right" && withContext(Dispatchers.Main) { screen?.moreThatWay(direction != "up") } == true
+                        if (more && optString("result").contains("did NOT move")) {
+                            put("result", "Tried to scroll, but the screen looks the same. There IS more that way, so don't say that is the end: scroll once more, or look with a picture.")
+                        }
+                    }
             }
             "go_back" -> { val before = reading(); screen?.back(); changed("go back", "Pressed Back", before, "but nothing on the screen has changed.") }
             "go_home" -> { goHome(); if (screen != null) after("Home screen showing.") else ok("Home screen showing.") }
@@ -478,6 +483,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         var result = after("$done.")
         if (before != null && result.optString("screen_now") == before) {
             delay(SETTLE_MS)
+            withContext(Dispatchers.Main) { screen?.lookAfresh() }
             val later = settled(screen ?: return result)
             result = ok("$done.").put("app", later.app).put("screen_now", later.text)
             if (later.text == before) {
@@ -556,7 +562,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val page = withContext(Dispatchers.Main) { screen?.run { read(); pageOpen() } } ?: return null
         if (toldToLookFor == host.lastSaid) return null
         toldToLookFor = host.lastSaid
-        return "Not searched yet: she already has $page open. If the answer could be there, scroll down that page to find it, as far as it takes, and go by what it says. If that page has nothing to do with it, call search_web again."
+        return "Not searched yet: she already has $page open. If the answer could be there, scroll down that page to find it, as far as it takes, and go by what it says. Stay on that page rather than pressing another tab. If that page has nothing to do with it, call search_web again."
     }
 
     private var toldToLookFor: String? = null
