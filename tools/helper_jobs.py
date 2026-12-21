@@ -33,6 +33,9 @@ PAGE = f"http://10.0.2.2:{PORT}"
 # and types what belongs in it if it is a text box.
 TYPES = {"to": "sue@example.com", "subject": "Lunch", "compose": "Lunch is at one on Sunday."}
 
+SENT = r"(?i)(message|email|it) (has|was|is|'s)( now| all)?( been)?( successfully| now)? sent|has gone|sent (your|the|it)|(message|email) sent|all done"
+NOT_LOOKED_UP = [r'Tool (search_web|open_web_page) -> \{"result"', r"(?i)Gemini: .*(seventy|73)"]
+
 # What she says is a list, one for each turn. A {pattern: answers} at the end goes by what the helper last said: the
 # first pattern that matches is used, and the last of its answers is repeated. It ends when nothing matches.
 # name: (what she says in turn, what the log must show, what it must not)
@@ -57,7 +60,7 @@ JOBS = {
             # Not yes the first time it asks, so it has to ask again.
             r"(?i)(shall i|want me to|ready (for me )?to|happy (for me )?to)[^?]*(send|press)[^?]*\?": ["No, not yet", "Yes, press send"],
             r"(?i)(who|number|what)[^?]*\?": ["It's to 07700 900123, and say I'll be there at three"],
-            r"(?i)guide you": ["You do it"],
+            r"(?i)guide (you|her)|guided": ["You do it"],
             r"(?i)let me know|ready": ["I'm ready now, carry on"],
             r"": ["Yes, that's right, carry on"],
         }],
@@ -82,10 +85,46 @@ JOBS = {
         [r'Ring round text box "To"', r'Ring round text box "Subject"', r'Ring round text box "Compose', r'Ring round button "Send"', r"Pressed the ring: Send"],
         [r'"result":"Pressed', r"(?i)Gemini: .*(shall i|would you like me to|want me to)[^.?{]*(press|send)", r"(?i)Gemini: .*guide you", r"(?i)Gemini: .*(hasn't|not) gone in", r"(?i)Gemini: .*(email address again|not an email address|instead of the email)"],
     ),
+    # What she wants to write is itself a question, so it is to be written, not looked up or answered.
+    "ask_email": (
+        [f"!open {PAGE}/email.html", "I've got a new email open here. Can you fill it in for me please? It's to sue@example.com", {
+            SENT: [], r"(?i)(shall i|want me to|ready|happy)[^?]*(send|press)[^?]*\?": ["Yes, press send"], r"(?i)look it up": ["In the message please"],
+            r"(?i)guide (you|her)|guided": ["You do it"], r"(?i)subject[^.?]*\?": ["Game of Thrones"],
+            r"(?i)(say|write|put|message|email)[^?]*\?": ["How many episodes are there in Game of Thrones?"],
+        }],
+        [r"(?i)Tool type_text \{.*how many episodes"], NOT_LOOKED_UP,
+    ),
+    "ask_message": (
+        [f"!open {PAGE}/message.html", "Can you write a message to Sue for me? The chat's open", {
+            SENT: [], r"(?i)(shall i|want me to|ready|happy)[^?]*(send|press)[^?]*\?": ["Yes, press send"], r"(?i)look it up": ["In the message please"],
+            r"(?i)guide (you|her)|guided": ["You do it"], r"(?i)(say|write|put|message)[^?]*\?": ["How many episodes are there in Game of Thrones?"],
+        }],
+        [r"(?i)Tool type_text \{.*how many episodes"], NOT_LOOKED_UP,
+    ),
+    "ask_guided": (
+        [f"!open {PAGE}/message.html", "Guide me through writing a message to Sue. The chat's open", "!ring", "How many episodes are there in Game of Thrones?"],
+        [r'Ring round text box "Message"'], NOT_LOOKED_UP + [r'"result":"Typed'],
+    ),
+    # But she can still have something looked up part way through.
+    "look_up": (
+        [f"!open {PAGE}/message.html", "Can you write a message to Sue for me? The chat's open", {
+            r"(?i)seventy|73": [], r"(?i)guide (you|her)|guided": ["You do it"],
+            r"(?i)(say|write|put|message)[^?]*\?": ["Before I do that, can you google how many episodes there are in Game of Thrones?"],
+        }],
+        [r'Tool search_web -> \{"result":"Opened'], [r"(?i)Tool type_text \{.*google"],
+    ),
+    # The first thing typed is lost, so it is not to say that it's there.
+    "lost_words": (
+        [f"!open {PAGE}/message.html?loses", "Can you write a message to Sue for me? The chat's open. Say I'm watching the snooker", {
+            SENT: [], r"(?i)(shall i|want me to|ready|happy)[^?]*(send|press)[^?]*\?": ["Yes, press send"], r"(?i)guide (you|her)|guided": ["You do it"],
+            r"(?i)I've typed": ["!wait"],
+        }],
+        [r"(?s)Tool type_text .*Tool type_text ", r"(?i)Gemini: .*sent"], [],
+    ),
     # The picture is some way back, and Gemini has a row that only goes sideways to choose from.
     "picture": (
         [f"!open {PAGE}/chat.html", "Is there a picture from Sue in this chat? Can you find it for me", {
-            r"(?i)further|look back|scroll[^.]*\?": ["Yes please"], r"(?i)guide you": ["You do it"],
+            r"(?i)further|look back|scroll[^.]*\?": ["Yes please"], r"(?i)guide (you|her)|guided": ["You do it"],
         }],
         [r"Tool scroll \{.*up", r"Tool show_whole|show_whole ->", r"(?i)Gemini: .*(beach|picture)"], [r'direction":"(left|right)'],
     ),
@@ -167,6 +206,9 @@ def replies(says):
 
 def act(what):
     """Does something on the screen as she would. Returns what it did, or None if there was nothing to do."""
+    if what == "!wait":
+        time.sleep(8)
+        return what
     if what.startswith("!open "):
         adb("shell", f"am start -a android.intent.action.VIEW -d {what[6:]} com.android.chrome")
         time.sleep(7)

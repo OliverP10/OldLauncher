@@ -43,6 +43,9 @@ interface HelperHost {
     /** What she last said, for working out what to do next. */
     val lastSaid: String
 
+    /** What the helper itself had been saying when she last started to speak. */
+    val lastAsked: String
+
     /** Asks a slower model that reasons better. Null if it couldn't answer. */
     suspend fun think(question: String, jpeg: ByteArray?): String?
 }
@@ -60,6 +63,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     /** She has said she has done what she was shown, which counts for more than what the screen seems to say. */
     @Volatile private var saidDone = false
     @Volatile private var saidRight = false
+
+    /** What it has really typed for her, for checking what it says it has. */
+    @Volatile var entries = emptyList<HelperChecks.Entry>()
+        private set
 
     /** The job being done, if it is more than a step or two. */
     @Volatile var goal: Goal? = null
@@ -143,7 +150,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (guiding && !stepAsked && name in HERS_WHEN_GUIDED) fail(
             "NOT done: she chose to be guided, so she does it herself. Highlight it and tell her what to do. " +
                 "Only if she has asked you to take over, call start_job with do_it_for_her first.",
-        ) else hersToOpen(name, args)?.let(::fail) ?: when (name) {
+        ) else (hersToOpen(name, args) ?: hersToWrite(name, args))?.let(::fail) ?: when (name) {
             "start_job" -> {
                 goal = Goal(HelperRules.clip(args.optString("job"), 300), HelperRules.clip(args.optString("finished_when"), 200))
                 way = args.getString("way") == "guide_her"
@@ -202,6 +209,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                     val before = reading()
                     needScreen { it.press(id, args.optBoolean("hold")) } ?: changed("press \"$label\"", "Pressed \"$label\"", before,
                         "but nothing on the screen has changed, so it may NOT have worked. Check before telling her it has.").apply {
+                        // The next message is a new one.
+                        if (label != null && !has("error") && HelperChecks.isSend(label)) entries = emptyList()
                         if (label != null && HelperRules.finishes(label)) {
                             put("check", "Before you say it is done, read what the screen shows now and compare it with what she asked for, such as the time, day and name. If it isn't the same, tell her and put it right.")
                         }
@@ -213,7 +222,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 val text = args.getString("text")
                 val old = screen?.typedIn(id).orEmpty()
                 val replaced = if (old.isBlank() || text.contains(old)) "" else " It took the place of \"${HelperRules.clip(old, 60)}\", so if that was in the right box, put it back and find the box this belongs in."
+                val box = screen?.boxName(id).orEmpty()
                 needScreen { it.type(id, text) } ?: after("Typed, and checked: \"${HelperRules.clip(text, 200)}\" is really there.$replaced").apply {
+                    entries = (entries + HelperChecks.Entry(text, box)).takeLast(MAX_ENTRIES)
                     // Only the message itself is worth hearing again, and only once.
                     val ready = withContext(Dispatchers.Main) { screen?.read()?.words }.orEmpty().any { SENDS.matches(it.trim()) }
                     if (!guiding && ready && text.length > SHORT_TEXT) put("next", "If that is the whole message, say only: I've typed \"…\", reading it once. Shall I press Send? Then wait.")
@@ -445,6 +456,29 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     }
 
     /** What the screen says now, to compare with afterwards. */
+    /**
+     * Part way through writing a message, a question of hers is most likely what she wants it to say. Unless she asked
+     * for it to be looked up, it isn't.
+     */
+    private suspend fun hersToWrite(tool: String, args: JSONObject): String? {
+        if (tool !in LOOKS_UP) return null
+        val said = host.lastSaid
+        if (said.isBlank() || HelperRules.asksToLookUp(said)) return null
+        // Asked for by name, such as "open YouTube".
+        if (tool == "open_app" && said.contains(args.optString("name"), ignoreCase = true)) return null
+        val asked = host.lastAsked
+        // She has been asked which she meant, and didn't say the message.
+        if (HelperRules.asksToLookUp(asked) && !Regex("\\b(message|email|text|type|write|put)\\b").containsMatchIn(said.lowercase()) && HelperRules.agrees(said)) return null
+        val boxes = screen?.let { eyes -> withContext(Dispatchers.Main) { eyes.read().boxes } } ?: return null
+        val asks = HelperRules.asksWhatToWrite(asked)
+        if (!asks && (tool == "open_app" || !HelperChecks.canWrite(boxes)) || asks && boxes.isEmpty() && goal == null) return null
+        val words = HelperRules.clip(said.trim(), 300)
+        Log.i(TAG, "Not looked up, as it may be what she wants to write")
+        return if (asks) "NOT done: you had asked what to write, and this is her answer, even if it is a question: \"$words\". Don't look it up or answer it. " +
+            (if (guiding) "Ask her to type those words in the box." else "Type her words in the box, just as she said them.")
+        else "NOT done: she is part way through writing a message, so \"$words\" may be what she wants it to say. Ask only: \"Shall I put that in the message, or look it up for you?\" Then wait."
+    }
+
     private suspend fun reading(): String? = screen?.let { withContext(Dispatchers.Main) { it.read().text } }
 
     /** Refuses to go on past a text box that is still empty, or to send without one, unless she wants it left. */
@@ -453,6 +487,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (args.optBoolean("leave_empty") || (guiding && saidDone)) return null
         val boxes = withContext(Dispatchers.Main) { eyes.read().boxes }
         val empty = HelperChecks.leftEmpty(elementLabel(id).orEmpty(), boxes)
+        val lost = entries.lastOrNull()?.takeIf { it.box in empty }
+        if (lost != null) {
+            return fail("NOT done: \"${lost.box}\" is EMPTY. What you typed there has gone: \"${HelperRules.clip(lost.text, 300)}\". Type it again now without asking her for it, and check it stays. Then tell her it's there, and ask \"Shall I press ${HelperRules.clip(elementLabel(id).orEmpty(), 40)}?\"")
+        }
         if (empty.isNotEmpty()) {
             return fail("NOT done: ${empty.joinToString(" and ") { "\"$it\"" }} still EMPTY. Tell her, and ask what she would like to put there. If she wants it left empty, try again with leave_empty true.")
         }
@@ -638,6 +676,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (after(done, leaving = from).optString("screen_now") == NOTHING_YET) {
             return ok("The messages app is still opening, with the text to ${person?.name ?: number} in it. Tell her it's loading, then look at the screen. Don't say it is typed until you can see it there, and don't start it again.")
         }
+        entries = (entries + HelperChecks.Entry(message, "")).takeLast(MAX_ENTRIES)
         return (if (screen != null) look(true) else ok("")).put("result", "$done Read it back to her" + if (guiding) ", put the ring on Send, and ask her to press Send when she's happy with it." else " once, and ask \"Shall I press Send?\"")
     }
 
@@ -696,6 +735,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val MAX_STEPS = 12
         const val STUCK_TRIES = 3
         val TEXT_SIZES = listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f, 1.8f, 2f)
+        val LOOKS_UP = setOf("search_web", "open_web_page", "open_app")
         val HERS_WHEN_GUIDED = setOf("press", "type_text", "press_enter", "press_place", "write_text")
         /** With one of these showing, Enter may send what has been typed. */
         val SENDS = Regex("""(send|submit|post|reply)( (message|now|sms|email))?""", RegexOption.IGNORE_CASE)
@@ -704,6 +744,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val NOTHING_YET = "(Nothing to read yet: the app is probably still opening. Tell her it's loading, wait a few seconds, then look again.)"
         const val HIDDEN = "(Something is in front that Android won't let you read, press or highlight, most likely its question about allowing something. Go by the picture from look_at_screen, and don't say where a button is until you have seen it there. SHE has to press it, as you can't: tell her in words what it asks, and which button to press and where. If you haven't been sent a picture of it, ask her to read out what it says before you tell her which button. Then WAIT without looking again: you'll be told when it has gone. If the picture shows an app still opening, say it's loading and wait.)"
         const val MAX_CONTACTS = 5
+        const val MAX_ENTRIES = 6
         const val GMAIL = "com.google.android.gm"
         const val NO_SCREEN = "The screen helper is turned off, so you can't see or touch the screen. Ask her what she can see."
     }

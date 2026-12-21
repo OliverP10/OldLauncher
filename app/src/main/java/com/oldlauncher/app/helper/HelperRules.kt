@@ -86,7 +86,7 @@ object HelperRules {
     fun onlyPicksNumber(label: String): Boolean = Regex("""send to [\d ]{7,}""").matches(plain(label))
 
     /** Whether it has just asked if she wants something done for her or to be guided through it. */
-    fun asksWhichWay(said: String): Boolean = Regex("""\bguide you\b[^.!?]*\?""", RegexOption.IGNORE_CASE).containsMatchIn(said)
+    fun asksWhichWay(said: String): Boolean = Regex("""\b(guide you|be guided)\b[^.!?]*\?""", RegexOption.IGNORE_CASE).containsMatchIn(said)
 
     private val NOT_YES = Regex(
         """\?|\b(no|nope|nah|not|dont|wont|cant|stop|wait|hang on|hold on|cancel|never|leave it|change|what|why|how|who|when|which|where|unsure)\b""",
@@ -219,6 +219,24 @@ object HelperRules {
     /** Words that only mean a text box when they are called one. */
     private val NEEDS_BOX = setOf("name", "email", "message", "number")
     private val TOO_VAGUE = setOf("name", "number", "button", "text", "box", "text box", "the", "here", "it", "this", "that", "screen", "press", "type")
+
+    /** Whether it has asked her what to write, so that whatever she says next, even a question, is what to put. */
+    fun asksWhatToWrite(said: String): Boolean {
+        val asked = Regex("[^.!?]+[.!?]*").findAll(said.lowercase().replace('\u2019', '\'')).map { it.value }.toList().takeLast(2)
+        return asked.any { WHAT_TO_WRITE.containsMatchIn(it) && !LOOK_UP.containsMatchIn(it) }
+    }
+
+    /** Whether she has asked in so many words for something to be looked up. */
+    fun asksToLookUp(said: String): Boolean {
+        val words = said.lowercase().replace('\u2019', '\'')
+        return LOOK_UP.containsMatchIn(words) && !DONT_LOOK_UP.containsMatchIn(words)
+    }
+
+    private val WHAT_TO_WRITE = Regex(
+        """\bwhat\b[^.!?]*\b(say|write|put|type|message|subject|email|text|send|tell (him|her|them|\w+))\b|\b(tell me|let me know|say|type|write) (me )?what (you|to|it)\b|\bhow (would|do) you (like|want) (it|the \w+) to (start|read|end)\b""",
+    )
+    private val LOOK_UP = Regex("""\b(look(ed|ing)? (it|that|this|them)? ?up|look (it|that|this) up|look up|search(ed|ing)?( for)?|google|find out|on (the )?(internet|web|google)|online)\b""")
+    private val DONT_LOOK_UP = Regex("""\b(don't|do not|not|no need to|without|stop) (\w+ ){0,2}(look|search|google)""")
 
     /** Whether the last thing it said was that it is about to do something, as in "I'll scroll up to check", so it had better do it. */
     fun saysItWill(said: String): Boolean {

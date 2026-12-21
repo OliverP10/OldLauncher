@@ -118,6 +118,8 @@ object HelperChecks {
         return digits.length >= 5 && want.none(Char::isLetter) && has.filter(Char::isDigit) == digits
     }
 
+    fun isSend(label: String): Boolean = SEND.containsMatchIn(label)
+
     /**
      * The boxes that would go off empty if [label] were pressed. Not the address ones, which often look empty once
      * an address has gone in, and which emails won't send without anyway.
@@ -148,6 +150,54 @@ object HelperChecks {
         val names = boxes.map { it.name }
         return first in names && second in names && names.indexOf(first) < names.indexOf(second)
     }
+
+    /** Something it has typed, and the box it went in. No name when that can't be seen, as in the messages app. */
+    data class Entry(val text: String, val box: String)
+
+    /**
+     * Whether it has [said] that it has typed something which isn't there. It sometimes says so without having done it,
+     * and an app can lose what was typed. [entries] is what it really has typed for her.
+     */
+    fun claimsWhatIsNotThere(said: String, boxes: List<Box>, entries: List<Entry>): Boolean {
+        val claim = CLAIM.find(said.replace('\u2019', '\'')) ?: return false
+        val rest = claim.groupValues[2]
+        if (Regex("\\bsent\\b").containsMatchIn(rest.lowercase())) return false
+        val words = (QUOTED.find(rest)?.groupValues?.get(1) ?: rest.substringAfter(':', "")).trim()
+        // "I've put it on the screen" says nothing about typing.
+        if (words.isEmpty() && claim.groupValues[1].lowercase() !in listOf("typed", "written")) return false
+        val filled = boxes.filter { it.typed.isNotBlank() }
+        if (words.isEmpty() && filled.isNotEmpty() || filled.any { alike(it.typed, words) }) return false
+        val entry = entries.lastOrNull { words.isEmpty() || alike(it.text, words) } ?: return true
+        // An address leaves its box once it has gone in, and a box out of sight may well still have it.
+        return !isForAddress(entry.box) && boxes.any { it.name.isNotBlank() && it.name == entry.box && it.typed.isBlank() }
+    }
+
+    /** Whether what it says is what is written, allowing for how speech is written down, as in "Hihow are you". */
+    private fun alike(shown: String, said: String): Boolean {
+        fun squash(text: String) = text.lowercase().filter(Char::isLetterOrDigit)
+        val a = squash(shown)
+        val b = squash(said)
+        if (a.isEmpty() || b.isEmpty()) return false
+        if (a == b || minOf(a.length, b.length) >= 5 && (a in b || b in a)) return true
+        val pairs = a.zipWithNext().toMutableList()
+        val other = b.zipWithNext()
+        val total = pairs.size + other.size
+        return total > 0 && other.count { pairs.remove(it) } * 2 >= total * 0.6
+    }
+
+    private val CLAIM = Regex("""\bI(?:'ve| have) (?:now |just |already |also )*(typed|written|put|entered|added)\b(.*)""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val QUOTED = Regex("[\"\u201c]([^\"\u201d]+)[\"\u201d]")
+
+    /** Whether enough of it has been said to know what it says it has typed. */
+    fun claimIsWhole(said: String): Boolean {
+        val rest = CLAIM.find(said.replace('\u2019', '\''))?.groupValues?.get(2) ?: return false
+        return QUOTED.containsMatchIn(rest) || rest.none { it == '"' || it == '\u201c' } && Regex("[.!?]").containsMatchIn(rest)
+    }
+
+    /** Whether there is somewhere on the screen to write a message, and not only to search or give an address. */
+    fun canWrite(boxes: List<Box>): Boolean = boxes.any { WRITING.containsMatchIn(it.name) && !NOT_NEEDED.containsMatchIn(it.name) }
+
+    private val WRITING = Regex("""\b(message|subject|compose|reply|comment|caption|note)\b""", RegexOption.IGNORE_CASE)
 
     /** Every box with nothing in it that she would be expected to fill in. */
     fun stillEmpty(boxes: List<Box>): List<String> =

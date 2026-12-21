@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sue</title>
+<style>
+body{font:20px sans-serif;margin:0} header{padding:16px;background:#eef} p{background:#efe;margin:12px;padding:12px;width:50%}
+footer{display:flex;padding:12px} input{font:20px sans-serif;flex:1;padding:12px} button{font:20px sans-serif;margin-left:12px}
+</style></head><body>
+<!-- A chat with somewhere to write. With ?loses on the end, the first thing typed vanishes a moment later. -->
+<header><b>Sue</b></header>
+<div id="chat"><p>Hello, are you watching anything good?</p></div>
+<footer><input id="box" placeholder="Message"><button id="send">Send</button></footer>
+<script>
+const box = document.getElementById('box')
+let loses = location.search === '?loses'
+box.addEventListener('input', () => {
+  if (loses) { loses = false; setTimeout(() => { box.value = '' }, 1500) }
+})
+document.getElementById('send').onclick = () => {
+  if (!box.value) return
+  const said = document.createElement('p')
+  said.textContent = box.value + ' (sent)'
+  document.getElementById('chat').append(said)
+  box.value = ''
+}
+</script></body></html>
