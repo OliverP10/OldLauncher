@@ -5,7 +5,8 @@ object HelperRules {
     private val risky = Regex(
         """\b(send|delete|remove|bin|trash|discard|pay|buy|purchase|order|checkout|install|uninstall|allow|accept|agree|""" +
             """confirm|call|dial|answer|decline|sign out|log out|logout|reset|erase|format|block|report|unsubscribe|sos|""" +
-            """subscribe|forward|reply all|share|post(?! office)|publish|transfer|donate|book|submit|clear|empty|bid)\b""",
+            """subscribe|forward|reply all|share|post(?! office)|publish|transfer|donate|book|submit|clear|empty|bid|bet|""" +
+            """upgrade|renew|top up|withdraw|start (your |my )?(free )?trial|free trial|try (it )?(for )?free|join now)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -21,6 +22,9 @@ object HelperRules {
         if (found != null && (found.range.first == 0 || words.count { it == ' ' } < SHORT_LABEL)) return true
         return isJustOk(label) && around.any { it.contains('?') && risky.containsMatchIn(it) }
     }
+
+    /** A tab in Chrome that isn't the one open, which it calls "BBC News, Selected Tab". */
+    fun isOtherTab(label: String): Boolean = label.endsWith(", Tab")
 
     /** Buttons that only agree to whatever was asked. */
     fun isJustOk(label: String): Boolean = JUST_OK.matches(plain(label))
@@ -238,13 +242,41 @@ object HelperRules {
     private val LOOK_UP = Regex("""\b(look(ed|ing)? (it|that|this|them)? ?up|look (it|that|this) up|look up|search(ed|ing)?( for)?|google|find out|on (the )?(internet|web|google)|online)\b""")
     private val DONT_LOOK_UP = Regex("""\b(don't|do not|not|no need to|without|stop) (\w+ ){0,2}(look|search|google)""")
 
+    /** "It's to 07700 900123" is easily heard as "207700 900123", so a UK mobile number with a 2 in front loses it. */
+    fun heardNumber(to: String): String =
+        if (to.none { it.isLetter() || it == '+' }) STRAY_TWO.matchEntire(to.filter { it.isDigit() })?.groupValues?.get(1) ?: to else to
+
+    private val STRAY_TWO = Regex("""2(07\d{9})""")
+
+    /** Whether it said that a message has gone, rather than that it hasn't yet, or asking about it. */
+    fun saysSent(said: String): Boolean = Regex("[^.!?]+[.!?]*").findAll(said.lowercase().replace('\u2019', '\'')).map { it.value }
+        .any { SENT.containsMatchIn(it) && !it.trimEnd().endsWith("?") && !NOT_SENT.containsMatchIn(it) }
+
+    private val SENT = Regex(
+        """\b(i've|i have) (just |now |also |already )*sent\b|\b(has|have|it's|that's) (just |now |also |already |all )*been (successfully |now )*sent\b|\b(is|it's|that's|was) (now |all |already )*sent\b|\b(has|it's|that's) (now |just |already )*gone (off|through|to)\b|\b(message|email|text) sent\b|\b(message|email|text) has (now |just |all )*gone\b""",
+    )
+    private val NOT_SENT = Regex("""\b(not|hasn't|haven't|isn't|wasn't|once|when|after|until|before|if|unless|as soon as)\b""")
+
+    /** Whether it ended by saying that something she wants can't be found, rather than having found it since. */
+    fun saysNotThere(said: String): Boolean {
+        val sentences = Regex("[^.!?\\n]+[.!?]*").findAll(said.lowercase().replace('\u2019', '\'')).map { it.value }.filter { it.isNotBlank() }.toList()
+        val last = sentences.indexOfLast { NOT_THERE.containsMatchIn(it) }
+        return last >= 0 && sentences.drop(last).none { FOUND.containsMatchIn(it) }
+    }
+
+    private val FOUND = Regex("""\b(found (it|one|some|the|a|them)|here (it|they) (is|are)|there (it|they) (is|are)|here is|here's|right there)\b""")
+
+    private val NOT_THERE = Regex(
+        """\b(can't|cannot|couldn't|could not|don't|do not|didn't|did not|haven't|unable to) (\w+ )?(see|seen|find|found|spot|spotted)\b|\bthere (isn't|aren't|wasn't|weren't|(is|are|was|were) (no|not|none|nothing))\b|\b(isn't|aren't|not) (here|there|in (this|the) (chat|page|list))\b|\bno (?!problem|worries|need|rush|hurry)(\w+ ){0,2}\w+s\b|\b(none|nothing)\b|\b(only|just) (\w+ )?(text|words|writing|messages|notes)\b""",
+    )
+
     /** Whether the last thing it said was that it is about to do something, as in "I'll scroll up to check", so it had better do it. */
     fun saysItWill(said: String): Boolean {
         val last = Regex("[^.!?]+[.!?]*\\s*$").find(said.lowercase().replace('\u2019', '\''))?.value?.trim() ?: return false
         return WILL_DO.containsMatchIn(last) && !last.endsWith("?") && !NOT_YET.containsMatchIn(last)
     }
 
-    private val WILL_DO = Regex("""\b(i'll|i will|let me|i'm going to|i am going to) (just |now |quickly |also )*(scroll|look|check|search|find|open|go|try|see|have a|take a)\b""")
+    private val WILL_DO = Regex("""\b(i'll|i will|let me|let's|i'm going to|i am going to) (just |now |quickly |also )*(scroll|look|check|search|find|open|go|try|see|have a|take a)\b""")
     private val NOT_YET = Regex("""\b(when|once|if|after|until|unless|as soon as|whenever)\b""")
 
     /** Whether it is offering to press or type something for her, which it mustn't once she has chosen to be guided. */

@@ -17,6 +17,9 @@ object HelperChecks {
 
     private val PROMPT = Regex("""((type|write|enter) )?(a |your |here )?(message|text message|reply|caption|comment|search)( here)?(…|\.\.\.)?|compose( an?| your)? (email|message)""", RegexOption.IGNORE_CASE)
 
+    /** Whether a browser's page is missing from what can be read, going by how far down everything is: only its own bars are left. */
+    fun pageMissing(middles: List<Int>, height: Int) = middles.none { it in height / 5..height * 4 / 5 }
+
     /** Who an email is already going to. Once chosen, a person leaves the To box and is shown beside it instead. */
     fun recipients(words: Collection<String>): String? =
         words.firstNotNullOfOrNull { RECIPIENTS.matchEntire(it.trim())?.groupValues?.get(1)?.trim(' ', ',')?.takeIf(String::isNotBlank) }
@@ -173,8 +176,15 @@ object HelperChecks {
     }
 
     /** Whether what it says is what is written, allowing for how speech is written down, as in "Hihow are you". */
-    private fun alike(shown: String, said: String): Boolean {
-        fun squash(text: String) = text.lowercase().filter(Char::isLetterOrDigit)
+    /** The same but for capitals, spaces and full stops. */
+    fun isSame(shown: String, said: String): Boolean = squash(shown).let { it.isNotEmpty() && it == squash(said) }
+
+    /** Whether [typed] is the start of what she [said], with some still to go. */
+    fun isStartOf(typed: String, said: String): Boolean = squash(typed).let { it.isNotEmpty() && it != squash(said) && squash(said).startsWith(it) }
+
+    private fun squash(text: String) = text.lowercase().filter(Char::isLetterOrDigit)
+
+    fun alike(shown: String, said: String): Boolean {
         val a = squash(shown)
         val b = squash(said)
         if (a.isEmpty() || b.isEmpty()) return false
@@ -246,6 +256,8 @@ class BoxWatch(val name: String, private val before: String, focusBefore: String
         private set
     private var accepted = false
     private var text = before
+    /** What she said she would type, if she has. Once it is all there she has finished. */
+    var expected: String? = null
     private var changedAt = 0L
     private var told = before
     private var pressed = false
@@ -291,7 +303,7 @@ class BoxWatch(val name: String, private val before: String, focusBefore: String
         if (text != told) {
             if (text.isBlank()) told = text
             // Going on to another box means she has finished with this one.
-            else if (now - changedAt >= (if (LOOKS_DONE.containsMatchIn(text.trim())) SHORTER_PAUSE_MS else PAUSE_MS) || (focus != null && focus != name && now - changedAt >= SHORT_PAUSE_MS)) {
+            else if (now - changedAt >= (if (expected?.let { HelperChecks.isSame(text, it) } == true) SHORT_PAUSE_MS else if (LOOKS_DONE.containsMatchIn(text.trim())) SHORTER_PAUSE_MS else PAUSE_MS) || (focus != null && focus != name && now - changedAt >= SHORT_PAUSE_MS)) {
                 told = text
                 return BoxNews.Typed(text, accepted)
             }

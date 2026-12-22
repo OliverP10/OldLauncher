@@ -21,29 +21,30 @@ All apps is always last on the page. Let it be moved like any other tile.
 - Anyone who has it turned on keeps it, at the end where it is now, until they move it.
 - The voice helper looks for it at the end of the page, so its directions need changing too.
 
-## Voice helper: stay on track in long conversations
+## Voice helper: what is left of staying on track
 
-After ten minutes or so it gets lost in complicated jobs. Every look at the screen stays in the conversation, which
-reached about 100,000 tokens a reply in the 17:25 test on 21 December. Past a limit, the oldest part is dropped, and
-with it what she asked for and how she wanted it done.
+The app now runs emails, WhatsApps and texts itself, starts a new conversation once a job is over, and practice jobs can
+be run several times over. Still worth doing:
 
-- **The job with every step:** put a line in each tool answer saying the job, what is done and what is next, such as
-  "Email Sue about lunch. Done: To, Subject. Next: the message." The app already keeps the job and its steps, but only
-  shows them at finish_job.
-- **Smaller screens:** leave out the browser's tabs and toolbar, which come with every screen, and send only what has
-  changed since the last look.
-- **A fresh start for each job:** once a job is finished, start a new conversation with a short note of what has been
-  going on, so it never grows long enough to lose the start.
-- **Test it:** a practice session of several jobs one after another, as none of the jobs in tools/helper_jobs.py is long.
+- **More everyday jobs run by the app:** finding a photo, setting an alarm or reading out the newest message could work
+  the way `Errand.kt` does, going by the screen for what comes next. Pick them by what she really asks for.
+- **Send only what has changed on the screen:** most of what is sent each time she presses something is the same as the
+  time before.
+- **A careful model plans, the voice model talks:** for jobs the app doesn't run itself, the text model that helps when
+  it is stuck (`HelperThinker`) works out each step, and the live model only says it.
 
-## Voice helper: depend less on the model getting it right
+## Voice helper: more tests with real sound
 
-Most of the app's checks are there to catch Gemini saying it has done what it hasn't, or asking what it has already
-been told. They go by wording, so a new way of saying it gets past them.
+`python tools/helper_jobs.py --voice` says her words in one clear Windows voice. It hears those well, but that can't
+show how it copes with an older voice, or takes the television for hers.
 
-- **The app runs the everyday jobs:** for sending an email or a WhatsApp, the app goes through the steps itself: finds
-  each box, rings it and checks it. Gemini only talks and supplies the words.
-- **A careful model plans, the voice model talks:** for longer jobs, the text model that helps when it is stuck
-  (HelperThinker) works out each step, and the live model only says it.
-- **Run each practice job several times:** one pass hides something that goes wrong one time in five. Count how often
-  each one passes, so a change can be seen to help.
+- Try a few voices, some slow and with pauses, and with a television in the background.
+- When she stops between sentences it can start to answer, then stop as she goes on. Try longer and shorter pauses
+  before it answers. It waits 0.9 seconds now, and Google suggests 0.5 to 0.8.
+
+## Voice helper: learn from what goes wrong
+
+- Keep a short list on the tablet of when it got lost, was cut short, or she gave up, with no words from her messages,
+  shown in Carer settings. That says what to fix next better than guessing does.
+- Let the carer write down a job in a few steps, such as "to see the grandchildren's photos, open WhatsApp and press
+  Family", for the helper to follow.
