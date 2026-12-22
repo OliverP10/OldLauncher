@@ -62,7 +62,7 @@ class Media(private val context: Context) {
 
     fun playOrPause(playing: Boolean) = press(if (playing) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY)
     fun next() = press(KeyEvent.KEYCODE_MEDIA_NEXT)
-    fun back() = press(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+    fun previous() = press(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
 
     /** As the buttons on a pair of headphones do. Android passes it to whichever app is playing, or played last. */
     private fun press(key: Int) {

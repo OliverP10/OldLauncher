@@ -105,7 +105,7 @@ fun AddMenuScreen(config: Config, open: (Page) -> Unit, onBack: () -> Unit) {
             open(Page.AddWidget(forButton = true))
         })
         if (config.items.none { it is MediaButtons }) {
-            SettingRow("Play and pause buttons", "Big Back, Play and Next buttons for music, the radio or a podcast", onClick = {
+            SettingRow("Play and pause buttons", "Big Previous, Play and Next buttons for music, the radio or a podcast", onClick = {
                 val media = MediaButtons()
                 store.update { it.with(media) }
                 open(Page.Edit(media))

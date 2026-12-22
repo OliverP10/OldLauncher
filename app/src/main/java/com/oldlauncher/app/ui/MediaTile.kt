@@ -50,7 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-/** Big Back, Play or Pause, and Next buttons for whatever is playing, with its name when that has been allowed. */
+/** Big Previous, Play or Pause, and Next buttons for whatever is playing, with its name when that has been allowed. */
 @Composable
 fun MediaTile(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -92,7 +92,7 @@ fun MediaTile(modifier: Modifier = Modifier) {
             val buttons = @Composable { fill: Modifier ->
                 Row(fill, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     val button = Modifier.weight(1f).heightIn(max = 160.dp).fillMaxHeight()
-                    MediaButton("Back", R.drawable.ic_media_back, button) { press(media::back) }
+                    MediaButton("Previous", R.drawable.ic_media_previous, button) { press(media::previous) }
                     if (now.playing) MediaButton("Pause", R.drawable.ic_media_pause, button, ::playOrPause)
                     else MediaButton("Play", R.drawable.ic_media_play, button, ::playOrPause)
                     MediaButton("Next", R.drawable.ic_media_next, button) { press(media::next) }

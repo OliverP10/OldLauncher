@@ -104,7 +104,7 @@ data class Controls(
     override fun resized(columns: Int, rows: Int) = copy(columns = columns, rows = rows)
 }
 
-/** Big Back, Play and Next buttons for whatever is playing. There is only ever one set. */
+/** Big Previous, Play and Next buttons for whatever is playing. There is only ever one set. */
 data class MediaButtons(override val columns: Int = 3, override val rows: Int = 1) : Sized {
     override val id get() = "media"
     override val minColumns get() = 2
