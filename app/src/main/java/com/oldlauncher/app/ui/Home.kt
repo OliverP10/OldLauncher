@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.oldlauncher.app.AllApps
 import com.oldlauncher.app.AppEntry
 import com.oldlauncher.app.AppLink
 import com.oldlauncher.app.BatteryAlert
@@ -237,15 +238,6 @@ fun HomeScreen(
                             onOpen = onEditItem,
                             onRemove = { removing = it },
                         ),
-                        last = if (!config.showAllApps || arranging) null else ({
-                            Tile(onAllApps, "All apps", config.iconScale) {
-                                Icon(
-                                    painterResource(R.drawable.ic_apps), contentDescription = null,
-                                    modifier = Modifier.fillMaxHeight(0.8f).aspectRatio(1f),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }),
                     ) { item ->
                         when (item) {
                             is Person -> Tile({ onPerson(item) }, item.name, config.iconScale) {
@@ -270,6 +262,13 @@ fun HomeScreen(
                                         )
                                     }
                                 }
+                            }
+                            AllApps -> Tile(onAllApps, "All apps", config.iconScale) {
+                                Icon(
+                                    painterResource(R.drawable.ic_apps), contentDescription = null,
+                                    modifier = Modifier.fillMaxHeight(0.8f).aspectRatio(1f),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
                             }
                             is WebLink -> Tile({ onLink(item) }, item.name, config.iconScale) {
                                 Picture(item.photo, null, Modifier.fillMaxHeight().aspectRatio(1f), item.icon)

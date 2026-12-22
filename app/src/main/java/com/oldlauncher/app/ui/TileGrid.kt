@@ -87,7 +87,7 @@ val HomeItem.span: Span get() = if (this is Sized && canResize) Span(columns, ro
 
 /**
  * Places tiles and widgets on a grid that is as many tiles wide as the screen allows. [outlined] is the id of one
- * that is being changed, which is also kept in view. [last] is an extra tile after everything else, which can't move.
+ * that is being changed, which is also kept in view.
  */
 @Composable
 fun TileGrid(
@@ -98,28 +98,25 @@ fun TileGrid(
     pins: Map<String, Corner> = emptyMap(),
     outlined: String?,
     arranging: Arranging?,
-    last: (@Composable () -> Unit)? = null,
     content: @Composable (HomeItem) -> Unit,
 ) {
-    val hasLast = last != null
     val corners = remember(items, pins) { items.map { pins[it.id] } }
-    val cells: List<Cell> = remember(items, columns, hasLast, corners) {
-        placeInGrid(items.map { it.span } + listOfNotNull(Span(1, 1).takeIf { hasLast }), columns, corners)
+    val cells: List<Cell> = remember(items, columns, corners) {
+        placeInGrid(items.map { it.span }, columns, corners)
     }
     val moves = remember(cells, arranging != null) {
         if (arranging == null) return@remember null
-        val itemCells = cells.take(items.size)
-        val spans = itemCells.map { it.span }
+        val spans = cells.map { it.span }
         // Pinned ones stay in their corner, and nothing else can be moved onto them.
         fun free(to: Int?) = to?.takeIf { corners[it] == null }
-        itemCells.mapIndexed { i, cell ->
+        cells.mapIndexed { i, cell ->
             if (corners[i] != null) Moves(null, null, null, null, pinned = true)
             else Moves(
                 left = nextMove(spans, columns, i, -1, corners),
                 right = nextMove(spans, columns, i, 1, corners),
-                up = free(dropIndex(itemCells, i, cell.column, cell.row - 1)),
-                down = if (i == itemCells.lastIndex) null
-                else free(dropIndex(itemCells, i, cell.column, cell.row + cell.span.rows)),
+                up = free(dropIndex(cells, i, cell.column, cell.row - 1)),
+                down = if (i == cells.lastIndex) null
+                else free(dropIndex(cells, i, cell.column, cell.row + cell.span.rows)),
             )
         }
     }
@@ -159,7 +156,6 @@ fun TileGrid(
                     }
                 }
             }
-            if (last != null) Box(propagateMinConstraints = true) { last() }
         },
     ) { measurables, constraints ->
         val width = (constraints.maxWidth - gap * (columns - 1)) / columns

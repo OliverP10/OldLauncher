@@ -9,6 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.oldlauncher.app.AllApps
 import com.oldlauncher.app.R
 import com.oldlauncher.app.WhatsAppHelper
 import com.oldlauncher.app.helper.BigNavBar
@@ -201,8 +202,8 @@ private fun AllAppsSettings(config: Config, apps: List<AppEntry>, onBack: () -> 
     val store = LocalContext.current.app.store
     ScrollScreen("All apps list", onBack) {
         SwitchRow(
-            "Show an All apps button", config.showAllApps, "It goes at the bottom of the home page",
-        ) { on -> store.update { it.copy(showAllApps = on) } }
+            "Show an All apps button", config.showAllApps, "It starts at the end of the home page. Edit the home page to move it",
+        ) { on -> store.update { if (on) it.with(AllApps) else it.without(AllApps.id) } }
         if (config.showAllApps) {
             Heading("Apps in the list")
             apps.distinctBy { it.packageName }.forEach { app ->
