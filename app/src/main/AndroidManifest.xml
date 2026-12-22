@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- For the voice helper to set an alarm when she asks for one. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- To fetch the icons of web pages put on the home page, and for the voice helper to talk to Gemini. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- For the brightness buttons. The carer allows it on a page of Android's settings. -->
@@ -48,6 +50,9 @@
         </intent>
         <intent>
             <action android:name="android.settings.SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
         </intent>
     </queries>
 

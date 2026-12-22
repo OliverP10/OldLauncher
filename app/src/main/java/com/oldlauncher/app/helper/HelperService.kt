@@ -189,6 +189,7 @@ class HelperService : Service(), HelperHost {
             canSee = canSee,
             today = DateFormat.format("EEEE d MMMM yyyy, h:mm a", Date()).toString(),
             bigButtons = config.bigNavBar && BigNavBar.isThreeButton(this),
+            jobs = config.helperJobs,
         )
         val way = if (afresh) null else offeredFor()
         val setup = LiveProtocol.setup(attempt.model, system, config.helperVoice, tools.declarations(canSee, way), if (afresh) null else handle, attempt.search)
@@ -196,6 +197,7 @@ class HelperService : Service(), HelperHost {
         if (afresh) spare = Spare(next) else {
             dropSpare()
             offered = way
+            tools.forgetGiven()
             session = next
             ready = false
         }
@@ -273,6 +275,7 @@ class HelperService : Service(), HelperHost {
             handle = mine.handle
             offered = null
             inMind = 0
+            tools.forgetGiven()
             old?.close()
             Log.i(TAG, "Fresh conversation")
             session?.send(LiveProtocol.note(HelperPrompt.carryOn(synchronized(talk) { talk.joinToString("\n") }), reply = false))
@@ -410,6 +413,7 @@ class HelperService : Service(), HelperHost {
                     tell("further", HelperPrompt.lookFurther(tools.moreThatWay.orEmpty()), afterSpeaking = false)
                 } else if (!toldNotDone && !leaving && !garbled && !unreadable && HelperRules.saysItWill(said)) {
                     Log.i(TAG, "Said it would do something and stopped")
+                    trouble(Trouble.NOT_DONE)
                     toldNotDone = true
                     tell("promise", HelperPrompt.NOT_DONE, afterSpeaking = false)
                 }
@@ -479,6 +483,7 @@ class HelperService : Service(), HelperHost {
     private fun reconnect(key: String, dropped: Boolean = true) {
         if (finishing) return
         resumeAfterDrop = dropped
+        if (dropped) trouble(Trouble.DROPPED)
         if (++reconnects > MAX_RECONNECTS) {
             return fail("lost the connection", "Sorry, the helper has lost its connection. Please try again later.")
         }
@@ -518,6 +523,7 @@ class HelperService : Service(), HelperHost {
         val asker = session
         val job = scope.launch {
             val answers = oneAtATime.withLock {
+                tools.startTelling()
                 calls.map { call ->
                     Log.i(TAG, "Tool ${call.name} ${call.args}")
                     val result = if (call in repeats) JSONObject().put("result", "Not done again: you had already asked for this. Go by the answer you got to that.")
@@ -560,8 +566,10 @@ class HelperService : Service(), HelperHost {
             if (!isActive) return@launch
             matchTools()
             // A new connection didn't ask for this, and would be closed for answering before it was ready.
-            if (session === asker) session?.send(LiveProtocol.toolResponses(answers, silent))
-            else tell("done", "[App: What you had asked for before the connection dropped has been done: ${HelperRules.clip(answers.joinToString { (call, result) -> "${call.name}: ${result.optString("result").ifEmpty { result.optString("error") }}" }, 600)}]")
+            if (session === asker) {
+                session?.send(LiveProtocol.toolResponses(answers, silent))
+                tools.hasTold()
+            } else tell("done", "[App: What you had asked for before the connection dropped has been done: ${HelperRules.clip(answers.joinToString { (call, result) -> "${call.name}: ${result.optString("result").ifEmpty { result.optString("error") }}" }, 600)}]")
         }
         calls.forEach { toolJobs[it.id] = job }
         job.invokeOnCompletion {
@@ -714,6 +722,7 @@ class HelperService : Service(), HelperHost {
         telling = scope.launch {
             while (!ready || toolJobs.isNotEmpty() || (afterSpeaking && audio.speaking) || aboutToReply()) delay(200)
             val waiting = synchronized(untold) { untold.toMap() }
+            tools.startTelling()
             val silently = waiting.isNotEmpty() && SILENT.containsAll(waiting.keys)
             // Cut off here by newer news, all of it is worked out again.
             val notes = waiting.values.mapNotNull { it() }.joinToString("\n")
@@ -722,7 +731,10 @@ class HelperService : Service(), HelperHost {
             matchTools()
             // She has heard it already, so whatever it says as it adds the ring or moves the page needn't be heard.
             if (waiting.isNotEmpty()) muted = silently
-            if (notes.isNotEmpty()) session?.send(LiveProtocol.note(notes, reply = true))
+            if (notes.isNotEmpty()) session?.let {
+                it.send(LiveProtocol.note(notes, reply = true))
+                tools.hasTold()
+            }
         }
     }
 
@@ -782,6 +794,7 @@ class HelperService : Service(), HelperHost {
             val boxes = eyes.read().boxes
             if (!HelperChecks.claimsWhatIsNotThere(said, boxes, tools.entries) || toolJobs.isNotEmpty() || leaving) return@launch
             Log.i(TAG, "Said it had typed something that isn't there: cut short")
+            trouble(Trouble.NOT_TYPED, tools.errand?.kind?.called)
             claimsCut++
             if (turnWords.isEmpty()) tell("typed", HelperPrompt.NOT_TYPED, afterSpeaking = false) else cutReplyShort(HelperPrompt.NOT_TYPED)
         }
@@ -791,6 +804,7 @@ class HelperService : Service(), HelperHost {
     private fun checkItIsSent() {
         if (claimsCut >= MAX_CLAIMS_CUT || garbled || leaving || toolJobs.isNotEmpty() || !tools.isUnsent || !HelperRules.saysSent(turnWords.toString())) return
         Log.i(TAG, "Said it had sent something that hasn't gone: cut short")
+        trouble(Trouble.NOT_SENT, tools.errand?.kind?.called)
         claimsCut++
         cutReplyShort(HelperPrompt.NOT_SENT)
     }
@@ -815,7 +829,10 @@ class HelperService : Service(), HelperHost {
         return false
     }
 
-    override suspend fun think(question: String, jpeg: ByteArray?): String? = thinker?.nextStep(question, jpeg)
+    override suspend fun think(question: String, jpeg: ByteArray?, plan: Boolean): String? =
+        if (plan) thinker?.plan(question) else thinker?.nextStep(question, jpeg)
+
+    override fun trouble(what: Trouble, during: String?) = app.store.noteTrouble(what, during, System.currentTimeMillis())
 
     /** Acts on what she has just said once it is all in. Stops as soon as she asks, whatever Gemini makes of it: a stray sound could have it chatting on instead. */
     private fun heardHer() {
@@ -897,6 +914,7 @@ class HelperService : Service(), HelperHost {
         if (Helper.service === this) Helper.service = null
         if (everReady) offTone()
         scope.cancel()
+        tools.close()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -904,6 +922,7 @@ class HelperService : Service(), HelperHost {
     /** Says what went wrong out loud, with Android's own voice, as Gemini isn't there to. */
     private fun fail(why: String, say: String) {
         Log.w(TAG, "Couldn't help: $why")
+        trouble(Trouble.NO_START)
         val context = applicationContext
         var tts: TextToSpeech? = null
         tts = TextToSpeech(context) { status ->
@@ -970,9 +989,9 @@ class HelperService : Service(), HelperHost {
         /** The longest it is waited for to start answering before being told something else. */
         const val REPLY_WAIT_MS = 5000L
         const val TAG = "Helper"
-        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "do_step_for_her")
+        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "do_step_for_her", "set_alarm")
         /** Nothing is opened, pressed or pointed at until she has said whether she wants it done or to be guided. */
-        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job", "write_text", "write_message", "do_step_for_her")
+        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job", "write_text", "write_message", "do_step_for_her", "set_alarm")
         const val WORDS_TRIES = 8
         const val SCREEN_CHECK_MS = 300L
         const val CHANNEL = "helper"

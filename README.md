@@ -115,9 +115,18 @@ To build it yourself instead:
   send without it unless she wants it left, checks that what it typed went in, and says so when a press did nothing.
   If she says she has done something, it believes her. It lets her finish typing before it says anything.
 - For a longer job it notes what she wants and how it will know it is done, and checks the screen against that at the
-  end. If it gets stuck, it asks a slower Gemini model that reasons better for the next step, for seven seconds at most.
+  end. While she is being talked to, a slower Gemini model that reasons better works out the steps for it to follow, so
+  nobody waits for that. If it gets stuck, it asks the same model for the next step, for seven seconds at most.
 - Once a job is finished and the conversation has grown long, it moves to a new one behind the scenes, with a short note
   of what was said last. That keeps it from slowing down or losing its way.
+- After something is pressed, it is sent only what has changed on the screen, with the whole of it now and then.
+- It can set an alarm, and opens the clock so she can see it there. If she is being guided, she sets it herself. It
+  checks the time against what she said, and asks again if it differs. An alarm for a day later in the week can only be
+  set to ring every week, so it tells her that it will.
+- Jobs to follow, in Carer settings, are for writing down how something is done on her tablet, one step to a line, such
+  as opening WhatsApp and pressing Family to see the grandchildren's photos. It goes by those rather than working it out.
+- What has gone wrong lately is listed in Carer settings: when it got lost or stuck, was corrected, lost its connection
+  or a job was given up. It has the time and the sort of job, and never anything that was said or written.
 - It can make the sound louder, the screen brighter or the writing bigger when she says she can't hear or see. The last
   two need "Modify system settings" allowed, as the brightness buttons do.
 - It can write a text message and open it ready to send, for a number or someone on her home screen.

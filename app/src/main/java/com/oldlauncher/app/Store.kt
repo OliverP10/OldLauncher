@@ -3,6 +3,8 @@ package com.oldlauncher.app
 import android.content.Context
 import android.util.Log
 import androidx.core.content.edit
+import com.oldlauncher.app.helper.Trouble
+import com.oldlauncher.app.helper.TroubleNote
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,6 +63,24 @@ class Store(context: Context) {
 
     fun noteHelperRefused(name: String, at: Long) =
         prefs.edit { putString("helperRefused", JSONObject(helperRefused + (name to at)).toString()) }
+
+    private val _troubles = MutableStateFlow(
+        runCatching { TroubleNote.fromJson(prefs.getString("helperTroubles", null) ?: "[]") }.getOrDefault(emptyList()),
+    )
+
+    /** What has gone wrong with the voice helper lately, oldest first. */
+    val troubles: StateFlow<List<TroubleNote>> = _troubles.asStateFlow()
+
+    @Synchronized
+    fun noteTrouble(what: Trouble, during: String?, at: Long) = keepTroubles(TroubleNote.added(_troubles.value, TroubleNote(what, during, at)))
+
+    @Synchronized
+    fun clearTroubles() = keepTroubles(emptyList())
+
+    private fun keepTroubles(notes: List<TroubleNote>) {
+        _troubles.value = notes
+        prefs.edit { putString("helperTroubles", TroubleNote.toJson(notes)) }
+    }
 
     @Synchronized
     fun update(change: (Config) -> Config) {
