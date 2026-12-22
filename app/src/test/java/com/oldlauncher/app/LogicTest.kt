@@ -43,10 +43,10 @@ class LogicTest {
     @Test fun configSurvivesSaving() {
         val config = Config(
             items = listOf(mary, AppLink("a/b"), news, clock, Controls(place = ControlsPlace.TOP, columns = 3, rows = 2), tom,
-                live, unnamed,
+                live, AllApps, unnamed,
             ),
             hiddenPackages = setOf("x"),
-            showAllApps = true, sosPersonId = "1", sosMethod = Method.WHATSAPP_MESSAGE, sosMessage = "Help \"now\"\n",
+            sosPersonId = "1", sosMethod = Method.WHATSAPP_MESSAGE, sosMessage = "Help \"now\"\n",
             sosAutoSend = true,
             batteryThreshold = 30, textScale = 1.4f, iconScale = 1.25f, dark = true, lowestBrightness = 3, lowestVolume = 40,
             loudCalls = false,
@@ -65,6 +65,21 @@ class LogicTest {
         assertEquals(Method.PHONE, config.sosMethod)
         assertTrue(config.dark)
         assertFalse(config.showAllApps)
+    }
+
+    @Test fun allAppsStaysAtTheEndUntilItIsMoved() {
+        // From when it was a setting.
+        val old = Config.fromJson("""{"items":[{"type":"app","id":"a/b"}],"showAllApps":true}""")
+        assertEquals(listOf(AppLink("a/b"), AllApps), old.items)
+        assertEquals(old, Config.fromJson(old.toJson()))
+        val off = Config.fromJson("""{"items":[{"type":"app","id":"a/b"}],"showAllApps":false}""")
+        assertEquals(listOf(AppLink("a/b")), off.items)
+        // New things go before it, as they always have, but not once it has been moved.
+        assertEquals(listOf(AppLink("a/b"), mary, AllApps), old.with(mary).items)
+        val moved = old.withMoved(AllApps.id, "a/b")
+        assertEquals(listOf(AllApps, AppLink("a/b"), mary), moved.with(mary).items)
+        assertFalse(old.without(AllApps.id).showAllApps)
+        assertFalse(Config.fromJson(old.without(AllApps.id).toJson()).showAllApps)
     }
 
     @Test fun removingAPersonRemovesThemFromSos() {

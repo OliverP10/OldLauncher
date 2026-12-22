@@ -106,6 +106,11 @@ data class Controls(
 
 const val CONTROLS_ID = "controls"
 
+/** Opens the list of every app. There is only ever one, and it can go anywhere on the page. */
+data object AllApps : HomeItem {
+    override val id = "allApps"
+}
+
 /** Wider than any page, so it is narrowed to the page's full width. */
 const val FULL_WIDTH = 99
 
@@ -125,7 +130,6 @@ const val DEFAULT_SOS_MESSAGE = "This is an SOS. I need help. Please call me or 
 data class Config(
     /** The home page, from top to bottom. */
     val items: List<HomeItem> = emptyList(),
-    val showAllApps: Boolean = false,
     /** Packages left out of the All apps list. */
     val hiddenPackages: Set<String> = emptySet(),
     val sosPersonId: String? = null,
@@ -159,10 +163,14 @@ data class Config(
     val people: List<Person> get() = items.filterIsInstance<Person>()
     val sosPerson: Person? get() = people.find { it.id == sosPersonId }
 
-    /** Replaces the item with the same id, or adds it to the end of the page. */
-    fun with(item: HomeItem): Config =
-        if (items.any { it.id == item.id }) copy(items = items.map { if (it.id == item.id) item else it })
-        else copy(items = items + item)
+    val showAllApps: Boolean get() = AllApps in items
+
+    /** Replaces the item with the same id, or adds it to the end of the page. All apps stays last if it was, as it always used to be. */
+    fun with(item: HomeItem): Config = when {
+        items.any { it.id == item.id } -> copy(items = items.map { if (it.id == item.id) item else it })
+        items.lastOrNull() == AllApps -> copy(items = items.dropLast(1) + item + AllApps)
+        else -> copy(items = items + item)
+    }
 
     fun without(id: String): Config = copy(
         items = items.filterNot { it.id == id }, sosPersonId = sosPersonId.takeIf { it != id }, pins = pins - id,
@@ -206,10 +214,12 @@ data class Config(
             val o = JSONObject(text)
             val d = Config()
             val saved = o.optJSONArray("items")
+            val items = saved?.objects()?.mapNotNull(::itemFromJson) ?: firstVersionItems(o)
+            // It used to be a setting, with the button always at the end. The first version always had it, but it is
+            // now optional and off to begin with. It is still saved, for if an older version is put back.
+            val hadAllApps = saved != null && AllApps !in items && o.optBoolean("showAllApps")
             return Config(
-                items = saved?.objects()?.mapNotNull(::itemFromJson) ?: firstVersionItems(o),
-                // The first version always had this list. It is now optional, and off to begin with.
-                showAllApps = if (saved == null) d.showAllApps else o.optBoolean("showAllApps", d.showAllApps),
+                items = if (hadAllApps) items + AllApps else items,
                 hiddenPackages = o.optJSONArray("hiddenPackages").strings().toSet(),
                 sosPersonId = o.stringOrNull("sosPersonId") ?: o.stringOrNull("sosCallId"),
                 sosMethod = methodOf(o.optString("sosMethod"), if (o.has("sosCallId")) Method.PHONE else d.sosMethod),
@@ -245,6 +255,7 @@ data class Config(
                 is Person -> put("type", "person").put("name", item.name).put("number", item.number)
                     .putOpt("photo", item.photo).put("method", item.method.name)
                 is AppLink -> put("type", "app")
+                AllApps -> put("type", "allApps")
                 is WebLink -> put("type", "link").put("name", item.name).put("url", item.url)
                     .putOpt("photo", item.photo).putOpt("icon", item.icon)
                 is Widget -> put("type", "widget").put("widgetId", item.widgetId)
@@ -260,6 +271,7 @@ data class Config(
         private fun itemFromJson(o: JSONObject): HomeItem? = when (o.optString("type")) {
             "person" -> personFromJson(o)
             "app" -> AppLink(o.getString("id"))
+            "allApps" -> AllApps
             "link" -> WebLink(
                 o.getString("id"), o.getString("name"), o.getString("url"),
                 o.stringOrNull("photo"), o.stringOrNull("icon"),

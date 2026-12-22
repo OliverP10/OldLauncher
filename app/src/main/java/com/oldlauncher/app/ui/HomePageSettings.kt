@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.oldlauncher.app.AllApps
 import com.oldlauncher.app.AppEntry
 import com.oldlauncher.app.AppLink
 import com.oldlauncher.app.Brightness
@@ -101,6 +102,12 @@ fun AddMenuScreen(config: Config, open: (Page) -> Unit, onBack: () -> Unit) {
         SettingRow("A button from a widget", "Presses one button in a widget, such as one that starts a voice chat", onClick = {
             open(Page.AddWidget(forButton = true))
         })
+        if (!config.showAllApps) {
+            SettingRow("All apps button", "Opens a list of every app on the ${context.deviceName}", onClick = {
+                store.update { it.with(AllApps) }
+                open(Page.Edit(AllApps))
+            })
+        }
         if (config.items.none { it is Controls }) {
             SettingRow("Volume and brightness buttons", "Big buttons for louder, quieter, brighter and darker", onClick = {
                 val controls = Controls(place = ControlsPlace.TILE)
@@ -119,6 +126,7 @@ fun HomeItem.title(context: Context, apps: List<AppEntry>): String = when (this)
     is Widget -> context.app.widgets.label(widgetId) ?: "Removed widget"
     is Controls -> "Volume and brightness"
     is WidgetButton -> name
+    AllApps -> "All apps"
 }
 
 @Composable
@@ -186,6 +194,11 @@ fun EditItemScreen(
         is AppLink -> ScrollScreen(item.title(context, apps), onDone) {
             PinChoice(item)
             RemoveButton(item, "this app", onDone)
+        }
+        AllApps -> ScrollScreen("All apps", onDone) {
+            Note("Choose which apps are in the list in Carer settings, All apps list.")
+            PinChoice(item)
+            RemoveButton(item, "the All apps button", onDone)
         }
         is Widget -> EditWidget(item, onResize, onDone)
         is WidgetButton -> EditWidgetButton(item, { onPickButton(item) }, onDone)

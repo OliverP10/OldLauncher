@@ -32,7 +32,8 @@ Android 8 or newer.
   hearing aids are connected, and the ringer is left alone while Do Not Disturb is on. No ringtone plays on a tablet
   left silent, so it is also taken off silent, which needs "Do Not Disturb access" allowed once. Settings ask for
   that, and can turn all of this off.
-- **All apps:** an optional tile at the end of the page that opens a list of every app.
+- **All apps:** an optional tile that opens a list of every app. It starts at the end of the page and can be moved or
+  pinned like any other.
 - **Icon size:** five sizes, in settings under Display and battery. Photos and widgets change with it.
 - **SOS button:** hold for 1.5 seconds, then a 10 second countdown that can be cancelled. It beeps when touched, then
   a recording in the voice helper's chosen voice says what is happening and to press to cancel, or it beeps each
