@@ -176,6 +176,28 @@ object HelperChecks {
     }
 
     /** Whether what it says is what is written, allowing for how speech is written down, as in "Hihow are you". */
+    /**
+     * What is different about the screen [now] from how it was [before], or null if so much is that it is better sent
+     * whole. Things keep their numbers for as long as they are there, so the ones left out can still be used.
+     */
+    fun changes(before: String, now: String): String? {
+        if (before.isBlank() || now.isBlank()) return null
+        val (was, is_) = before.trimEnd().lines() to now.trimEnd().lines()
+        val fresh = is_ - was.toSet()
+        if (fresh.sumOf { it.length + 1 } > now.length * MOST_CHANGED) return null
+        fun numbers(lines: List<String>) = lines.mapNotNull { NUMBER.find(it)?.value }
+        val gone = numbers(was) - numbers(is_).toSet()
+        if (fresh.isEmpty() && gone.isEmpty()) return "Exactly the same as the last screen you were given."
+        return buildString {
+            append("The same as the last screen you were given, with the same numbers, except:\n")
+            if (gone.isNotEmpty()) append("Gone: ").append(gone.joinToString(" ")).append('\n')
+            if (fresh.isNotEmpty()) append("New or changed:\n").append(fresh.joinToString("\n")).append('\n')
+        }
+    }
+
+    private val NUMBER = Regex("""^\[\d+]""")
+    private const val MOST_CHANGED = 0.5
+
     /** The same but for capitals, spaces and full stops. */
     fun isSame(shown: String, said: String): Boolean = squash(shown).let { it.isNotEmpty() && it == squash(said) }
 

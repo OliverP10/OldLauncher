@@ -78,4 +78,10 @@ class StuckWatch {
 }
 
 /** What she wants done, and what the screen will show once it is, so a long job doesn't lose its way. */
-data class Goal(val wanted: String, val finishedWhen: String)
+data class Goal(
+    val wanted: String,
+    val finishedWhen: String,
+    /** The steps, from the model that thinks more carefully, and whether Gemini has been given them. */
+    val plan: String? = null,
+    val planGiven: Boolean = false,
+)

@@ -1,5 +1,9 @@
 package com.oldlauncher.app.ui
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key as keyed
+import android.text.format.DateFormat
+import com.oldlauncher.app.HelperJob
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -114,6 +118,42 @@ fun HelperSettings(config: Config, onTry: () -> Unit, onBack: () -> Unit) {
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
 
+        Heading("Jobs to follow")
+        Note("Things she asks for, and how they are done on this $device. The helper goes by these instead of working it out.")
+        config.helperJobs.forEachIndexed { i, job ->
+            fun change(to: HelperJob?) = store.update { c ->
+                c.copy(helperJobs = c.helperJobs.toMutableList().apply { if (to == null) removeAt(i) else set(i, to) })
+            }
+            // Kept here as it is typed, so the cursor stays put.
+            keyed(i, config.helperJobs.size) {
+                var called by remember { mutableStateOf(job.name) }
+                var steps by remember { mutableStateOf(job.steps) }
+                OutlinedTextField(
+                    called, { called = it; change(HelperJob(it, steps)) }, Modifier.fillMaxWidth(),
+                    label = { Text("What she wants") }, placeholder = { Text("See the grandchildren's photos") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                OutlinedTextField(
+                    steps, { steps = it; change(HelperJob(called, it)) }, Modifier.fillMaxWidth().heightIn(min = 110.dp),
+                    label = { Text("How to do it, one step to a line") }, placeholder = { Text("Open WhatsApp\nPress Family") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                TextButton({ change(null) }) { Text("Remove this job", fontSize = 17.sp) }
+            }
+        }
+        BigButton("Add a job", { store.update { it.copy(helperJobs = it.helperJobs + HelperJob("", "")) } })
+
+        val troubles by store.troubles.collectAsState()
+        Heading("What has gone wrong lately")
+        if (troubles.isEmpty()) Note("Nothing yet. Anything that does is listed here, without what was said or written.")
+        else {
+            Note("Without what was said or written. If one thing keeps coming up, a note or a job above may help.")
+            troubles.asReversed().take(SHOWN_TROUBLES).forEach {
+                SettingRow(it.says, DateFormat.format("EEEE d MMMM, h:mm a", it.at).toString())
+            }
+            TextButton({ store.clearTroubles() }) { Text("Clear the list", fontSize = 17.sp) }
+        }
+
         Heading("Allowed")
         SettingRow(
             "Microphone", if (canHear) "Allowed" else "Needed, so it can hear her. Android asks the first time the helper starts",
@@ -132,3 +172,5 @@ fun HelperSettings(config: Config, onTry: () -> Unit, onBack: () -> Unit) {
         if (key.isBlank()) Note("Add a Gemini key first.")
     }
 }
+
+private const val SHOWN_TROUBLES = 15

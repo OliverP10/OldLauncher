@@ -119,6 +119,9 @@ val HELPER_VOICES = listOf(
 )
 const val DEFAULT_HELPER_VOICE = "Sulafat"
 
+/** A job the family has written down for the voice helper to follow, one step to a line. */
+data class HelperJob(val name: String, val steps: String)
+
 const val DEFAULT_SOS_MESSAGE = "This is an SOS. I need help. Please call me or come to me."
 
 /** Everything the carer can set. */
@@ -151,6 +154,7 @@ data class Config(
     val helperVoice: String = DEFAULT_HELPER_VOICE,
     /** Anything the helper should know, written by the family. */
     val helperNotes: String = "",
+    val helperJobs: List<HelperJob> = emptyList(),
     /** Big Back and Home buttons over Android's own, shown by the screen helper. */
     val bigNavBar: Boolean = false,
     /** Rings, and starts calls, as loud as they go. On unless the carer turns it off. */
@@ -197,6 +201,7 @@ data class Config(
         put("helperName", helperName)
         put("helperVoice", helperVoice)
         put("helperNotes", helperNotes)
+        put("helperJobs", JSONArray(helperJobs.map { JSONObject().put("name", it.name).put("steps", it.steps) }))
         put("bigNavBar", bigNavBar)
         put("loudCalls", loudCalls)
     }.toString()
@@ -230,6 +235,7 @@ data class Config(
                 helperName = o.optString("helperName", d.helperName),
                 helperVoice = HELPER_VOICES.find { it.first == o.optString("helperVoice") }?.first ?: d.helperVoice,
                 helperNotes = o.optString("helperNotes", d.helperNotes),
+                helperJobs = o.optJSONArray("helperJobs").objects().map { HelperJob(it.optString("name"), it.optString("steps")) },
                 bigNavBar = o.optBoolean("bigNavBar", d.bigNavBar),
                 loudCalls = o.optBoolean("loudCalls", d.loudCalls),
             )

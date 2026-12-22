@@ -1,5 +1,7 @@
 package com.oldlauncher.app.helper
 
+import com.oldlauncher.app.HelperJob
+
 /** What Gemini is told about its job, her tablet and the people in her life, at the start of each session. */
 object HelperPrompt {
     /**
@@ -16,6 +18,7 @@ object HelperPrompt {
         canSee: Boolean,
         today: String,
         bigButtons: Boolean = false,
+        jobs: List<HelperJob> = emptyList(),
     ): String {
         val her = name.trim().ifEmpty { "the person using it" }
         val callHer = if (name.isBlank()) "" else "Call her $her now and then, but not in every sentence. "
@@ -127,6 +130,13 @@ object HelperPrompt {
                 appendLine("Notes from her family")
                 appendLine(notes.trim())
             }
+            val written = jobs.filter { it.name.isNotBlank() && it.steps.isNotBlank() }
+            if (written.isNotEmpty()) {
+                appendLine()
+                appendLine("Jobs her family has written down")
+                appendLine("When she asks for one of these, in whatever words, do it this way, a step at a time. She still chooses whether you do it or guide her, and all the rules above still count.")
+                written.forEach { appendLine("- ${it.name.trim()}: ${it.steps.trim().lines().filter(String::isNotBlank).joinToString("; ") { step -> step.trim() }}") }
+            }
             appendLine()
             append("Today is $today.")
         }
@@ -136,7 +146,7 @@ object HelperPrompt {
     fun resume(her: String, its: String, goal: Goal? = null): String {
         val asked = her.trim().takeIf { it.isNotEmpty() }?.let { " She had said: \"${HelperRules.clip(it, 300)}\"." }.orEmpty()
         val answered = its.trim().takeIf { it.isNotEmpty() }?.let { " You had said: \"${HelperRules.clip(it, 300)}\"." }.orEmpty()
-        val job = goal?.let { " The job you are on: ${it.wanted}." }.orEmpty()
+        val job = goal?.let { " The job you are on: ${it.wanted}." + it.plan?.let { plan -> " The steps, not to be read out: $plan" }.orEmpty() }.orEmpty()
         return "[App: The connection dropped for a moment and is back.$job$asked$answered Carry straight on from there, " +
             "doing whatever you said you would, such as highlighting something, without repeating yourself or mentioning the drop.]"
     }

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.ContactsContract
 import android.provider.Settings
+import android.provider.AlarmClock
 import android.provider.Telephony
 import android.util.Log
 import com.oldlauncher.app.BRIGHTNESS_LEVELS
@@ -23,12 +24,15 @@ import com.oldlauncher.app.helper.LiveProtocol.Param
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetAddress
+import java.util.Calendar
 
 /** What the tools need from the running helper. */
 interface HelperHost {
@@ -51,7 +55,10 @@ interface HelperHost {
     val lastAsked: String
 
     /** Asks a slower model that reasons better. Null if it couldn't answer. */
-    suspend fun think(question: String, jpeg: ByteArray?): String?
+    suspend fun think(question: String, jpeg: ByteArray?, plan: Boolean = false): String?
+
+    /** Notes that something went wrong, for the carer to see. [during] is only ever the sort of job, never her words. */
+    fun trouble(what: Trouble, during: String? = null)
 }
 
 /** The things Gemini can ask the tablet to do. */
@@ -128,6 +135,11 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                     Param("message", "STRING", "What it is to say, in her own words, if she has said it. Never make it up.", required = false),
                     Param("leave", "STRING", "A part she has said she wants left as it is.", required = false, choices = listOf("to", "subject", "message")),
                     agreed)))
+            put(LiveProtocol.function("set_alarm", "Sets an alarm, such as to wake her or remind her of something. The app does it all. Once she has said how she wants it done and what time, call this straight away. No need for start_job.",
+                listOf(Param("time", "STRING", "On the 24 hour clock, such as 07:30. If it could be morning or evening, ask her which."),
+                    Param("day", "STRING", "Only if it isn't for the next time that comes round: the day of the week, or every_day. Leave it out for tonight or tomorrow.", required = false, choices = DAYS.keys.toList()),
+                    Param("every_week", "BOOLEAN", "True only if she said she wants it every week on that day.", required = false),
+                    Param("what_for", "STRING", "What it is for, if she said, in a few words.", required = false))))
             put(LiveProtocol.function("do_step_for_her", "While she is being guided, does just one step for her because she has asked you to, such as \"can you type that for me?\". Never offer it.",
                 listOf(Param("element", "INTEGER", "Its number from look_at_screen."), named, Param("text", "STRING", "What to type, if it is a text box.", required = false), agreed)))
             put(LiveProtocol.function("start_job", "Call this at the start of any job except writing a message, once she has said whether she wants to be guided or have it done for her, and again if she changes her mind. When guiding, press and type_text are switched off.",
@@ -194,6 +206,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (guiding && !stepAsked && name in HERS_WHEN_GUIDED) ringInstead(name, args)
         else hersToOpen(name, args) ?: hersToWrite(name, args)?.let(::fail) ?: when (name) {
             "write_message" -> writeMessage(args)
+            "set_alarm" -> setAlarm(args)
             "do_step_for_her" -> run(if (args.optString("text").isEmpty()) "press" else "type_text", args)
             "start_job" -> Errand.kindOf(args.optString("job")).takeIf { screen != null }?.let { kind ->
                 // Which the app does itself, whatever Gemini calls it.
@@ -205,6 +218,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 checked = false
                 saidDone = false
                 stuck.clear()
+                goal?.let(::plan)
                 ok(if (guiding) "Guiding her: highlight each thing for her to press, one at a time, starting from where she is if that is already the right place, or else from her home screen. She has chosen, so don't ask how she wants it done. Never offer to press or type it for her, nor say you'll open something."
                 else "Doing it for her: press and type each stage where she can see.").also { addScreen(it) }
             }
@@ -305,7 +319,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "write_text" -> writeText(args.getString("to"), args.getString("message"))
             "contact_person" -> contact(args)
             else -> fail("There is no $name.")
-        }.apply {
+        }.also(::onlyWhatChanged).also(::addPlan).apply {
             if (guiding && stepAsked && name in HERS_WHEN_GUIDED && !has("error")) {
                 val next = if (errand != null) guideOn() else null
                 put("still_guiding", "That one step is done, as she asked. She is still being guided" + if (next != null) ". $next" else ", so highlight the next thing for her to press.")
@@ -320,6 +334,58 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
 
     /** Whether she has said yes to [what]. Gemini has to say so, and what she said has to bear it out. */
     private suspend fun agreed(what: String, args: JSONObject, around: List<String> = emptyList()): Boolean = args.optBoolean("she_agreed") && host.agreedTo(what, around)
+
+    private val told = ScreensTold()
+
+    /** Before working out something to send. Whatever was worked out before and never sent doesn't count. */
+    fun startTelling() = told.start()
+
+    /** Once it has been sent. */
+    fun hasTold() = told.sent()
+
+    /** A new conversation hasn't been given any screens. */
+    fun forgetGiven() = told.forget()
+
+    private fun onlyWhatChanged(result: JSONObject) {
+        val app = result.optString("app")
+        // Asked for, it is given whole.
+        result.optString("screen").takeIf { it.isNotEmpty() }?.let {
+            told.whole(app, it)
+        }
+        result.optString("screen_now").takeIf { it.isNotEmpty() }?.let { result.put("screen_now", told.shortened(app, it)) }
+    }
+
+    /** Thinks a longer job through while she is being talked to, so that nobody waits for it. */
+    private val planning = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** The helper is closing, so nobody is waiting for a plan. */
+    fun close() = planning.cancel()
+
+    private fun plan(job: Goal) {
+        val apps = context.app.apps.all.value.joinToString(", ") { it.label }
+        val said = host.saidLately
+        val guided = guiding
+        planning.launch {
+            val front = screen?.let { withContext(Dispatchers.Main) { it.read() } }
+            val plan = host.think(
+                "Job: ${job.wanted}\nFinished when: ${job.finishedWhen}\nShe said: ${HelperRules.clip(said, 600)}\n" +
+                    (if (guided) "She presses everything herself, and the helper points at it.\n" else "The helper presses things for her.\n") +
+                    "Apps on the tablet: $apps\nOn the screen now (${front?.app ?: "can't be seen"}):\n${front?.text.orEmpty()}",
+                null, plan = true,
+            ) ?: return@launch
+            // She may have gone on to something else by now.
+            if (goal === job) goal = job.copy(plan = HelperRules.clip(plan, 900))
+            Log.i(TAG, "Plan: ${HelperRules.clip(plan, 300)}")
+        }
+    }
+
+    private fun addPlan(result: JSONObject) {
+        val job = goal ?: return
+        val plan = job.plan ?: return
+        if (job.planGiven) return
+        goal = job.copy(planGiven = true)
+        result.put("plan", "Thought through more carefully, for you to follow a step at a time and never read out. Go by the screen where it is different:\n$plan")
+    }
 
     private fun picksNumber(label: String) =
         HelperRules.onlyPicksNumber(label) && screen?.frontPackage().let { it != null && it == Telephony.Sms.getDefaultSmsPackage(context) }
@@ -336,6 +402,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private suspend fun finishJob(givenUp: Boolean): JSONObject {
         val job = goal ?: return look(false).put("check", "Say nothing if you have already told her how it went.")
         if (givenUp) {
+            host.trouble(Trouble.GIVEN_UP)
             forgetJob()
             return ok("Job dropped. Ask if there's anything else.")
         }
@@ -377,6 +444,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val eyes = screen
         val snapshot = eyes?.let { settled(it) }
         val jpeg = if (snapshot != null && !snapshot.handsOff) eyes.picture() else null
+        host.trouble(Trouble.STUCK)
         val advice = host.think(
             buildString {
                 goal?.let { appendLine("Job: ${it.wanted}\nFinished when: ${it.finishedWhen}") }
@@ -768,7 +836,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val eyes = screen ?: return ""
         while (eyes.changedAt < since && SystemClock.elapsedRealtime() - since < SETTLE_MS) delay(POLL_MS)
         val snapshot = settled(eyes)
-        val text = if (snapshot.opening) NOTHING_YET else snapshot.text.ifBlank { if (snapshot.hidden) HIDDEN else NOTHING_YET }
+        val text = told.shortened(snapshot.app, if (snapshot.opening) NOTHING_YET else snapshot.text.ifBlank { if (snapshot.hidden) HIDDEN else NOTHING_YET })
         return " This is the screen now, so there is no need to look at it again first. ${snapshot.app}:\n$text"
     }
 
@@ -862,6 +930,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     /** Over to Gemini, with the screen, when the app doesn't know what it is looking at. */
     private suspend fun lost(why: String = "The app can't tell what to press from here."): JSONObject {
         Log.i(TAG, "App can't go on: $why")
+        host.trouble(Trouble.LOST, errand?.kind?.called)
         return look(true).put("result", "$why Go on from this screen yourself with your other tools, such as clearing whatever is in the way, and call write_message again once the ${errand?.kind?.called ?: "message"} is showing.")
     }
 
@@ -1102,6 +1171,37 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         return guideOn()?.let { if (news is BoxNews.Typed) "She has typed \"${HelperRules.clip(news.text, 200)}\", which is fine. $it" else it }
     }
 
+    /** A time she was asked about because it isn't what she seemed to say, so that asking again for it is taken as meant. */
+    private var oddTime: Pair<Int, Int>? = null
+
+    private suspend fun setAlarm(args: JSONObject): JSONObject {
+        val (hour, minute) = HelperRules.timeIn(args.optString("time")) ?: return fail("\"${args.optString("time")}\" isn't a time. Ask her what time she would like.")
+        // What she said can arrive written down a moment after Gemini has acted on it.
+        val said = withTimeoutOrNull(WORDS_MS) {
+            while (HelperRules.timesSaid(host.saidLately).isEmpty()) delay(100)
+            HelperRules.timesSaid(host.saidLately)
+        }.orEmpty()
+        if (said.isNotEmpty() && (hour * 60 + minute) % (12 * 60) !in said && oddTime != hour to minute) {
+            oddTime = hour to minute
+            Log.i(TAG, "Alarm for %02d:%02d queried: not a time she said".format(hour, minute))
+            val times = said.joinToString(" or ") { "%d:%02d".format(if (it < 60) 12 else it / 60, it % 60) }
+            return fail("NOT set: what she said was $times, not %d:%02d. Call this again with the time she said, morning or evening as she means it. Only if she really means %d:%02d, call it again with that.".format(hour, minute, hour, minute))
+        }
+        oddTime = null
+        if (guiding) return ringToOpen("Clock")?.let { ok("NOT set, as she chose to be guided and does it herself. $it") } ?: fail("NOT done: she chose to be guided. Show her how to open the clock, then its Alarm page.")
+        val day = DAYS[args.optString("day")]?.takeIf { HelperRules.alarmRepeats(it, hour, minute, args.optBoolean("every_week"), Calendar.getInstance()) }
+        val from = eyesOn()
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, hour).putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            // The clock opens, so that she can see it there.
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, false).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        args.optString("what_for").takeIf { it.isNotBlank() }?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, HelperRules.clip(it, 60)) }
+        if (day != null) intent.putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, ArrayList(day))
+        if (withContext(Dispatchers.Main) { runCatching { context.startActivity(intent) }.isFailure }) return fail("No clock app could do it. Open the clock and set it there.")
+        return after("The clock has been asked to set it for %02d:%02d.".format(hour, minute), leaving = from).put(
+            "check", "Tell her it is set only if the screen shows an alarm at that time, switched on. Say the time, and the day it will ring, in one short sentence." + if (day != null) " It will ring every week, or every day if she asked for that, until it is turned off: tell her so." else "",
+        )
+    }
+
     /** Google's messages app doesn't let its message box be seen or typed in, but it takes a text ready written. */
     private suspend fun writeText(to: String, message: String): JSONObject {
         val person = if (to.any { it.isLetter() }) HelperRules.bestMatch(to, context.app.store.config.value.people) { it.name } else null
@@ -1157,6 +1257,13 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private companion object {
         const val TAG = "HelperTools"
         const val SETTLE_MS = 1200L
+
+        /** Longest wait for a time she said to arrive written down. */
+        const val WORDS_MS = 1500L
+        val DAYS = mapOf(
+            "monday" to listOf(Calendar.MONDAY), "tuesday" to listOf(Calendar.TUESDAY), "wednesday" to listOf(Calendar.WEDNESDAY), "thursday" to listOf(Calendar.THURSDAY),
+            "friday" to listOf(Calendar.FRIDAY), "saturday" to listOf(Calendar.SATURDAY), "sunday" to listOf(Calendar.SUNDAY), "every_day" to (Calendar.SUNDAY..Calendar.SATURDAY).toList(),
+        )
         val KINDS = mapOf(Errand.Kind.EMAIL to "email", Errand.Kind.CHAT to "whatsapp", Errand.Kind.TEXT to "text")
         const val MAX_STAGES = 14
         const val MAX_HOME_SCROLLS = 5

@@ -8,6 +8,7 @@ import com.oldlauncher.app.helper.Helper
 import com.oldlauncher.app.helper.HelperHost
 import com.oldlauncher.app.helper.HelperTools
 import com.oldlauncher.app.helper.ScreenHelper
+import com.oldlauncher.app.helper.Trouble
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,7 +39,8 @@ class HelperDebugReceiver : BroadcastReceiver() {
         override val lastSaid = ""
         override val saidLately = ""
         override val lastAsked = ""
-        override suspend fun think(question: String, jpeg: ByteArray?): String? = null
+        override suspend fun think(question: String, jpeg: ByteArray?, plan: Boolean): String? = null
+        override fun trouble(what: Trouble, during: String?) = Unit
     }
 
     override fun onReceive(context: Context, intent: Intent) {

@@ -1,5 +1,7 @@
 package com.oldlauncher.app.helper
 
+import java.util.Calendar
+
 /** Rules that keep the helper safe, kept apart from Android so they can be tested. */
 object HelperRules {
     private val risky = Regex(
@@ -22,6 +24,55 @@ object HelperRules {
         if (found != null && (found.range.first == 0 || words.count { it == ' ' } < SHORT_LABEL)) return true
         return isJustOk(label) && around.any { it.contains('?') && risky.containsMatchIn(it) }
     }
+
+    /**
+     * Whether an alarm for one of [days] has to be set to repeat. The clock can only be asked for the next time that comes
+     * round, or for a day every week, so "tomorrow" given as a day of the week mustn't ring every week for ever.
+     */
+    fun alarmRepeats(days: List<Int>, hour: Int, minute: Int, everyWeek: Boolean, now: Calendar): Boolean {
+        if (everyWeek || days.size > 1) return true
+        val next = (now.clone() as Calendar).apply {
+            if (get(Calendar.HOUR_OF_DAY) * 60 + get(Calendar.MINUTE) >= hour * 60 + minute) add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return next.get(Calendar.DAY_OF_WEEK) != days.single()
+    }
+
+    /** The hour and minute in a time such as "07:30", or null if it isn't one. */
+    fun timeIn(text: String): Pair<Int, Int>? {
+        val (hour, minute) = Regex("""^(\d{1,2})[:.](\d{2})$""").find(text.trim())?.destructured ?: return null
+        return (hour.toInt() to minute.toInt()).takeIf { it.first < 24 && it.second < 60 }
+    }
+
+    /**
+     * The times of day in what she said, such as "twenty to eight", in minutes past twelve. Morning and evening are the
+     * same, as she seldom says which. Gemini can get the sum wrong, and an alarm at the wrong time is worse than none.
+     */
+    fun timesSaid(said: String): Set<Int> {
+        var left = said.lowercase().replace('-', ' ').replace(Regex("""\s+"""), " ")
+        val found = mutableSetOf<Int>()
+        fun take(pattern: Regex, minutes: (List<String>) -> Int?) {
+            left = pattern.replace(left) { m -> minutes(m.groupValues)?.let { found += Math.floorMod(it, HALF_DAY); " , " } ?: m.value }
+        }
+        fun hour(word: String) = (NUMBERS[word] ?: word.toIntOrNull())?.takeIf { it <= 24 }?.times(60)
+        fun minute(word: String) = (NUMBERS[word] ?: word.toIntOrNull())?.takeIf { it < 60 }
+        take(PAST_OR_TO) { (_, some, way, at) -> hour(at)?.let { h -> minute(some)?.let { if (way == "to" || way == "before") h - it else h + it } } }
+        take(Regex("""\b(\d{1,2})[:.](\d{2})\b""")) { (_, at, some) -> hour(at)?.let { h -> minute(some)?.let { h + it } } }
+        take(Regex("""\bhalf $HOUR\b""")) { (_, at) -> hour(at)?.plus(30) }
+        take(Regex("""\b$HOUR (?:oh )?($MINUTE_WORDS|[0-5]\d)\b(?! (?:minutes?|hours?|days?))""")) { (_, at, some) -> hour(at)?.let { h -> minute(some)?.let { h + it } } }
+        take(Regex("""\b$HOUR ?(?:o'? ?clock|am\b|pm\b|a\.m|p\.m|in the (?:morning|afternoon|evening)|at night)""")) { (_, at) -> hour(at) }
+        take(Regex("""\b(?:at|for|by|till|until) $HOUR\b(?! (?:minutes?|hours?|days?|weeks?|people|of))""")) { (_, at) -> hour(at) }
+        return found
+    }
+
+    private const val HALF_DAY = 12 * 60
+    private const val HOUR = "(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\\d{1,2})"
+    private const val MINUTE_WORDS = "twenty five|thirty five|forty five|fifty five|five|ten|fifteen|twenty|thirty|forty|fifty"
+    private val PAST_OR_TO = Regex("""\b(half|quarter|twenty five|twenty|ten|five|\d{1,2})(?: minutes?)? (past|to|after|before) $HOUR\b""")
+    private val NUMBERS = mapOf(
+        "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10,
+        "eleven" to 11, "twelve" to 12, "fifteen" to 15, "quarter" to 15, "twenty" to 20, "twenty five" to 25, "half" to 30, "thirty" to 30,
+        "thirty five" to 35, "forty" to 40, "forty five" to 45, "fifty" to 50, "fifty five" to 55,
+    )
 
     /** A tab in Chrome that isn't the one open, which it calls "BBC News, Selected Tab". */
     fun isOtherTab(label: String): Boolean = label.endsWith(", Tab")
