@@ -223,7 +223,7 @@ private fun StepButton(text: String, onClick: (() -> Unit)?, modifier: Modifier)
 
 /** Shrinks to fit, so the words stay whole with large text on a narrow screen. */
 @Composable
-private fun Fitted(text: String, style: TextStyle) = BasicText(
+fun Fitted(text: String, style: TextStyle) = BasicText(
     text,
     style = style.copy(color = LocalContentColor.current),
     maxLines = 1,

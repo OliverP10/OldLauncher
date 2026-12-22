@@ -43,7 +43,7 @@ class LogicTest {
     @Test fun configSurvivesSaving() {
         val config = Config(
             items = listOf(mary, AppLink("a/b"), news, clock, Controls(place = ControlsPlace.TOP, columns = 3, rows = 2), tom,
-                live, AllApps, unnamed,
+                live, AllApps, unnamed, MediaButtons(columns = 4, rows = 2),
             ),
             hiddenPackages = setOf("x"),
             sosPersonId = "1", sosMethod = Method.WHATSAPP_MESSAGE, sosMessage = "Help \"now\"\n",
@@ -80,6 +80,14 @@ class LogicTest {
         assertEquals(listOf(AllApps, AppLink("a/b"), mary), moved.with(mary).items)
         assertFalse(old.without(AllApps.id).showAllApps)
         assertFalse(Config.fromJson(old.without(AllApps.id).toJson()).showAllApps)
+    }
+
+    @Test fun playButtonGoesByWhatWasPressedUntilAndroidCatchesUp() {
+        val stillCounted = NowPlaying(playing = true, title = "Moon River")
+        val paused = Pressed(play = false, at = 1000)
+        assertEquals(stillCounted.copy(playing = false), paused.over(stillCounted, 3000))
+        // Paused for real by then, or something else has started.
+        assertEquals(stillCounted, paused.over(stillCounted, 6000))
     }
 
     @Test fun removingAPersonRemovesThemFromSos() {

@@ -104,6 +104,15 @@ data class Controls(
     override fun resized(columns: Int, rows: Int) = copy(columns = columns, rows = rows)
 }
 
+/** Big Previous, Play and Next buttons for whatever is playing. There is only ever one set. */
+data class MediaButtons(override val columns: Int = 3, override val rows: Int = 1) : Sized {
+    override val id get() = "media"
+    override val minColumns get() = 2
+    /** One for the buttons, and one for what is playing. */
+    override val maxRows get() = 2
+    override fun resized(columns: Int, rows: Int) = copy(columns = columns, rows = rows)
+}
+
 const val CONTROLS_ID = "controls"
 
 /** Opens the list of every app. There is only ever one, and it can go anywhere on the page. */
@@ -268,6 +277,7 @@ data class Config(
                     .put("columns", item.columns).put("rows", item.rows)
                 is Controls -> put("type", "controls").put("place", item.place.name)
                     .put("columns", item.columns).put("rows", item.rows)
+                is MediaButtons -> put("type", "media").put("columns", item.columns).put("rows", item.rows)
                 is WidgetButton -> put("type", "widgetButton").put("widgetId", item.widgetId).put("name", item.name)
                     .putOpt("idName", item.button.idName).putOpt("label", item.button.label)
                     .put("widthDp", item.widthDp).put("heightDp", item.heightDp).putOpt("picture", item.picture)
@@ -288,6 +298,7 @@ data class Config(
                 ControlsPlace.entries.find { it.name == o.optString("place") } ?: ControlsPlace.PAGE,
                 o.optInt("columns", FULL_WIDTH), o.optInt("rows", 1),
             )
+            "media" -> MediaButtons(o.optInt("columns", 3), o.optInt("rows", 1))
             "widgetButton" -> WidgetButton(
                 o.getString("id"), o.getInt("widgetId"), o.getString("name"),
                 ButtonRef(o.stringOrNull("idName"), o.stringOrNull("label")),

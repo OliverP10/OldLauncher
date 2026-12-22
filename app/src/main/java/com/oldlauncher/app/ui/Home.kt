@@ -95,6 +95,7 @@ import com.oldlauncher.app.Config
 import com.oldlauncher.app.Controls
 import com.oldlauncher.app.ControlsPlace
 import com.oldlauncher.app.HomeItem
+import com.oldlauncher.app.MediaButtons
 import com.oldlauncher.app.Method
 import com.oldlauncher.app.Person
 import com.oldlauncher.app.R
@@ -275,6 +276,7 @@ fun HomeScreen(
                             }
                             is Widget -> WidgetTile(item)
                             is WidgetButton -> WidgetButtonTile(item, config.iconScale)
+                            is MediaButtons -> MediaTile()
                             is Controls -> if (item.place == ControlsPlace.TILE) {
                                 Tile(onControls, "Volume and brightness", config.iconScale) { ControlsPicture() }
                             } else {

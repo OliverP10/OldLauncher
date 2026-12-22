@@ -57,6 +57,7 @@ import com.oldlauncher.app.Controls
 import com.oldlauncher.app.Corner
 import com.oldlauncher.app.ControlsPlace
 import com.oldlauncher.app.HomeItem
+import com.oldlauncher.app.MediaButtons
 import com.oldlauncher.app.Sized
 import com.oldlauncher.app.Span
 import com.oldlauncher.app.TILE_DP
@@ -81,7 +82,7 @@ class Arranging(
 private class Moves(val left: Int?, val right: Int?, val up: Int?, val down: Int?, val pinned: Boolean = false)
 
 /** Whether the carer can change its size right now. The volume and brightness buttons only have one on the page. */
-val HomeItem.canResize: Boolean get() = this is Widget || this is Controls && place == ControlsPlace.PAGE
+val HomeItem.canResize: Boolean get() = this is Widget || this is MediaButtons || this is Controls && place == ControlsPlace.PAGE
 
 val HomeItem.span: Span get() = if (this is Sized && canResize) Span(columns, rows) else Span(1, 1)
 

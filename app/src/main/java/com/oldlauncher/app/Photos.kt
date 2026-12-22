@@ -48,7 +48,7 @@ class Photos(private val context: Context) {
                 is Person -> listOfNotNull(it.photo)
                 is WebLink -> listOfNotNull(it.photo, it.icon)
                 is WidgetButton -> listOfNotNull(it.picture)
-                is AppLink, is Widget, is Controls, AllApps -> emptyList()
+                is AppLink, is Widget, is Controls, is MediaButtons, AllApps -> emptyList()
             }
         }.toSet()
         dir.listFiles()?.filterNot { it.name in used }?.forEach { it.delete() }
