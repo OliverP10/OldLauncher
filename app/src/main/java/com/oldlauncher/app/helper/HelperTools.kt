@@ -12,6 +12,7 @@ import android.util.Log
 import com.oldlauncher.app.BRIGHTNESS_LEVELS
 import com.oldlauncher.app.Brightness
 import com.oldlauncher.app.Method
+import com.oldlauncher.app.Person
 import com.oldlauncher.app.Reach
 import com.oldlauncher.app.Volume
 import com.oldlauncher.app.app
@@ -38,10 +39,13 @@ interface HelperHost {
     fun stopNow(why: String)
 
     /** Whether she has really said yes to [what], going by what was asked and what she said. */
-    suspend fun agreedTo(what: String): Boolean
+    suspend fun agreedTo(what: String, around: List<String> = emptyList()): Boolean
 
     /** What she last said, for working out what to do next. */
     val lastSaid: String
+
+    /** The same with what she said over the turns before it. */
+    val saidLately: String
 
     /** What the helper itself had been saying when she last started to speak. */
     val lastAsked: String
@@ -53,6 +57,8 @@ interface HelperHost {
 /** The things Gemini can ask the tablet to do. */
 class HelperTools(private val context: Context, private val host: HelperHost) {
     private val screen get() = ScreenHelper.running
+
+    private fun noScreen() = if (ScreenHelper.isLost(context)) LOST_SCREEN else NO_SCREEN
 
     /** Whether she chose to be guided, so she does all the pressing and typing. Null until she has said. */
     @Volatile var way: Boolean? = null
@@ -75,18 +81,56 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     @Volatile private var checked = false
     private val stuck = StuckWatch()
 
+    /** The message being written, which the app works through itself. */
+    @Volatile var errand: Errand? = null
+        private set
+
+    /** Whether the last message has been sent and no other begun, so what she says next isn't for one. */
+    @Volatile private var gone = false
+
+    /** Whether Gemini has pressed Send itself, rather than by write_message, for the message being written. */
+    @Volatile private var pressedSend = false
+
+    /** Whether a message being written for her has yet to be sent, so saying that it has gone would be wrong. */
+    val isUnsent get() = errand != null && !guiding && !pressedSend
+
+    /** Which way there may be more to see, as it was still moving when last scrolled, or null once it has got to the end. */
+    @Volatile var moreThatWay: String? = null
+
+    /** Whether the app is putting the ring on each stage of a message for her, so news of what she does goes to it first. */
+    val isGuidingErrand get() = errand != null && guiding
+    /** What she typed that wasn't what she had said she would, once she has been asked about it. */
+    private val queried = mutableMapOf<Part, String>()
+
     /** The last few things done, for [HelperThinker]. */
     private val steps = ArrayDeque<String>()
     private var pictureSent = false
 
-    fun declarations(canSee: Boolean): JSONArray = JSONArray().apply {
+    /** What Gemini may use, given how she wants things done. Offered what it mustn't use, it uses it now and then. */
+    fun declarations(canSee: Boolean, forWay: Boolean? = way): JSONArray {
+        val all = allDeclarations(canSee)
+        val not = if (forWay == true) PRESSES else setOf("do_step_for_her")
+        return JSONArray((0 until all.length()).map(all::getJSONObject).filter { it.getString("name") !in not })
+    }
+
+    private fun allDeclarations(canSee: Boolean): JSONArray = JSONArray().apply {
         val agreed = Param("she_agreed", "BOOLEAN", "True only once you have asked her about exactly this and she has said yes. This is checked against what she said.", required = false)
         val leaveEmpty = Param("leave_empty", "BOOLEAN", "True only if she has said she wants to leave the empty text box empty.", required = false)
         val named = Param("name", "STRING", "Its words, exactly as look_at_screen listed them, such as \"Gmail\". This checks you have the right number.")
         if (canSee) {
             put(LiveProtocol.function("look_at_screen", "Lists what is on the screen now, numbered, with where each thing is.",
                 listOf(Param("picture", "BOOLEAN", "Also send a picture of the screen. Use when the list isn't enough.", required = false))))
-            put(LiveProtocol.function("start_job", "Call this at the start of any job, once she has said whether she wants to be guided or have it done for her, and again if she changes her mind. When guiding, press and type_text are switched off.",
+            put(LiveProtocol.function("write_message", "Writes an email, a WhatsApp or a text message from start to finish. The app goes through every stage itself: it does them for her or, when she is being guided, puts the ring on each thing in turn. Each answer tells you what to ask or say. Call it as soon as she wants to write to someone, whatever is on the screen, and again whenever she gives you more of the words, changes them, agrees to send it, or says she has done something. No need for start_job, look_at_screen or highlight.",
+                listOf(Param("kind", "STRING", "What it is. A chat already open on the screen counts as whatsapp.", choices = listOf("email", "whatsapp", "text")),
+                    Param("way", "STRING", "What she chose, if she has said.", required = false, choices = listOf("guide_her", "do_it_for_her")),
+                    Param("to", "STRING", "Who it is to: the name, email address or number, if she has said it at any point.", required = false),
+                    Param("subject", "STRING", "The subject of an email, if she has said it.", required = false),
+                    Param("message", "STRING", "What it is to say, in her own words, if she has said it. Never make it up.", required = false),
+                    Param("leave", "STRING", "A part she has said she wants left as it is.", required = false, choices = listOf("to", "subject", "message")),
+                    agreed)))
+            put(LiveProtocol.function("do_step_for_her", "While she is being guided, does just one step for her because she has asked you to, such as \"can you type that for me?\". Never offer it.",
+                listOf(Param("element", "INTEGER", "Its number from look_at_screen."), named, Param("text", "STRING", "What to type, if it is a text box.", required = false), agreed)))
+            put(LiveProtocol.function("start_job", "Call this at the start of any job except writing a message, once she has said whether she wants to be guided or have it done for her, and again if she changes her mind. When guiding, press and type_text are switched off.",
                 listOf(Param("job", "STRING", "What she wants, in one plain sentence with every detail she has given, such as \"Email Sue to say lunch on Sunday is at one\"."),
                     Param("finished_when", "STRING", "What the screen will show once it is done, such as \"Gmail says the email was sent\"."),
                     Param("way", "STRING", "What she chose.", choices = listOf("guide_her", "do_it_for_her")))))
@@ -132,7 +176,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (!canSee) put(LiveProtocol.function("write_email", "Opens a new email in Gmail with these filled in, ready for her to check and send.",
             listOf(Param("to", "STRING", "Their email address."), Param("subject", "STRING", "The subject.", required = false),
                 Param("body", "STRING", "The message.", required = false))))
-        put(LiveProtocol.function("write_text", "Opens the tablet's messages app with a text message addressed and written, ready to check and send. Always use this for a text message, rather than typing it in the app.",
+        if (!canSee) put(LiveProtocol.function("write_text", "Opens the tablet's messages app with a text message addressed and written, ready to check and send. Always use this for a text message, rather than typing it in the app.",
             listOf(Param("to", "STRING", "Their phone number, or their name if they are on her home screen."), Param("message", "STRING", "What it says."))))
         put(LiveProtocol.function("contact_person", "Calls someone on her home screen, or opens their WhatsApp chat. A call ends the helper, as the call takes over the tablet.",
             listOfNotNull(Param("name", "STRING", "Their name as on her home screen."),
@@ -147,25 +191,29 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     suspend fun run(name: String, args: JSONObject): JSONObject = try {
         // The ring would be left pointing at the wrong thing.
         if (name in MOVES_ON) screen?.clearHighlight()
-        if (guiding && !stepAsked && name in HERS_WHEN_GUIDED) fail(
-            "NOT done: she chose to be guided, so she does it herself. Highlight it and tell her what to do. " +
-                "Only if she has asked you to take over, call start_job with do_it_for_her first.",
-        ) else (hersToOpen(name, args) ?: hersToWrite(name, args))?.let(::fail) ?: when (name) {
-            "start_job" -> {
+        if (guiding && !stepAsked && name in HERS_WHEN_GUIDED) ringInstead(name, args)
+        else hersToOpen(name, args) ?: hersToWrite(name, args)?.let(::fail) ?: when (name) {
+            "write_message" -> writeMessage(args)
+            "do_step_for_her" -> run(if (args.optString("text").isEmpty()) "press" else "type_text", args)
+            "start_job" -> Errand.kindOf(args.optString("job")).takeIf { screen != null }?.let { kind ->
+                // Which the app does itself, whatever Gemini calls it.
+                takeOver(kind, args.optString("way"))
+            } ?: run {
                 goal = Goal(HelperRules.clip(args.optString("job"), 300), HelperRules.clip(args.optString("finished_when"), 200))
+                errand = null
                 way = args.getString("way") == "guide_her"
                 checked = false
                 saidDone = false
                 stuck.clear()
-                ok(if (guiding) "Guiding her: highlight each thing for her to press, one at a time, starting from where she is if that is already the right place, or else from her home screen. She has chosen, so don't ask how she wants it done. Never offer to press or type it for her, nor say you'll open something. The last step is hers as well: once you have read it back, put the ring on Send and ask her to press Send when she's happy with it."
-                else "Doing it for her: press and type each stage where she can see.")
+                ok(if (guiding) "Guiding her: highlight each thing for her to press, one at a time, starting from where she is if that is already the right place, or else from her home screen. She has chosen, so don't ask how she wants it done. Never offer to press or type it for her, nor say you'll open something."
+                else "Doing it for her: press and type each stage where she can see.").also { addScreen(it) }
             }
             "finish_job" -> finishJob(args.optBoolean("given_up"))
             "work_out_next_step" -> workOut(args.getString("problem"))
             "adjust" -> adjust(args.getString("what"), args.getString("way") != "down")
             "read_in_full" -> {
                 val id = which(args) ?: return wrongNumber(args)
-                val eyes = screen ?: return fail(NO_SCREEN)
+                val eyes = screen ?: return fail(noScreen())
                 val (text, problem) = withContext(Dispatchers.Main) { eyes.fullText(id) }
                 if (text != null) ok("All of it:").put("text", text) else fail(problem.orEmpty())
             }
@@ -181,13 +229,15 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "look_at_screen" -> look(args.optBoolean("picture"))
             "highlight" -> {
                 val id = which(args) ?: return wrongNumber(args)
-                skipping(id, args)?.let { return it }
-                needScreen { withContext(Dispatchers.Main) { it.highlight(id, args.optString("caption")) } } ?: ok(
+                // Guiding her through an email one box at a time is what the app does itself.
+                if (guiding && errand == null && scene()?.let(Errand::isNewEmail) == true) takeOver(Errand.Kind.EMAIL)
+                else skipping(id, args) ?: needScreen { withContext(Dispatchers.Main) { it.highlight(id, args.optString("caption")) } } ?: ok(
                     "The ring is round \"${elementLabel(id)}\". Tell her where it is, then wait: " +
                         if (screen?.isBox(id) == true) "you'll be told when she presses it, and what she types in it." else "you'll be told when she presses it.",
                 )
             }
             "show_whole" -> {
+                moreThatWay = null
                 val id = which(args) ?: return wrongNumber(args)
                 needScreen { it.showAll(id) } ?: after("All of it is on the screen now.")
             }
@@ -203,14 +253,17 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 val turnDown = label?.let { l -> HelperRules.turnsDown(l, withContext(Dispatchers.Main) { screen?.read()?.words }.orEmpty()) }
                 if (turnDown != null) {
                     fail("NOT pressed: \"$turnDown\" works just as well. If you have already pressed that, the message can take a few seconds to go, so look at the screen again.")
-                } else if (label != null && screen?.isBox(id) != true && !picksNumber(label) && HelperRules.needsHerYes(label, screen?.wordsAround(id).orEmpty()) && !agreed(label, args)) {
+                } else if (label != null && screen?.isBox(id) != true && !picksNumber(label) && HelperRules.needsHerYes(label, screen?.wordsAround(id).orEmpty()) && !agreed(label, args, screen?.wordsAround(id).orEmpty())) {
                     notAgreed(label)
                 } else {
                     val before = reading()
                     needScreen { it.press(id, args.optBoolean("hold")) } ?: changed("press \"$label\"", "Pressed \"$label\"", before,
                         "but nothing on the screen has changed, so it may NOT have worked. Check before telling her it has.").apply {
                         // The next message is a new one.
-                        if (label != null && !has("error") && HelperChecks.isSend(label)) entries = emptyList()
+                        if (label != null && !has("error") && HelperChecks.isSend(label)) {
+                            entries = emptyList()
+                            pressedSend = true
+                        }
                         if (label != null && HelperRules.finishes(label)) {
                             put("check", "Before you say it is done, read what the screen shows now and compare it with what she asked for, such as the time, day and name. If it isn't the same, tell her and put it right.")
                         }
@@ -220,6 +273,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "type_text" -> {
                 val id = which(args) ?: return wrongNumber(args)
                 val text = args.getString("text")
+                gone = false
                 val old = screen?.typedIn(id).orEmpty()
                 val replaced = if (old.isBlank() || text.contains(old)) "" else " It took the place of \"${HelperRules.clip(old, 60)}\", so if that was in the right box, put it back and find the box this belongs in."
                 val box = screen?.boxName(id).orEmpty()
@@ -235,7 +289,11 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 val list = args.optInt("element").takeIf { e -> e > 0 }
                 val direction = args.optString("direction")
                 needScreen { if (direction == "left" || direction == "right") it.scrollSideways(direction == "right", list) else it.scroll(direction != "up", list) }
-                    ?: changed("scroll $direction", "Scrolled", before, if (HelperRules.didNotLoad(before.orEmpty())) "but there is nothing to scroll: this page did NOT load. Tell her so, and open it again or search for it." else HelperRules.noFurther(direction)).also { lookedHere = host.lastSaid }
+                    ?: changed("scroll $direction", "Scrolled", before, if (HelperRules.didNotLoad(before.orEmpty())) "but there is nothing to scroll: this page did NOT load. Tell her so, and open it again or search for it." else HelperRules.noFurther(direction)).also {
+                        lookedHere = host.lastSaid
+                        moreThatWay = direction.takeIf { d -> (d == "up" || d == "down") && it.optString("result") == "Scrolled." }
+                        moreThatWay?.let { way -> it.put("more", "There may be more further $way. If what you are looking for isn't here, scroll $way again before you say it isn't there.") }
+                    }
             }
             "go_back" -> { val before = reading(); screen?.back(); changed("go back", "Pressed Back", before, "but nothing on the screen has changed.") }
             "go_home" -> { goHome(); if (screen != null) after("Home screen showing.") else ok("Home screen showing.") }
@@ -249,7 +307,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             else -> fail("There is no $name.")
         }.apply {
             if (guiding && stepAsked && name in HERS_WHEN_GUIDED && !has("error")) {
-                put("still_guiding", "That one step is done, as she asked. She is still being guided, so highlight the next thing for her to press.")
+                val next = if (errand != null) guideOn() else null
+                put("still_guiding", "That one step is done, as she asked. She is still being guided" + if (next != null) ". $next" else ", so highlight the next thing for her to press.")
             }
         }
     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -260,7 +319,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     }
 
     /** Whether she has said yes to [what]. Gemini has to say so, and what she said has to bear it out. */
-    private suspend fun agreed(what: String, args: JSONObject): Boolean = args.optBoolean("she_agreed") && host.agreedTo(what)
+    private suspend fun agreed(what: String, args: JSONObject, around: List<String> = emptyList()): Boolean = args.optBoolean("she_agreed") && host.agreedTo(what, around)
 
     private fun picksNumber(label: String) =
         HelperRules.onlyPicksNumber(label) && screen?.frontPackage().let { it != null && it == Telephony.Sms.getDefaultSmsPackage(context) }
@@ -286,6 +345,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         )
     }
 
+    /** Whether the last job is over and she hasn't asked for another, when nothing said before needs to be remembered. */
+    val isBetweenJobs get() = checked || goal == null && errand == null && way == null
+
     /** She has [said] something new. Once a job has been checked, how she wanted it done says nothing about the next one. */
     fun sheSpoke(said: String) {
         if (checked) forgetJob()
@@ -303,6 +365,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
 
     private fun forgetJob() {
         goal = null
+        errand = null
+        queried.clear()
         way = null
         checked = false
         stuck.clear()
@@ -354,7 +418,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     }
 
     private suspend fun pressPlace(args: JSONObject): JSONObject {
-        val eyes = screen ?: return fail(NO_SCREEN)
+        val eyes = screen ?: return fail(noScreen())
         if (!pictureSent) return fail("Look at the screen with picture true first, and go by that.")
         val across = args.optInt("across", -1)
         val down = args.optInt("down", -1)
@@ -377,7 +441,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     }
 
     /** When guiding, how she can open it herself from her home screen instead of having it opened for her. */
-    private suspend fun hersToOpen(tool: String, args: JSONObject): String? {
+    private suspend fun hersToOpen(tool: String, args: JSONObject): JSONObject? {
         if (!guiding || stepAsked) return null
         val wanted = when (tool) {
             "open_app" -> args.optString("name")
@@ -389,24 +453,55 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (homeInFront() == null) {
             // Already there, or part way through something in another app, where a page can be opened from.
             if (tool != "open_app" || eyes.frontPackage() == app.packageName) return null
-            return "NOT done: she chose to be guided, so show her how to open it from her home screen. Ask her to press the Home button, or call go_home if she can't, then highlight ${app.label}."
+            return fail("NOT done: she chose to be guided, so show her how to open it from her home screen. Ask her to press the Home button, or call go_home if she can't, then highlight ${app.label}.")
         }
-        val there = withContext(Dispatchers.Main) { eyes.read().elements.values.map { it.kind to it.label } }
-        fun button(label: String) = there.any { (kind, words) -> kind == "button" && words == label }
-        return when {
-            button(app.label) -> "NOT done: she chose to be guided, and \"${app.label}\" is on the screen for her to press. Look at the screen, highlight it, and let her open it herself."
-            button(ALL_APPS) -> "NOT done: she chose to be guided. There is no \"${app.label}\" button on her home screen, but it is under \"$ALL_APPS\". Look at the screen, highlight \"$ALL_APPS\" for her to press, then highlight \"${app.label}\" there."
-            // The page of all the apps has its name along the top.
-            there.any { (kind, words) -> kind == "text" && words == ALL_APPS } ->
-                "NOT done: she chose to be guided, and \"${app.label}\" is further along this page. Scroll to it, then highlight it for her to press."
-            context.app.store.config.value.showAllApps ->
-                "NOT done: she chose to be guided. \"${app.label}\" isn't in sight, but her home screen has \"$ALL_APPS\" at the end. Scroll down the home screen, and highlight \"${app.label}\" if it is there, or else \"$ALL_APPS\", for her to press."
-            else -> null
+        return ringToOpen(app.label)?.let { ok("NOT opened, as she chose to be guided and opens it herself. $it") }
+    }
+
+    /**
+     * Puts the ring on what opens the app called [label] from her home screen: its own button, or All apps, moving down
+     * the page to find it if need be. Returns what to tell her, or null if there is no way to it from there.
+     */
+    private suspend fun ringToOpen(label: String): String? {
+        val eyes = screen ?: return null
+        for (wanted in listOf(label, ALL_APPS)) {
+            // All apps can be anywhere on the page, so back to the top.
+            if (wanted == ALL_APPS) {
+                goHome()
+                delay(SETTLE_MS)
+            }
+            for (again in 1..MAX_HOME_SCROLLS) {
+                val snapshot = settled(eyes)
+                val things = snapshot.elements.values
+                things.find { it.kind == "button" && it.label == wanted }?.let { button ->
+                    if (withContext(Dispatchers.Main) { eyes.highlight(button.id, "Press here") } != null) return null
+                    return "The ring is round \"$wanted\", ${eyes.whereIs(button.id)}. Ask her to press it, in one short sentence" + if (wanted == ALL_APPS) ", as $label is in there." else "."
+                }
+                // Only as far as the page goes, 
+                if (again == MAX_HOME_SCROLLS || eyes.scroll(true, null) != null || settled(eyes).text == snapshot.text) break
+            }
         }
+        return null
+    }
+
+    /** Being guided, she does this herself: the ring goes round it instead, which is what was wanted. */
+    private suspend fun ringInstead(name: String, args: JSONObject): JSONObject {
+        if (name == "press" || name == "type_text") {
+            val eyes = screen ?: return fail(noScreen())
+            val id = which(args) ?: return wrongNumber(args)
+            if (withContext(Dispatchers.Main) { eyes.highlight(id, if (name == "press") "Press here" else "Type here") } == null) return ok(
+                "NOT ${if (name == "press") "pressed" else "typed"}, as she chose to be guided and does it herself. The ring is round \"${elementLabel(id)}\", ${eyes.whereIs(id)}. In one short sentence, ask her to " +
+                    if (name == "press") "press it." else "press it and type \"${HelperRules.clip(args.optString("text"), 200)}\" with the keyboard.",
+            )
+        }
+        return fail(
+            "NOT done: she chose to be guided, so she does it herself. Highlight it and tell her what to do. " +
+                "Only if she has asked you to take over, call start_job with do_it_for_her first.",
+        )
     }
 
     private suspend fun look(picture: Boolean): JSONObject {
-        val eyes = screen ?: return fail(NO_SCREEN)
+        val eyes = screen ?: return fail(noScreen())
         val snapshot = settled(eyes)
         val result = JSONObject().put("app", snapshot.app).put("screen", if (snapshot.opening) NOTHING_YET else snapshot.text.ifBlank { if (snapshot.hidden) HIDDEN else NOTHING_YET })
         // Never a picture of anything to do with money.
@@ -455,7 +550,6 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         )
     }
 
-    /** What the screen says now, to compare with afterwards. */
     /**
      * Part way through writing a message, a question of hers is most likely what she wants it to say. Unless she asked
      * for it to be looked up, it isn't.
@@ -471,14 +565,17 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (HelperRules.asksToLookUp(asked) && !Regex("\\b(message|email|text|type|write|put)\\b").containsMatchIn(said.lowercase()) && HelperRules.agrees(said)) return null
         val boxes = screen?.let { eyes -> withContext(Dispatchers.Main) { eyes.read().boxes } } ?: return null
         val asks = HelperRules.asksWhatToWrite(asked)
+        // Once it has gone, the chat still has its box, ready for another, but she isn't writing anything.
+        if (!asks && gone && errand == null && boxes.all { it.typed.isBlank() || !HelperChecks.canWrite(listOf(it)) }) return null
         if (!asks && (tool == "open_app" || !HelperChecks.canWrite(boxes)) || asks && boxes.isEmpty() && goal == null) return null
         val words = HelperRules.clip(said.trim(), 300)
         Log.i(TAG, "Not looked up, as it may be what she wants to write")
         return if (asks) "NOT done: you had asked what to write, and this is her answer, even if it is a question: \"$words\". Don't look it up or answer it. " +
-            (if (guiding) "Ask her to type those words in the box." else "Type her words in the box, just as she said them.")
+            (if (errand != null) "Call write_message with it as the words, just as she said them." else if (guiding) "Ask her to type those words in the box." else "Type her words in the box, just as she said them.")
         else "NOT done: she is part way through writing a message, so \"$words\" may be what she wants it to say. Ask only: \"Shall I put that in the message, or look it up for you?\" Then wait."
     }
 
+    /** What the screen says now, to compare with afterwards. */
     private suspend fun reading(): String? = screen?.let { withContext(Dispatchers.Main) { it.read().text } }
 
     /** Refuses to go on past a text box that is still empty, or to send without one, unless she wants it left. */
@@ -500,7 +597,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     }
 
     private suspend fun needScreen(action: suspend (ScreenHelper) -> String?): JSONObject? {
-        val eyes = screen ?: return fail(NO_SCREEN)
+        val eyes = screen ?: return fail(noScreen())
         val problem = action(eyes) ?: return null
         return fail(problem)
     }
@@ -557,7 +654,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 continue
             }
             val snapshot = withContext(Dispatchers.Main) { eyes.look() }
-            if (snapshot.elements.isNotEmpty() && !snapshot.opening && snapshot.packageName != leaving) return snapshot
+            // A page that is still loading can't be read yet either.
+            val loading = snapshot.pageMissing && now - start < READABLE_MS
+            if (loading) withContext(Dispatchers.Main) { eyes.lookAfresh() }
+            if (snapshot.elements.isNotEmpty() && !snapshot.opening && !loading && snapshot.packageName != leaving) return snapshot
             if (!snapshot.hidden) hiddenSince = 0L else if (hiddenSince == 0L) hiddenSince = now
             if (now - start > OPENING_MS || (hiddenSince > 0 && now - hiddenSince > HIDDEN_MS)) return snapshot
             delay(SETTLE_MS / 4)
@@ -663,10 +763,349 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         return after("The new email should be open with it filled in. Ask her what she can see. It hasn't been sent.", leaving = from)
     }
 
+    /** What the screen shows now, for a note to Gemini about something that happened at [since], so it needn't look for itself. */
+    suspend fun screenNow(since: Long): String {
+        val eyes = screen ?: return ""
+        while (eyes.changedAt < since && SystemClock.elapsedRealtime() - since < SETTLE_MS) delay(POLL_MS)
+        val snapshot = settled(eyes)
+        val text = if (snapshot.opening) NOTHING_YET else snapshot.text.ifBlank { if (snapshot.hidden) HIDDEN else NOTHING_YET }
+        return " This is the screen now, so there is no need to look at it again first. ${snapshot.app}:\n$text"
+    }
+
+    private suspend fun addScreen(to: JSONObject) {
+        val snapshot = settled(screen ?: return)
+        if (!snapshot.hidden && !snapshot.opening) to.put("app", snapshot.app).put("screen_now", snapshot.text)
+    }
+
+    // Writing a message, a stage at a time. What comes next is worked out by Errand from what is on the screen.
+
+    /** Writing a message by some other tool: the app takes it on from there. */
+    private suspend fun takeOver(kind: Errand.Kind, how: String = ""): JSONObject {
+        Log.i(TAG, "That job is writing a message")
+        return writeMessage(JSONObject().put("kind", KINDS[kind]).put("way", how))
+            .put("note", "From here on, use write_message for this. If she has already said who it is to, the subject or what it says, call it with them now, before you say anything.")
+    }
+
+    private suspend fun writeMessage(args: JSONObject): JSONObject {
+        val kind = when (args.optString("kind")) {
+            "email" -> Errand.Kind.EMAIL
+            "text" -> Errand.Kind.TEXT
+            else -> Errand.Kind.CHAT
+        }
+        if (screen == null) return fail(noScreen())
+        gone = false
+        pressedSend = false
+        when (args.optString("way")) {
+            "guide_her" -> way = true
+            "do_it_for_her" -> way = false
+        }
+        checked = false
+        val old = errand?.takeIf { it.kind == kind }
+        if (old == null) stuck.clear()
+        var job = old ?: Errand(kind, guiding)
+        fun given(name: String) = args.optString(name).trim().takeIf { it.isNotEmpty() }
+        given("to")?.let { job = job.sendingTo(HelperRules.heardNumber(it)) }
+        given("subject")?.let { job = job.copy(subject = it) }
+        given("message")?.let { if (it != job.message) job = job.copy(message = it, opened = job.opened && kind != Errand.Kind.TEXT, sending = false) }
+        given("leave")?.let { job = job.copy(settled = job.settled + Part.valueOf(it.uppercase())) }
+        val chosen = way
+        // With a chat already open and Gemini not saying who, it is whoever's chat that is. She hears who before it is sent.
+        if (kind == Errand.Kind.CHAT && job.who == null) {
+            (withContext(Dispatchers.Main) { screen?.chatTitle() } ?: scene()?.let { Errand.whoIsOpen(it, host.saidLately) })?.let { job = job.sendingTo(it) }
+        }
+        errand = job.copy(guiding = chosen == true)
+        goal = Goal("Write ${if (kind == Errand.Kind.EMAIL) "an" else "a"} ${kind.called}${job.who?.let { " to $it" }.orEmpty()}${job.message?.let { ", saying: ${HelperRules.clip(it, 200)}" }.orEmpty()}", "it shows as sent")
+        if (chosen == null) return ok("NOT started: she hasn't said how she wants it done. Ask her only: \"Would you like me to do it for you, or guide you through it?\" Then call this again with what she chose.")
+        if (!chosen) return writeItForHer(args.optBoolean("she_agreed"))
+        if (kind == Errand.Kind.TEXT) {
+            // The messages app hides its message box, so there would be nothing to put the ring on.
+            errand = null
+            return ok("The app can't put the ring on everything in the messages app, so guide her through this one yourself: look, highlight each thing for her to press, and use a picture for what isn't in the list. The last step is hers as well.").also { addScreen(it) }
+        }
+        if (saidDone) believe()
+        return guideOn()?.let(::ok) ?: lost()
+    }
+
+    /** She says she has done it, so a box that still looks empty to the app is taken to be as she wants it. */
+    private suspend fun believe() {
+        val job = errand ?: return
+        (job.next(scene() ?: return) as? Step.Fill)?.let { if (screen?.isTyping != true) errand = job.copy(settled = job.settled + it.part) }
+    }
+
+    private suspend fun scene(leaving: String? = null): Scene? {
+        val snapshot = settled(screen ?: return null, leaving)
+        // What she is writing may well be on a page that can't be read, so that is no reason to take her away from it.
+        if (snapshot.hidden || snapshot.opening || snapshot.pageMissing || snapshot.elements.isEmpty()) return null
+        val eyes = screen ?: return null
+        return Scene(snapshot.packageName, snapshot.packageName == context.packageName, snapshot.elements.values.map { Seen(it.id, it.label, it.kind, eyes.whereIs(it.id), it.box) })
+    }
+
+    /**
+     * What comes next in the message being written, or null if the screen can't be read. A page that is still loading
+     * has none of its boxes yet, so before she is taken away from where she is, it is looked at for a little longer.
+     */
+    private suspend fun nextStep(): Step? {
+        val since = SystemClock.elapsedRealtime()
+        while (true) {
+            val scene = scene() ?: return null
+            val job = errand?.seeing(scene)?.also { errand = it } ?: return null
+            val step = job.next(scene)
+            if (scene.home || !job.leavesFor(step)) return step
+            if (SystemClock.elapsedRealtime() - since > LOADING_MS) {
+                Log.i(TAG, "Nothing for it in ${scene.packageName}: ${scene.things.size} things, boxes ${scene.things.mapNotNull { it.box?.name }}, places ${scene.things.groupingBy { it.where }.eachCount()}")
+                return step
+            }
+            delay(SETTLE_MS / 4)
+        }
+    }
+
+    /** Over to Gemini, with the screen, when the app doesn't know what it is looking at. */
+    private suspend fun lost(why: String = "The app can't tell what to press from here."): JSONObject {
+        Log.i(TAG, "App can't go on: $why")
+        return look(true).put("result", "$why Go on from this screen yourself with your other tools, such as clearing whatever is in the way, and call write_message again once the ${errand?.kind?.called ?: "message"} is showing.")
+    }
+
+    private suspend fun writeItForHer(agreed: Boolean): JSONObject {
+        val eyes = screen ?: return fail(noScreen())
+        val typed = mutableListOf<Part>()
+        var last: Step? = null
+        var same = 0
+        var backs = 0
+        repeat(MAX_STAGES) {
+            if (errand == null) return fail("There is no message being written.")
+            val step = nextStep() ?: return lost()
+            val job = errand ?: return fail("There is no message being written.")
+            same = if (step == last) same + 1 else 0
+            if (job.kind == Errand.Kind.EMAIL && (step is Step.Fill || step is Step.Send)) errand = job.copy(opened = true)
+            if (same >= 2) return lost("This stage isn't working: $step.")
+            last = step
+            Log.i(TAG, "App on $step")
+            when (step) {
+                Step.Open -> {
+                    val app = context.app.apps.all.value.find { it.packageName == if (job.kind == Errand.Kind.EMAIL) Errand.GMAIL else Errand.WHATSAPP } ?: return fail("The app for that isn't on the tablet.")
+                    val from = eyes.frontPackage()
+                    withContext(Dispatchers.Main) { context.app.apps.launch(app) }
+                    after("Opened ${app.label}.", leaving = from)
+                }
+                Step.OpenChat -> openChat(job)?.let { return it }
+                is Step.Press -> {
+                    eyes.press(step.id)?.let { return lost(it) }
+                    after("Pressed \"${HelperRules.clip(step.label, 60)}\".")
+                }
+                is Step.Fill -> {
+                    var words = step.words ?: return ask(step.part, typed)
+                    if (step.part == Part.TO && '@' !in words) {
+                        val (address, problem) = addressOf(words)
+                        words = address ?: return problem!!
+                        errand = errand?.copy(address = words)
+                    }
+                    eyes.type(step.id, words)?.let { return fail(it) }
+                    Log.i(TAG, "App typed \"$words\" in ${step.part}")
+                    noteStep("Typed ${step.part.called}")
+                    typed += step.part
+                    entries = (entries + HelperChecks.Entry(words, step.box)).takeLast(MAX_ENTRIES)
+                }
+                is Step.Ask -> return ask(step.part, typed)
+                is Step.Send -> {
+                    if (job.sending) return look(true).put("result", "Send has been pressed, but it is still on the screen, so it may NOT have gone. Look at the screen before you tell her anything.")
+                    // She can only agree to what she has heard, so not to anything typed, or anyone else's chat opened, since.
+                    val chat = withContext(Dispatchers.Main) { eyes.chatTitle() }.takeIf { job.kind == Errand.Kind.CHAT }
+                    val all = if (chat != null) step.written + (Part.TO to chat) else step.written
+                    if (!agreed || typed.isNotEmpty() || all != readOut) return readBack(all)
+                    val around = eyes.wordsAround(step.id)
+                    if (!host.agreedTo(step.label, around)) return notAgreed(step.label)
+                    eyes.press(step.id)?.let { return lost(it) }
+                    Log.i(TAG, "App pressed \"${step.label}\"")
+                    errand = job.copy(sending = true, opened = true)
+                    entries = emptyList()
+                    after("Pressed Send.")
+                }
+                // The messages app shows whether it went, but not in a way the app can be sure of.
+                Step.Sent -> return if (job.kind == Errand.Kind.TEXT) look(true).also { sent() }.put("result", "Send has been pressed. If the message is there in the chat, and doesn't say it wasn't sent, tell her it has gone, once, in one short sentence, and ask \"Anything else I can help with?\"")
+                else ok(sent())
+                Step.Reveal -> if (!reveal(same)) return lost()
+                Step.GoBack -> {
+                    if (++backs > 2) return lost()
+                    eyes.back()
+                    after("Pressed Back.")
+                }
+                is Step.Search, Step.Lost -> return lost()
+            }
+        }
+        return lost()
+    }
+
+    private fun sent(): String {
+        val job = errand
+        readOut = null
+        Log.i(TAG, "App: sent")
+        errand = null
+        gone = true
+        queried.clear()
+        checked = true
+        return "Checked: the ${job?.kind?.called ?: "message"} has been sent. Tell her so once, in one short sentence, and ask \"Anything else I can help with?\""
+    }
+
+    private fun ask(part: Part, typed: List<Part>): JSONObject {
+        val job = errand
+        if (part == Part.TO && job?.kind == Errand.Kind.CHAT && typed.isEmpty()) return ok("Ready for who it is to. If she has already said, call write_message again with it straight away, without asking. Otherwise ask her only: \"Who would you like to send it to?\" Then call it with her answer.").put("asks", true)
+        val question = when (part) {
+            Part.TO -> "Who would you like to send it to?"
+            Part.SUBJECT -> "What would you like the subject to be?"
+            Part.MESSAGE -> "What would you like to say?"
+        }
+        return ok("Ready for ${part.called}. Ask her only: \"$question\" Then call write_message with her answer, word for word, even if it is a question.").apply {
+            put("asks", true)
+            if (typed.isNotEmpty()) put("done", typed.joinToString(" and ") { it.called } + " is in. Mention it in a few words, so she can follow.")
+            job?.who?.let { put("to", it) }
+        }
+    }
+
+    /** What was last given to be read back to her, just before sending. */
+    private var readOut: Map<Part, String>? = null
+
+    private fun readBack(written: Map<Part, String>): JSONObject = ok("It is all written, and has NOT been sent. Read it back to her once, from here, then ask \"Shall I press Send?\" If she says yes, call write_message with she_agreed true. If she wants something changed, call it with the new words.").apply {
+        readOut = written
+        written.forEach { (part, words) -> put(part.name.lowercase(), HelperRules.clip(words, 600)) }
+    }
+
+    /** Opens the chat, or the messages app with the text ready written. Returns what stopped it, or null. */
+    private suspend fun openChat(job: Errand): JSONObject? {
+        val who = job.who.orEmpty()
+        val person = HelperRules.bestMatch(who, context.app.store.config.value.people.takeIf { who.any(Char::isLetter) }.orEmpty()) { it.name }
+        val number = job.address ?: person?.number ?: numberOf(who).let { (number, problem) -> number ?: return problem!! }
+        val from = eyesOn()
+        if (job.kind == Errand.Kind.TEXT) {
+            val digits = number.filter { it.isDigit() || it == '+' }
+            if (digits.length < 3) return ok("That isn't a phone number. Ask her for ${if (who.any(Char::isLetter)) "$who's" else "the"} number.")
+            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("sms:${Uri.encode(digits, "+")}"))
+                .putExtra("sms_body", job.message.orEmpty()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (withContext(Dispatchers.Main) { runCatching { context.startActivity(intent) }.isFailure }) return fail("No messages app could open.")
+            entries = (entries + HelperChecks.Entry(job.message.orEmpty(), "")).takeLast(MAX_ENTRIES)
+        } else {
+            val them = Person("", person?.name ?: who, number)
+            Reach.problem(context, number, Method.WHATSAPP_MESSAGE)?.let { return fail(it) }
+            if (!Reach.start(context, them, Method.WHATSAPP_MESSAGE)) return fail("WhatsApp couldn't open.")
+        }
+        errand = job.copy(opened = true, address = number)
+        after("Opened the ${job.kind.called} to $who.", leaving = from)
+        return null
+    }
+
+    private fun eyesOn(): String? = screen?.frontPackage()?.takeIf { it == context.packageName }
+
+    private suspend fun addressOf(name: String) = one(name, "emails", "email address")
+    private suspend fun numberOf(name: String) = one(name, "phones", "number")
+
+    /** The one address or number for [name] in the contacts, or what to ask her if there is none, or more than one. */
+    private suspend fun one(name: String, field: String, called: String): Pair<String?, JSONObject?> {
+        val people = findContact(name).optJSONArray("people") ?: JSONArray()
+        val found = (0 until people.length()).map(people::getJSONObject)
+            .flatMap { p -> p.getJSONArray(field).let { a -> List(a.length()) { p.optString("name") to a.getString(it) } } }.distinctBy { it.second.filterNot(Char::isWhitespace) }
+        if (found.size == 1) return found[0].second to null
+        return null to ok(
+            if (found.isEmpty()) "There is no $called for $name in the contacts. Ask her what it is, then call write_message with it as to."
+            else "There is more than one: ${found.joinToString("; ") { "${it.first}, ${it.second}" }}. Ask her which she means, by name, then call write_message with that $called as to.",
+        )
+    }
+
+    /** Brings back what the keyboard has pushed off the screen, first by closing it and then by moving the page. */
+    private suspend fun reveal(tries: Int): Boolean {
+        val eyes = screen ?: return false
+        if (withContext(Dispatchers.Main) { eyes.closeKeyboard() }) after("Closed the keyboard.")
+        else if (tries > 1 || eyes.scroll(false, null) != null) return false
+        return true
+    }
+
+    /** Puts the ring on the next thing for her to do, and returns what to tell her. Null if the app doesn't know. */
+    suspend fun guideOn(): String? {
+        val eyes = screen ?: return null
+        if (errand == null) return null
+        var step = nextStep() ?: return null
+        for (again in 0..2) {
+            if (step != Step.Reveal) break
+            if (!reveal(again)) {
+                // Not only out of sight, so it may have been closed.
+                errand = errand?.copy(opened = false)
+            }
+            step = nextStep() ?: return null
+        }
+        if (step is Step.Fill || step is Step.Send) errand = errand?.copy(opened = true)
+        val job = errand ?: return null
+        Log.i(TAG, "App on $step")
+        fun ring(id: Int, caption: String) = eyes.highlight(id, caption) == null
+        suspend fun pointed(id: Int, caption: String) = withContext(Dispatchers.Main) { ring(id, caption) }
+        return when (step) {
+            Step.Open -> {
+                val app = context.app.apps.all.value.find { it.packageName == if (job.kind == Errand.Kind.EMAIL) Errand.GMAIL else Errand.WHATSAPP } ?: return null
+                if (homeInFront() == null) {
+                    goHome()
+                    after("Home screen showing.")
+                }
+                ringToOpen(app.label) ?: run {
+                    withContext(Dispatchers.Main) { context.app.apps.launch(app) }
+                    after("Opened ${app.label}.", leaving = context.packageName)
+                    errand?.takeIf { it.next(scene() ?: return null) != Step.Open }?.let { guideOn() }?.let { "There was no button for ${app.label}, so the app has opened it. $it" }
+                }
+            }
+            is Step.Press -> if (!pointed(step.id, "Press here")) null else
+                "The ring is round \"${HelperRules.clip(step.label.substringBefore(','), 60)}\", ${step.where}. In one short sentence, ask her to press it, and say where it is."
+            is Step.Fill -> if (!pointed(step.id, "Type here")) null else {
+                val what = step.words?.let { "\"${HelperRules.clip(it, 300)}\"" } ?: when (step.part) {
+                    Part.TO -> "the email address she gave, or if she hasn't, that of whoever it is to,"
+                    Part.SUBJECT -> "the subject she gave, or if she hasn't, a few words to say what it is about,"
+                    Part.MESSAGE -> "what she has said she wants to say, or if she hasn't, whatever she would like to,"
+                }
+                "The ring is round the box for ${step.part.called}, ${step.where}${if (step.box.isBlank() || step.box.length > 20) "" else ", which says \"${step.box}\""}. In one short sentence, ask her to press it and type $what with the keyboard. Then wait: you'll be told what she types."
+            }
+            is Step.Search -> if (!pointed(step.id, "Type here")) null else
+                "The ring is round the box to look for people, ${step.where}. In one short sentence, ask her to type ${step.words} there with the keyboard."
+            is Step.Send -> if (!pointed(step.id, "Press Send")) null else
+                "It is all written: \"${HelperRules.clip(step.written[Part.MESSAGE].orEmpty(), 300)}\". The ring is round ${step.label}, ${step.where}. In one or two short sentences, ask her to press Send when she's happy with it. Don't offer to press it."
+            is Step.Ask -> "Ask her only: \"Who would you like to send it to?\" Then call write_message with the name."
+            Step.Sent -> sent()
+            Step.GoBack -> "Ask her to press the Back button at the bottom of the screen, so she can get to where she needs to be."
+            Step.OpenChat, Step.Reveal, Step.Lost -> null
+        }
+    }
+
+    /** She has pressed what had the ring round it, or the screen has changed. Returns what to tell her next, or null if the app doesn't know. */
+    suspend fun wentOn(pressed: String, since: Long): String? {
+        val job = errand ?: return null
+        val eyes = screen ?: return null
+        while (eyes.changedAt < since && SystemClock.elapsedRealtime() - since < SETTLE_MS) delay(POLL_MS)
+        val sending = HelperChecks.isSend(pressed)
+        if (sending) errand = job.copy(sending = true)
+        val next = guideOn()
+        // Send is still there, so it hasn't gone.
+        if (sending) errand = errand?.copy(sending = false)
+        return next
+    }
+
+    /** What to tell her now that something has happened with a box, "" if nothing, or null if the app doesn't know. */
+    suspend fun boxDone(name: String, news: BoxNews): String? {
+        val job = errand ?: return null
+        if (news == BoxNews.Pressed) return ""
+        val part = job.partFor(name)
+        if (news is BoxNews.Typed && part != null && !news.accepted) {
+            val want = job.words(part)
+            if (job.matches(part, news.text) == false && queried[part] != news.text) {
+                // Part way through it.
+                queried[part] = news.text
+                val sofar = news.text.trim()
+                // An address that is wrong won't arrive, so it isn't a matter of leaving it.
+                if (part == Part.TO) return "She has typed \"${HelperRules.clip(sofar, 100)}\" for ${part.called}, but it should be \"$want\". In one or two short sentences, kindly tell her what is different, such as a letter that is there twice, and how to put it right with the keyboard. If she says it is right as she has it, call write_message with leave."
+                if (HelperChecks.isStartOf(sofar, want!!)) return "She has stopped after typing \"${HelperRules.clip(sofar, 300)}\". In a few words, tell her what is left to type: \"${HelperRules.clip(want.drop(sofar.length).trim(), 300)}\"."
+                return "She has typed \"${HelperRules.clip(news.text, 300)}\" for ${part.called}, and had said \"${HelperRules.clip(want.orEmpty(), 300)}\". Kindly tell her the difference in one short sentence, and ask whether to leave it or change it. If she wants it left, call write_message with leave."
+            }
+        }
+        return guideOn()?.let { if (news is BoxNews.Typed) "She has typed \"${HelperRules.clip(news.text, 200)}\", which is fine. $it" else it }
+    }
+
     /** Google's messages app doesn't let its message box be seen or typed in, but it takes a text ready written. */
     private suspend fun writeText(to: String, message: String): JSONObject {
         val person = if (to.any { it.isLetter() }) HelperRules.bestMatch(to, context.app.store.config.value.people) { it.name } else null
-        val number = (person?.number ?: to).filter { it.isDigit() || it == '+' }
+        val number = (person?.number ?: HelperRules.heardNumber(to)).filter { it.isDigit() || it == '+' }
         if (number.length < 3) return fail("There is no number for $to on her home screen. Use find_contact, or ask her for the number.")
         val from = homeInFront()
         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("sms:${Uri.encode(number, "+")}"))
@@ -718,11 +1157,21 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private companion object {
         const val TAG = "HelperTools"
         const val SETTLE_MS = 1200L
+        val KINDS = mapOf(Errand.Kind.EMAIL to "email", Errand.Kind.CHAT to "whatsapp", Errand.Kind.TEXT to "text")
+        const val MAX_STAGES = 14
+        const val MAX_HOME_SCROLLS = 5
+        /** Left out while she is being guided. */
+        val PRESSES = setOf("press", "press_place", "press_enter", "type_text")
         const val ALL_APPS = "All apps"
         /** Anything shorter is more likely a name, a subject or a search than a message. */
         const val SHORT_TEXT = 12
         const val CALL_AFTER_MS = 600L
         const val POLL_MS = 80L
+        /** How long a page may take to show what is on it before it is taken not to be there. */
+        const val LOADING_MS = 2000L
+
+        /** The first page after a browser opens can take a few seconds more before Android can read it. */
+        const val READABLE_MS = 4000L
         /** The screen counts as finished once nothing on it has changed for this long. */
         const val QUIET_MS = 450L
         const val BUSY_MS = 2400L
@@ -740,12 +1189,13 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         /** With one of these showing, Enter may send what has been typed. */
         val SENDS = Regex("""(send|submit|post|reply)( (message|now|sms|email))?""", RegexOption.IGNORE_CASE)
         const val PAGE_MS = 1500L
-        val MOVES_ON = setOf("scroll", "find_on_page", "go_back", "go_home", "open_app", "open_web_page", "search_web", "write_email", "write_text", "contact_person")
+        val MOVES_ON = setOf("scroll", "find_on_page", "go_back", "go_home", "open_app", "open_web_page", "search_web", "write_email", "write_text", "write_message", "contact_person")
         const val NOTHING_YET = "(Nothing to read yet: the app is probably still opening. Tell her it's loading, wait a few seconds, then look again.)"
         const val HIDDEN = "(Something is in front that Android won't let you read, press or highlight, most likely its question about allowing something. Go by the picture from look_at_screen, and don't say where a button is until you have seen it there. SHE has to press it, as you can't: tell her in words what it asks, and which button to press and where. If you haven't been sent a picture of it, ask her to read out what it says before you tell her which button. Then WAIT without looking again: you'll be told when it has gone. If the picture shows an app still opening, say it's loading and wait.)"
         const val MAX_CONTACTS = 5
         const val MAX_ENTRIES = 6
         const val GMAIL = "com.google.android.gm"
+        const val LOST_SCREEN = "Android isn't running the screen helper, though it is switched on, so you can't see or touch the screen. Tell her that turning the tablet off and on again puts this right, or that she can wait a minute if she has only just turned it on. Until then, ask her what she can see."
         const val NO_SCREEN = "The screen helper is turned off, so you can't see or touch the screen. Ask her what she can see."
     }
 }

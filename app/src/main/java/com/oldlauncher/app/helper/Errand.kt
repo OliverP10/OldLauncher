@@ -1,0 +1,248 @@
+package com.oldlauncher.app.helper
+
+/** Something on the screen, as [Errand] needs to know it. [box] is set for a text box. */
+data class Seen(val id: Int, val label: String, val kind: String, val where: String, val box: Box? = null)
+
+/** What is in front. [home] is whether it is her home screen. */
+data class Scene(val packageName: String, val home: Boolean, val things: List<Seen>)
+
+/** The parts of a message she has to give the words for. */
+enum class Part(val called: String) { TO("who it is to"), SUBJECT("the subject"), MESSAGE("the message") }
+
+/** The next thing to be done, by the app or, when she is being guided, by her. */
+sealed interface Step {
+    /** The app it is written in has to be opened. */
+    data object Open : Step
+
+    /** Her chat with whoever it is to can be opened directly. */
+    data object OpenChat : Step
+
+    /** Something to press on the way there. */
+    data class Press(val id: Int, val label: String, val where: String) : Step
+
+    /** [words] go in this box. Null when she hasn't said what they are yet. [now] is what is in it, if it is to be changed. */
+    data class Fill(val part: Part, val id: Int, val box: String, val where: String, val words: String?, val now: String = "") : Step
+
+    /** Somewhere to look for the person, before there is a chat to write in. */
+    data class Search(val id: Int, val box: String, val where: String, val words: String) : Step
+
+    /** She has to be asked for this before there is anywhere to put it. */
+    data class Ask(val part: Part) : Step
+
+    data class Send(val id: Int, val label: String, val where: String, val written: Map<Part, String>) : Step
+    data object Sent : Step
+
+    /** The rest of what is being written is off the screen, most often because the keyboard has pushed it there. */
+    data object Reveal : Step
+
+    /** The way out of whatever is in front. */
+    data object GoBack : Step
+
+    /** Nothing here is familiar, so it is over to Gemini. */
+    data object Lost : Step
+}
+
+/**
+ * An email, a WhatsApp or a text being written. The app works through these itself, so that nothing depends on Gemini
+ * remembering where it had got to: [next] goes only by what is really on the screen. Gemini does the talking and gives
+ * her words. Kept apart from Android so it can be tested.
+ */
+data class Errand(
+    val kind: Kind,
+    val guiding: Boolean,
+    /** Who she said it is to. */
+    val who: String? = null,
+    /** Their address or number, once it is known. */
+    val address: String? = null,
+    val subject: String? = null,
+    val message: String? = null,
+    /** Send has been pressed. */
+    val sending: Boolean = false,
+    /** Its chat has been opened, or the email it is being written in has been seen. */
+    val opened: Boolean = false,
+    /** Parts she wants left as they are, or says are done whatever the screen shows. */
+    val settled: Set<Part> = emptySet(),
+    /** Who the email was last seen to be going to, as that can be pushed off the screen while its empty box is still there. */
+    val going: String? = null,
+) {
+    enum class Kind(val called: String) { EMAIL("email"), CHAT("WhatsApp message"), TEXT("text message") }
+
+    fun words(part: Part): String? = when (part) {
+        Part.TO -> address ?: who
+        Part.SUBJECT -> subject
+        Part.MESSAGE -> message
+    }?.takeIf { it.isNotBlank() }
+
+    /** With who it is [to] changed to, or filled in by, what she has said. */
+    fun sendingTo(to: String): Errand {
+        val given = if (kind == Kind.EMAIL) addressIn(to) else to.takeIf { it.none(Char::isLetter) }
+        if (to == who || given != null && given == address) return this
+        // An address she gives for someone already named is still theirs.
+        return copy(going = null, who = if (given != null) who ?: to else to, address = given, opened = false, sending = false, settled = settled - Part.TO)
+    }
+
+    val missing: List<Part> get() = parts.filter { words(it) == null }
+
+    private val parts get() = if (kind == Kind.EMAIL) Part.entries else listOf(Part.TO, Part.MESSAGE)
+
+    /** With what [scene] shows that may be needed once it is out of sight. */
+    fun seeing(scene: Scene): Errand {
+        if (kind != Kind.EMAIL) return this
+        return goingTo(scene)?.let { copy(going = it) } ?: this
+    }
+
+    private fun toBox(scene: Scene) = scene.things.find { it.box != null && HelperChecks.isForAddress(it.name) }
+
+    /** Who it is to, by what is in the box or beside it. Once chosen, they leave the box and are shown by name. */
+    private fun goingTo(scene: Scene): String? =
+        toBox(scene)?.typed?.ifBlank { null } ?: HelperChecks.recipients(scene.things.map { it.label })
+
+    fun next(scene: Scene): Step = when (kind) {
+        Kind.EMAIL -> nextInEmail(scene)
+        Kind.CHAT -> nextInChat(scene)
+        Kind.TEXT -> nextInText(scene)
+    }
+
+    /** Whether [step] would take her away from the screen she is on, as what she needs isn't there. A text always has to be opened. */
+    fun leavesFor(step: Step) = step == Step.Open || step == Step.GoBack || step == Step.OpenChat && kind == Kind.CHAT
+
+    private fun nextInEmail(scene: Scene): Step {
+        val boxes = scene.things.filter { it.box != null }
+        val subjectBox = boxes.find { SUBJECT.containsMatchIn(it.name) }
+        if (subjectBox == null) {
+            if (sending) return Step.Sent
+            if (opened) return Step.Reveal
+            if (scene.packageName != GMAIL) return Step.Open
+            scene.button(COMPOSE)?.let { return it.press() }
+            return Step.GoBack
+        }
+        val toBox = toBox(scene)
+        val going = goingTo(scene) ?: going
+        if (toBox != null && going == null && Part.TO !in settled) return toBox.fill(Part.TO)
+        if (needs(Part.SUBJECT, subjectBox)) return subjectBox.fill(Part.SUBJECT)
+        // Its name goes once something is in it, so it is known by being the last that isn't anything else.
+        val messageBox = boxes.lastOrNull { it.id != subjectBox.id && !NOT_THE_MESSAGE.containsMatchIn(it.name) && !HelperChecks.isForAddress(it.name) }
+            ?: return Step.Reveal
+        if (needs(Part.MESSAGE, messageBox)) return messageBox.fill(Part.MESSAGE)
+        val send = scene.button(SEND) ?: return Step.Reveal
+        return Step.Send(send.id, send.label, send.where, buildMap {
+            put(Part.TO, going ?: words(Part.TO).orEmpty())
+            put(Part.SUBJECT, subjectBox.typed)
+            put(Part.MESSAGE, messageBox.typed)
+        })
+    }
+
+    private fun nextInChat(scene: Scene): Step {
+        val name = who?.let(::plain).orEmpty()
+        val messageBox = scene.things.lastOrNull { it.box != null && CHAT_BOX.containsMatchIn(it.name) && !NOT_THE_MESSAGE.containsMatchIn(it.name) }
+        // On a tablet the chat is beside the list of them, so whose it is goes by the name along the top.
+        val withThem = messageBox != null && (name.isEmpty() || (opened && !guiding) || scene.things.any { it.id != messageBox.id && it.box == null && "top" in it.where && isThem(it.label, name) })
+        if (withThem) {
+            if (sending && messageBox!!.typed.isBlank()) return Step.Sent
+            if (name.isEmpty() && !guiding) return Step.Ask(Part.TO)
+            if (needs(Part.MESSAGE, messageBox!!)) return messageBox.fill(Part.MESSAGE)
+            val send = scene.button(SEND) ?: return Step.Reveal
+            return Step.Send(send.id, send.label, send.where, mapOf(Part.TO to who.orEmpty(), Part.MESSAGE to messageBox.typed))
+        }
+        if (name.isEmpty()) return Step.Ask(Part.TO)
+        if (!guiding) return Step.OpenChat
+        if (scene.packageName != WHATSAPP) return Step.Open
+        scene.things.find { it.kind == "button" && isThem(it.label, name) }?.let { return it.press() }
+        scene.things.find { it.box != null && LOOK_FOR.containsMatchIn(it.name) }?.let {
+            return if (it.typed.isBlank()) Step.Search(it.id, it.name, it.where, who.orEmpty()) else Step.Lost
+        }
+        // The list of contacts, or the list of chats.
+        return (if (scene.things.any { SELECT.containsMatchIn(it.label) }) scene.button(LOOK_BUTTON) else null ?: scene.button(NEW_CHAT))?.press() ?: Step.GoBack
+    }
+
+    /** The messages app hides its message box, so it is opened with everything written. */
+    private fun nextInText(scene: Scene): Step {
+        missing.firstOrNull()?.let { return Step.Ask(it) }
+        if (!opened) return Step.OpenChat
+        // Choosing between numbers comes first, if there is more than one.
+        scene.things.find { it.kind == "button" && HelperRules.onlyPicksNumber(it.label) }?.let { return it.press() }
+        val send = scene.button(SEND) ?: return if (sending) Step.Sent else Step.Lost
+        if (sending) return Step.Sent
+        return Step.Send(send.id, send.label, send.where, mapOf(Part.TO to who.orEmpty(), Part.MESSAGE to message.orEmpty()))
+    }
+
+    /** Whether there is something to be done about a box: nothing in it, or not what she wants when the app is writing it. */
+    private fun needs(part: Part, box: Seen): Boolean {
+        if (box.typed.isBlank()) return part !in settled
+        val want = words(part) ?: return false
+        return !guiding && !HelperChecks.holds(want, box.typed)
+    }
+
+    /** With what she has [typed] in the box for [part]: whether it is what she had said, or null if she hadn't. */
+    fun matches(part: Part, typed: String): Boolean? {
+        val want = words(part) ?: return null
+        // One wrong letter in an address and it won't arrive. Otherwise it is hers to word as she likes, give or take.
+        return if (part == Part.TO && '@' in want) typed.trim(' ', ',').equals(want.trim(), ignoreCase = true) || '@' !in typed
+        else HelperChecks.alike(typed, want) && !HelperChecks.isStartOf(typed, want)
+    }
+
+    /** Which part goes in the box called [name]. */
+    fun partFor(name: String): Part? = when {
+        HelperChecks.isForAddress(name) -> Part.TO
+        SUBJECT.containsMatchIn(name) -> Part.SUBJECT
+        LOOK_FOR.containsMatchIn(name) || NOT_THE_MESSAGE.containsMatchIn(name) -> null
+        else -> Part.MESSAGE
+    }
+
+    private val Seen.name get() = box?.name.orEmpty()
+    private val Seen.typed get() = box?.typed.orEmpty()
+    private fun Seen.press() = Step.Press(id, label, where)
+    private fun Seen.fill(part: Part) = Step.Fill(part, id, name, where, words(part), typed)
+    private fun Scene.button(called: Regex) = things.find { it.kind == "button" && called.matches(it.label.trim()) }
+
+    companion object {
+        const val GMAIL = "com.google.android.gm"
+        const val WHATSAPP = "com.whatsapp"
+        private val SUBJECT = Regex("""\bsubject\b""", RegexOption.IGNORE_CASE)
+        private val COMPOSE = Regex("compose|write", RegexOption.IGNORE_CASE)
+        private val SEND = Regex("send( (message|now|sms|mms|email|encrypted message))?", RegexOption.IGNORE_CASE)
+        private val NEW_CHAT = Regex("new chat|send message", RegexOption.IGNORE_CASE)
+        private val LOOK_BUTTON = Regex("search", RegexOption.IGNORE_CASE)
+        private val SELECT = Regex("^select contact", RegexOption.IGNORE_CASE)
+        private val LOOK_FOR = Regex("""\bsearch\b|^name, number|\bask\b""", RegexOption.IGNORE_CASE)
+        private val CHAT_BOX = Regex("""\bmessage\b""", RegexOption.IGNORE_CASE)
+        private val NOT_THE_MESSAGE = Regex("""^(cc|bcc|from)\b|\bsearch\b|^name, number""", RegexOption.IGNORE_CASE)
+
+        private fun plain(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+        /** Whether [label] starts with their name, as a chat in the list does. */
+        private fun isThem(label: String, name: String) = "${plain(label)} ".startsWith("$name ")
+
+        /** Whether an email that is being written is open. */
+        fun isNewEmail(scene: Scene): Boolean = scene.things.mapNotNull { it.box?.name }.let { names -> names.any(HelperChecks::isForAddress) && names.any(SUBJECT::containsMatchIn) }
+
+        /** Whose chat is open, if it is someone she has mentioned: the name along the top that is in what she [said]. */
+        fun whoIsOpen(scene: Scene, said: String): String? {
+            if (scene.things.none { it.box != null && CHAT_BOX.containsMatchIn(it.box.name) }) return null
+            val heard = " ${plain(said)} "
+            return scene.things.find { it.box == null && "top" in it.where && it.label.length <= LONGEST_NAME && plain(it.label).let { name -> name.length > 1 && " $name " in heard } }?.label
+        }
+
+        private const val LONGEST_NAME = 40
+
+        /** What sort of message [job] is to write, or null if it is anything else, such as answering or passing one on. */
+        fun kindOf(job: String): Kind? {
+            if (!WRITES.containsMatchIn(job) || NOT_A_NEW_ONE.containsMatchIn(job)) return null
+            // The first one named, as in "text Sue about the email".
+            return KINDS.mapNotNull { (words, kind) -> words.find(job)?.let { it.range.first to kind } }.minByOrNull { it.first }?.second
+        }
+
+        private val KINDS = listOf(
+            Regex("""\be-?mail""", RegexOption.IGNORE_CASE) to Kind.EMAIL,
+            Regex("whatsapp", RegexOption.IGNORE_CASE) to Kind.CHAT,
+            Regex("""\b(text|sms)\b""", RegexOption.IGNORE_CASE) to Kind.TEXT,
+        )
+        private val WRITES = Regex("""\b(send|sending|write|writing|compose|composing|text)\b""", RegexOption.IGNORE_CASE)
+        private val NOT_A_NEW_ONE = Regex("""\b(reply|replying|answer|forward|forwarding|photos?|pictures?|video|attach\w*|read|find|delete|size|bigger|larger|unsubscribe)\b""", RegexOption.IGNORE_CASE)
+
+        /** An address as it should be, from how speech gets written down, or null if it isn't one. */
+        fun addressIn(said: String): String? = said.trim().lowercase()
+            .replace(Regex("\\s+at\\s+"), "@").replace(Regex("\\s+dot\\s+"), ".").replace(" ", "")
+            .takeIf { Regex("""[^@\s]+@[^@\s]+\.[a-z]{2,}""").matches(it) }
+    }
+}

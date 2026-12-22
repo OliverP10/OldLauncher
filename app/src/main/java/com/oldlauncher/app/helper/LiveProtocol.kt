@@ -98,9 +98,7 @@ object LiveProtocol {
                     ),
             )
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
-            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", waiting(tools, model))).apply {
-                if (search) put(JSONObject().put("googleSearch", JSONObject()))
-            })
+            .put("tools", toolList(model, tools, search))
             .put(
                 "realtimeInputConfig",
                 // Otherwise any sound, such as its own echo, cuts off what it is saying and cancels what it was about
@@ -116,6 +114,20 @@ object LiveProtocol {
             .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
             .put("sessionResumption", JSONObject().apply { if (handle != null) put("handle", handle) }),
     ).toString()
+
+    /** These can be given other tools, or other instructions, part way through. */
+    private val TAKES_UPDATES = setOf("models/gemini-4-live", "models/gemini-live-1")
+
+    fun takesUpdates(model: String) = model in TAKES_UPDATES
+
+    /** Changes what it may use from here on, without a new connection. */
+    fun newTools(model: String, tools: JSONArray, search: Boolean): String = JSONObject().put(
+        "contextUpdate", JSONObject().put("tools", JSONObject().put("tools", toolList(model, tools, search))),
+    ).toString()
+
+    private fun toolList(model: String, tools: JSONArray, search: Boolean) = JSONArray().put(JSONObject().put("functionDeclarations", waiting(tools, model))).apply {
+        if (search) put(JSONObject().put("googleSearch", JSONObject()))
+    }
 
     private fun waiting(tools: JSONArray, model: String): JSONArray = if (model !in TALKS_OVER_TOOLS) tools else
         JSONArray(List(tools.length()) { JSONObject(tools.getJSONObject(it).toString()).put("behavior", "BLOCKING") })
@@ -142,13 +154,14 @@ object LiveProtocol {
             .put("turnComplete", reply),
     ).toString()
 
-    fun toolResponses(answers: List<Pair<LiveEvent.ToolCall, JSONObject>>): String = JSONObject().put(
+    /** With [silent] it only takes note, and says nothing, on models that know how to. */
+    fun toolResponses(answers: List<Pair<LiveEvent.ToolCall, JSONObject>>, silent: Boolean = false): String = JSONObject().put(
         "toolResponse",
         JSONObject().put(
             "functionResponses",
             JSONArray().apply {
                 answers.forEach { (call, response) ->
-                    put(JSONObject().put("id", call.id).put("name", call.name).put("response", response))
+                    put(JSONObject().put("id", call.id).put("name", call.name).put("response", response).apply { if (silent) put("scheduling", "SILENT") })
                 }
             },
         ),

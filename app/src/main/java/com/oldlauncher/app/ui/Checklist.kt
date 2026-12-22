@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,6 +38,7 @@ import com.oldlauncher.app.Method
 import com.oldlauncher.app.R
 import com.oldlauncher.app.WhatsAppHelper
 import com.oldlauncher.app.app
+import com.oldlauncher.app.deviceName
 import com.oldlauncher.app.has
 import com.oldlauncher.app.helper.ScreenHelper
 
@@ -106,9 +108,13 @@ fun SetupChecklist(config: Config) {
     }
 
     val needsScreenHelper = remember(checks, config) { (config.helperOn || config.bigNavBar) && !ScreenHelper.isTurnedOn(context) }
+    // Android can lose its link to them when the tablet struggles to start up, and it doesn't try again by itself.
+    val lostLink = remember(checks, config) {
+        SystemClock.elapsedRealtime() > STARTED_MS && (ScreenHelper.isLost(context) || WhatsAppHelper.isTurnedOn(context) && !WhatsAppHelper.isRunning)
+    }
     val needsKey = remember(checks, config) { config.helperOn && context.app.store.geminiKey.isBlank() }
 
-    if (homeRole.held && missing.isEmpty() && !needsBrightness && !needsHelper && !needsScreenHelper && !needsKey &&
+    if (homeRole.held && missing.isEmpty() && !needsBrightness && !needsHelper && !needsScreenHelper && !lostLink && !needsKey &&
         config.sosPerson != null
     ) {
         SettingRow("Everything is set up", leading = { Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) })
@@ -141,6 +147,13 @@ fun SetupChecklist(config: Config) {
         ) { context.openSettings(WhatsAppHelper.settingsIntent()) }
         if (!needsHelper) RestrictedNote()
     }
+    if (lostLink) {
+        Todo(
+            "Turn this ${context.deviceName} off and on again",
+            "Android has stopped running the screen helper or WhatsApp helper, though they are switched on. If this is still here afterwards, " +
+                "turn them off and on again in Android's accessibility settings",
+        ) { context.openSettings(WhatsAppHelper.settingsIntent()) }
+    }
     if (needsKey) Note("The voice helper needs a Gemini key: open Voice helper below.")
     if (config.sosPerson == null) {
         Note(
@@ -151,6 +164,9 @@ fun SetupChecklist(config: Config) {
     // Last, because Android jumps to the home screen as soon as this is done.
     if (!homeRole.held) Todo("Make this the home screen", "So the Home button comes back here", homeRole.ask)
 }
+
+/** Android starts the helpers a little after everything else, so they aren't missed until it has had time to. */
+private const val STARTED_MS = 3 * 60_000L
 
 /** Whether the Home button leads to this launcher, and a way to ask Android for that. */
 class HomeRole(val held: Boolean, val ask: () -> Unit)

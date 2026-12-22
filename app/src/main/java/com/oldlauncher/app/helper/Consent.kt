@@ -24,11 +24,9 @@ class Consent {
         answer.append(text)
     }
 
-    /** Whether she has agreed to pressing [label]. [now] is in milliseconds. */
-    @Synchronized fun covers(label: String, now: Long): Boolean {
-        // Android and apps often ask "Are you sure?" straight after, which is the same thing she said yes to.
-        val justAgreed = usedAt > 0 && now - usedAt < FOLLOW_UP_MS
-        if (justAgreed && (HelperRules.isJustOk(label) || HelperRules.sameAct(usedFor, label))) return true
+    /** Whether she has agreed to pressing [label], with [around] being what else its window says. [now] is in milliseconds. */
+    @Synchronized fun covers(label: String, now: Long, around: List<String> = emptyList()): Boolean {
+        if (usedAt > 0 && now - usedAt < FOLLOW_UP_MS && isSameAgain(label, around)) return true
         if (turn == usedTurn) return false
         // "Press Send" is as clear as it gets, whether or not she had just been asked.
         // Nor when all that was heard is the end of what the helper itself had just said.
@@ -48,8 +46,21 @@ class Consent {
         return true
     }
 
+    /**
+     * Android and apps often ask "Are you sure?" straight after, which is the same thing she said yes to. But an OK to
+     * something else isn't, and nor is the same button again: that would be a second message sent, or another one deleted.
+     */
+    private fun isSameAgain(label: String, around: List<String>): Boolean {
+        val asked = around.filter { '?' in it }
+        if (HelperRules.isJustOk(label)) return around.none { it.isNotBlank() && HelperRules.needsHerYes(it) && !HelperRules.sameAct(usedFor, it) } || asked.any { HelperRules.sameAct(usedFor, it) }
+        if (!HelperRules.sameAct(usedFor, label)) return false
+        return !label.trim().equals(usedFor.trim(), ignoreCase = true) || (around.size <= SMALL_WINDOW && asked.any { HelperRules.sameAct(usedFor, it) })
+    }
+
     private companion object {
         const val FOLLOW_UP_MS = 20_000L
+        /** A question from an app says little else. */
+        const val SMALL_WINDOW = 8
     }
 }
 

@@ -106,7 +106,7 @@ class HelperService : Service(), HelperHost {
     private val doing = ConcurrentHashMap.newKeySet<String>()
 
     /** The same for two calls that would do the same thing. */
-    private val LiveEvent.ToolCall.same get() = "$name ${args.optString("name")} ${args.optString("text")} ${args.optString("way")}"
+    private val LiveEvent.ToolCall.same get() = name + listOf("name", "text", "way", "kind", "to", "subject", "message", "she_agreed").joinToString("|") { args.optString(it) }
     @Volatile private var finishing = false
     /** She has asked to stop, or it has said goodbye: it finishes speaking, listens to nothing more, and ends. */
     @Volatile private var leaving = false
@@ -154,8 +154,8 @@ class HelperService : Service(), HelperHost {
             key.isEmpty() -> return fail("no Gemini key", "Sorry, the helper hasn't been set up yet.")
             !has(Manifest.permission.RECORD_AUDIO) -> return fail("no microphone permission", "Sorry, the helper isn't allowed to use the microphone yet.")
         }
-        // Nor while something Gemini asked for is still being done, which it waits for.
-        audio = HelperAudio { pcm -> if (ready && !finishing && !leaving && toolJobs.isEmpty()) session?.send(LiveProtocol.audio(pcm)) }
+        // While something Gemini asked for is being done too, or she couldn't say stop until it was over.
+        audio = HelperAudio { pcm -> if (ready && !finishing && !leaving) session?.send(LiveProtocol.audio(pcm)) }
         if (!audio.start()) return fail("microphone", "Sorry, the helper couldn't use the microphone.")
         tools = HelperTools(this, this)
         // Numbers from an earlier session mean nothing to this one.
@@ -175,7 +175,8 @@ class HelperService : Service(), HelperHost {
         scope.launch { watchScreen() }
     }
 
-    private fun connect(key: String) {
+    /** With [afresh], a new conversation is opened beside the one going on, rather than in its place. */
+    private fun connect(key: String, afresh: Boolean = false) {
         val config = app.store.config.value
         // Switched on counts, even if Android hasn't connected it yet, as it does a moment after a restart.
         val canSee = ScreenHelper.running != null || ScreenHelper.isTurnedOn(this)
@@ -189,17 +190,109 @@ class HelperService : Service(), HelperHost {
             today = DateFormat.format("EEEE d MMMM yyyy, h:mm a", Date()).toString(),
             bigButtons = config.bigNavBar && BigNavBar.isThreeButton(this),
         )
-        val setup = LiveProtocol.setup(attempt.model, system, config.helperVoice, tools.declarations(canSee), handle, attempt.search)
+        val way = if (afresh) null else offeredFor()
+        val setup = LiveProtocol.setup(attempt.model, system, config.helperVoice, tools.declarations(canSee, way), if (afresh) null else handle, attempt.search)
         val next = LiveSession(key, setup)
-        session = next
-        ready = false
+        if (afresh) spare = Spare(next) else {
+            dropSpare()
+            offered = way
+            session = next
+            ready = false
+        }
         next.open()
         scope.launch {
             for (event in next.events) {
-                if (session !== next) break
-                handle(event, key)
+                val waiting = spare?.takeIf { it.session === next }
+                if (waiting != null) when (event) {
+                    LiveEvent.SetupComplete -> waiting.ready = true
+                    is LiveEvent.Resumable -> waiting.handle = event.handle
+                    is LiveEvent.GoAway, is Closed -> dropSpare()
+                } else if (session !== next) break
+                else handle(event, key)
             }
         }
+    }
+
+    /** A new conversation, kept ready to take over from this one. */
+    private class Spare(val session: LiveSession) {
+        val since = SystemClock.elapsedRealtime()
+        @Volatile var ready = false
+        @Volatile var handle: String? = null
+    }
+
+    @Volatile private var spare: Spare? = null
+
+    private fun dropSpare() {
+        spare?.session?.close()
+        spare = null
+    }
+
+    /** Roughly how much it is holding in mind. What Google counts is added up over each time it was asked for more in a turn. */
+    @Volatile private var inMind = 0
+    private var askedInTurn = 0
+    /** The turn has finished, though Google's count for it may still be to come. */
+    private var turnOver = false
+    private var jobOver = false
+
+    private fun inNewTurn() {
+        if (turnOver) askedInTurn = 0
+        turnOver = false
+    }
+
+    /** The last few things said, for a new conversation to carry on from. */
+    private val talk = ArrayDeque<String>()
+
+    private fun remember(who: String, words: String) {
+        if (words.isBlank()) return
+        synchronized(talk) {
+            talk.addLast("$who: ${HelperRules.clip(words.trim(), 200)}")
+            while (talk.size > TALK_KEPT) talk.removeFirst()
+        }
+    }
+
+    /**
+     * After a job it is holding every screen it has seen, which makes it slower and more easily muddled. So a new
+     * conversation is opened behind the scenes, and takes over while the end of the last reply is still being heard,
+     * when the microphone is off and nothing she says can be missed.
+     */
+    private fun startAfresh(key: String) {
+        if (spare != null || inMind < FRESH_AT || attempt.model != LiveProtocol.MODELS.first() || !tools.isBetweenJobs) return
+        Log.i(TAG, "Getting a fresh conversation ready, with about $inMind tokens in this one")
+        connect(key, afresh = true)
+        scope.launch {
+            val mine = spare ?: return@launch
+            while (spare === mine) {
+                delay(50)
+                if (!tools.isBetweenJobs || leaving || SystemClock.elapsedRealtime() - mine.since > SPARE_MS) return@launch dropSpare()
+                if (mine.ready && audio.speaking && ScreenHelper.running?.isIdle != false && turnWords.isEmpty() && toolJobs.isEmpty() && synchronized(untold) { untold.isEmpty() } && !aboutToReply() && !unreadable) break
+            }
+            if (spare !== mine) return@launch
+            val old = session
+            session = mine.session
+            spare = null
+            handle = mine.handle
+            offered = null
+            inMind = 0
+            old?.close()
+            Log.i(TAG, "Fresh conversation")
+            session?.send(LiveProtocol.note(HelperPrompt.carryOn(synchronized(talk) { talk.joinToString("\n") }), reply = false))
+        }
+    }
+
+    /** How she wanted things done when Gemini was last told what it may use. */
+    @Volatile private var offered: Boolean? = null
+
+    /** Models that can't be told part way through are offered everything, and the app turns down what isn't right. */
+    private fun offeredFor(): Boolean? = if (LiveProtocol.takesUpdates(attempt.model)) tools.way else null
+
+    /** Being guided, she does the pressing, so Gemini isn't left with the tools to do it for her. */
+    private fun matchTools() {
+        val wanted = offeredFor()
+        // Only guiding makes a difference to them.
+        if (!ready || (wanted == true) == (offered == true)) return
+        offered = wanted
+        Log.i(TAG, if (wanted == true) "Tools for guiding her" else "Tools for doing it for her")
+        session?.send(LiveProtocol.newTools(attempt.model, tools.declarations(ScreenHelper.running != null || ScreenHelper.isTurnedOn(this), wanted), attempt.search))
     }
 
     private fun handle(event: Any, key: String) {
@@ -259,6 +352,7 @@ class HelperService : Service(), HelperHost {
             }
             is LiveEvent.Said -> {
                 heardHer()
+                inNewTurn()
                 owesReplySince = 0L
                 if (muted || garbled) {
                     Log.i(TAG, "Not said out loud: ${event.text}")
@@ -283,6 +377,7 @@ class HelperService : Service(), HelperHost {
                     } else {
                         ringWhatItSays()
                         checkItIsTyped()
+                        checkItIsSent()
                     }
                 }
             }
@@ -293,6 +388,7 @@ class HelperService : Service(), HelperHost {
             }
             LiveEvent.TurnComplete -> {
                 heardHer()
+                jobOver = turnTools && !leaving && tools.isBetweenJobs
                 Log.i(TAG, "Turn finished")
                 if (leaving && turnWords.isNotEmpty()) saidGoodbye = true
                 val eyes = ScreenHelper.running
@@ -308,6 +404,10 @@ class HelperService : Service(), HelperHost {
                 ) {
                     Log.i(TAG, "Said it had shown her something without doing anything")
                     tell("show", HelperPrompt.NOT_SHOWN, afterSpeaking = false)
+                } else if (!toldNotDone && !leaving && !garbled && !unreadable && tools.moreThatWay != null && HelperRules.saysNotThere(said)) {
+                    Log.i(TAG, "Said something isn't there without looking further ${tools.moreThatWay}")
+                    toldNotDone = true
+                    tell("further", HelperPrompt.lookFurther(tools.moreThatWay.orEmpty()), afterSpeaking = false)
                 } else if (!toldNotDone && !leaving && !garbled && !unreadable && HelperRules.saysItWill(said)) {
                     Log.i(TAG, "Said it would do something and stopped")
                     toldNotDone = true
@@ -316,17 +416,25 @@ class HelperService : Service(), HelperHost {
                 if (asks && tools.way == true && eyes != null) noteAsked(eyes, ringThisTurn)
                 if (garbled) tell("garbled", cutShort, afterSpeaking = false)
                 if (turnWords.isNotEmpty()) cutOff = false
+                if (turnWords.isNotEmpty()) tools.moreThatWay = null
                 // An empty turn is only one that was cut off, with the answer still to come.
                 if (turnWords.isNotEmpty() || turnTools || garbled) tools.answered()
                 garbled = false
                 muted = false
                 ringThisTurn = false
                 claimChecked = false
-                if (turnWords.isNotBlank()) lastTurn = turnWords.toString()
+                if (turnWords.isNotBlank()) {
+                    lastTurn = turnWords.toString()
+                    remember("You", lastTurn)
+                }
+                turnOver = true
                 turnWords.clear()
                 turnTools = false
+                if (jobOver) startAfresh(key)
             }
             is LiveEvent.ToolCalls -> {
+                inNewTurn()
+                askedInTurn++
                 heardHer()
                 garbled = false
                 muted = false
@@ -340,7 +448,11 @@ class HelperService : Service(), HelperHost {
                 Log.i(TAG, "Connection ending in ${event.timeLeft}: moving to a new one")
                 reconnect(key, dropped = false)
             }
-            is LiveEvent.Usage -> Log.d(TAG, "Tokens so far: ${event.totalTokens}")
+            is LiveEvent.Usage -> {
+                Log.d(TAG, "Tokens so far: ${event.totalTokens}")
+                inMind = event.totalTokens / (askedInTurn + 1)
+                if (turnOver && jobOver) startAfresh(key)
+            }
             is Closed -> if (!event.byUs && !finishing) {
                 if (leaving) return finish("the connection closing")
                 if (!everReady) {
@@ -397,11 +509,13 @@ class HelperService : Service(), HelperHost {
         turnTools = true
         var said = turnWords.toString().trim()
         val alreadySaid = said.isNotEmpty()
+        var alreadyAsked = false
         // Nothing new is started once she has asked to stop.
         if (leaving) return
         lastWorkAt = SystemClock.elapsedRealtime()
         // It sometimes asks for the same thing again before the first has finished, which could send something twice.
         val repeats = calls.filter { it.name in ONCE_AT_A_TIME && !doing.add(it.same) }
+        val asker = session
         val job = scope.launch {
             val answers = oneAtATime.withLock {
                 calls.map { call ->
@@ -410,7 +524,7 @@ class HelperService : Service(), HelperHost {
                     else if (call.name in WAITS_FOR_HER && tools.way != true && HelperRules.asksWhichWay(turnWords.toString())) {
                         JSONObject().put("error", "NOT done: you have only just asked whether to do it for her or guide her. Say nothing more, and wait for her answer.")
                     } else tools.run(call.name, call.args)
-                    if (call.name in SHOWS && !result.has("error")) ringThisTurn = true
+                    if (call.name in SHOWS && !result.has("error") || ScreenHelper.running?.isPointing == true) ringThisTurn = true
                     if (call.name == "highlight" && !result.has("error")) {
                         ringThisTurn = true
                         // Its words are written down a little after it says them, so what it has told her may still be coming in.
@@ -418,6 +532,10 @@ class HelperService : Service(), HelperHost {
                         // Not if all it has said is that it would love to help.
                         if (HelperRules.asksHerToPress(said)) result.put("result", "The ring is showing. You have already told her what to press, so say nothing more and wait.")
                         else if (alreadySaid && said.last() !in ".!?") result.put("result", "The ring is showing. You were part way through telling her, and she heard: \"…${said.takeLast(80)}\". Say only the rest of that sentence, never any of it again, then wait.")
+                    } else if (alreadySaid && result.optBoolean("asks") && wholeSentence().also { said = it }.endsWith("?")) {
+                        // She has just been asked, and would hear the same question twice.
+                        result.put("result", "${result.optString("result").substringBefore('.')}. You have already asked her, so say nothing more and wait for her answer. Then call write_message with it, word for word, even if it is a question.")
+                        alreadyAsked = true
                     } else if (alreadySaid) {
                         result.put("already_said", "She has just heard you say: \"${HelperRules.clip(said, 200)}\". Don't say any of that again: only what is new, or nothing.")
                     }
@@ -428,20 +546,34 @@ class HelperService : Service(), HelperHost {
             lastWorkAt = SystemClock.elapsedRealtime()
             unreadable = ScreenHelper.running?.isHidden == true
             owesReplySince = lastWorkAt
-            // She has been told what to press, and telling it to say no more doesn't always stop it saying so again.
-            if (HelperRules.asksHerToPress(said) && said.last() in ".!" && answers.all { (call, result) -> call.name == "highlight" && !result.has("error") }) {
-                // The sound of it comes a second or two after the words, and she should hear it to the end.
-                val giveUp = SystemClock.elapsedRealtime() + SENTENCE_MS
-                while (SystemClock.elapsedRealtime().let { it < giveUp && it - lastSoundAt < PAUSE_MS }) delay(50)
+            var silent = false
+            if (alreadyAsked) {
+                heardOut()
                 muted = true
             }
-            if (isActive) session?.send(LiveProtocol.toolResponses(answers))
+            // She has been told what to press, and telling it to say no more doesn't always stop it saying so again.
+            if (HelperRules.asksHerToPress(said) && said.last() in ".!" && answers.all { (call, result) -> call.name == "highlight" && !result.has("error") }) {
+                heardOut()
+                muted = true
+                silent = LiveProtocol.takesUpdates(attempt.model)
+            }
+            if (!isActive) return@launch
+            matchTools()
+            // A new connection didn't ask for this, and would be closed for answering before it was ready.
+            if (session === asker) session?.send(LiveProtocol.toolResponses(answers, silent))
+            else tell("done", "[App: What you had asked for before the connection dropped has been done: ${HelperRules.clip(answers.joinToString { (call, result) -> "${call.name}: ${result.optString("result").ifEmpty { result.optString("error") }}" }, 600)}]")
         }
         calls.forEach { toolJobs[it.id] = job }
         job.invokeOnCompletion {
             calls.forEach { toolJobs.remove(it.id) }
             (calls - repeats.toSet()).forEach { doing.remove(it.same) }
         }
+    }
+
+    /** The sound of what it says comes a second or two after the words, and she should hear it to the end. */
+    private suspend fun heardOut() {
+        val giveUp = SystemClock.elapsedRealtime() + SENTENCE_MS
+        while (SystemClock.elapsedRealtime().let { it < giveUp && it - lastSoundAt < PAUSE_MS }) delay(50)
     }
 
     /** Once a second: what to show, whether she has gone quiet, and whether a call has started. */
@@ -467,7 +599,7 @@ class HelperService : Service(), HelperHost {
                 unreadable = false
                 Log.i(TAG, "What Android hid has gone")
                 noteTouch()
-                tell("question", HelperPrompt.QUESTION_GONE, afterSpeaking = false)
+                tell("question") { HelperPrompt.with(HelperPrompt.QUESTION_GONE, tools.screenNow(0L)) }
             }
             lookAgain(now, speaking)
             if (goodbyeAt > 0 && now - goodbyeAt > GOODBYE_MS && !speaking) return finish("nobody was talking")
@@ -498,7 +630,7 @@ class HelperService : Service(), HelperHost {
         if (askedAt == 0L) return
         if (HelperChecks.movedOn(wordsWhenAsked, words)) {
             Log.i(TAG, "The screen has changed since it asked, and nothing was made of it")
-            tell("pressed", HelperPrompt.MOVED_ON, afterSpeaking = false)
+            tell("pressed") { tools.wentOn("", 0L)?.let { HelperPrompt.next("The screen has changed.", it) } ?: HelperPrompt.with(HelperPrompt.MOVED_ON, tools.screenNow(0L)) }
         } else askedAt = now - LOOK_AGAIN_MS / 2
     }
 
@@ -509,35 +641,51 @@ class HelperService : Service(), HelperHost {
 
     val isWorking get() = toolJobs.isNotEmpty()
 
-    fun highlightPressed(label: String, pressed: Boolean, app: String, instead: String?) {
+    fun highlightPressed(label: String, pressed: Boolean, app: String, instead: String?, at: Long) {
         // When something the helper did itself changed the screen, the result already says so.
         if (!pressed && toolJobs.isNotEmpty()) return
         noteTouch()
         Log.i(TAG, if (pressed) "She pressed \"$label\"" else "The screen changed under \"$label\", now $app, pressed instead: $instead")
-        tell("pressed", HelperPrompt.pressed(label, pressed, app, instead), afterSpeaking = false)
+        tell("pressed") {
+            (if (instead.isNullOrBlank()) tools.wentOn(label, at)?.let { HelperPrompt.next(if (pressed) "She pressed \"${HelperRules.clip(label, 60)}\"." else "The screen has changed.", it) } else null)
+                ?: HelperPrompt.with(HelperPrompt.pressed(label, pressed, app, instead), tools.screenNow(at))
+        }
     }
 
     fun boxNews(name: String, news: BoxNews, passedOver: List<String>, empty: List<String>) {
         noteTouch()
         Log.i(TAG, "Box \"$name\": $news, passed over $passedOver")
+        if (tools.isGuidingErrand) return tell(name, afterSpeaking = true) {
+            when (val next = tools.boxDone(name, news)) {
+                "" -> null
+                null -> HelperPrompt.with(HelperPrompt.box(name, news, passedOver, empty), tools.screenNow(0L))
+                else -> HelperPrompt.next("", next)
+            }
+        }
         // She has been asked for it or told what to type already, and would only hear it all again.
         if (news == BoxNews.Pressed && passedOver.isEmpty() && HelperRules.hasAskedFor(turnWords.toString().ifBlank { lastTurn })) return
-        tell(name, HelperPrompt.box(name, news, passedOver, empty), afterSpeaking = true)
+        tell(name, afterSpeaking = true) {
+            HelperPrompt.box(name, news, passedOver, empty).let { if (news is BoxNews.Done || news == BoxNews.GoneEmpty) HelperPrompt.with(it, tools.screenNow(0L)) else it }
+        }
     }
+
+    fun expectedIn(name: String): String? = tools.errand?.let { job -> job.partFor(name)?.let(job::words) }
 
     /** Once she has asked for something, so that pressing Home before that doesn't set it talking. */
     fun navPressed(button: String) {
         noteTouch()
         if (herWords.isEmpty()) return
         Log.i(TAG, "She pressed $button")
-        tell("pressed", HelperPrompt.navPressed(button), afterSpeaking = false)
+        val at = SystemClock.elapsedRealtime()
+        tell("pressed") {
+            tools.wentOn("", at)?.let { HelperPrompt.next("She pressed the big $button button.", it) } ?: HelperPrompt.with(HelperPrompt.navPressed(button), tools.screenNow(at))
+        }
     }
 
-    /** What Gemini hasn't been told yet, by what it is about, so newer news replaces older. */
-    private val untold = linkedMapOf<String, String>()
+    /** What Gemini hasn't been told yet, by what it is about, so newer news replaces older. Worked out as it is told, so it is never out of date. */
+    private val untold = linkedMapOf<String, suspend () -> String?>()
     @Volatile private var telling: Job? = null
 
-    /** Tells Gemini something has happened, once it has finished what it is doing, so the news isn't lost. */
     /** What it has said, once the sentence it is in the middle of has all been written down, or no more of it comes. */
     private suspend fun wholeSentence(): String {
         var words = turnWords.toString().trim()
@@ -552,7 +700,10 @@ class HelperService : Service(), HelperHost {
         return words
     }
 
-    private fun tell(about: String, note: String, afterSpeaking: Boolean) {
+    private fun tell(about: String, note: String, afterSpeaking: Boolean = false) = tell(about, afterSpeaking) { note }
+
+    /** Tells Gemini something has happened, once it has finished what it is doing, so the news isn't lost. */
+    private fun tell(about: String, afterSpeaking: Boolean = false, note: suspend () -> String?) {
         if (leaving) return
         askedAt = 0L
         synchronized(untold) {
@@ -562,13 +713,15 @@ class HelperService : Service(), HelperHost {
         telling?.cancel()
         telling = scope.launch {
             while (!ready || toolJobs.isNotEmpty() || (afterSpeaking && audio.speaking) || aboutToReply()) delay(200)
-            var silently = false
-            val notes = synchronized(untold) {
-                silently = untold.isNotEmpty() && SILENT.containsAll(untold.keys)
-                untold.values.joinToString("\n").also { untold.clear() }
-            }
+            val waiting = synchronized(untold) { untold.toMap() }
+            val silently = waiting.isNotEmpty() && SILENT.containsAll(waiting.keys)
+            // Cut off here by newer news, all of it is worked out again.
+            val notes = waiting.values.mapNotNull { it() }.joinToString("\n")
+            synchronized(untold) { waiting.forEach { (key, value) -> if (untold[key] === value) untold.remove(key) } }
+            if (ScreenHelper.running?.isPointing == true) ringThisTurn = true
+            matchTools()
             // She has heard it already, so whatever it says as it adds the ring or moves the page needn't be heard.
-            muted = silently
+            if (waiting.isNotEmpty()) muted = silently
             if (notes.isNotEmpty()) session?.send(LiveProtocol.note(notes, reply = true))
         }
     }
@@ -634,19 +787,28 @@ class HelperService : Service(), HelperHost {
         }
     }
 
+    /** When it says a message has gone that the app knows hasn't, she mustn't be left believing it. */
+    private fun checkItIsSent() {
+        if (claimsCut >= MAX_CLAIMS_CUT || garbled || leaving || toolJobs.isNotEmpty() || !tools.isUnsent || !HelperRules.saysSent(turnWords.toString())) return
+        Log.i(TAG, "Said it had sent something that hasn't gone: cut short")
+        claimsCut++
+        cutReplyShort(HelperPrompt.NOT_SENT)
+    }
+
     override fun sendPicture(jpeg: ByteArray) {
         session?.send(LiveProtocol.image(jpeg))
     }
 
     override val lastSaid get() = herWords.toString()
+    override val saidLately get() = synchronized(talk) { talk.filter { it.startsWith("She: ") }.joinToString(" ") { it.removePrefix("She: ") } } + " " + herWords
 
     @Volatile override var lastAsked = ""
         private set
 
     /** What she said can arrive written down a moment after Gemini has acted on it. */
-    override suspend fun agreedTo(what: String): Boolean {
+    override suspend fun agreedTo(what: String, around: List<String>): Boolean {
         repeat(WORDS_TRIES) {
-            if (consent.covers(what, SystemClock.elapsedRealtime())) return true
+            if (consent.covers(what, SystemClock.elapsedRealtime(), around)) return true
             delay(200)
         }
         Log.i(TAG, "No clear yes to \"$what\"")
@@ -662,6 +824,7 @@ class HelperService : Service(), HelperHost {
         if (said == choiceHeard) return
         choiceHeard = said
         tools.sheSpoke(said)
+        remember("She", said)
         // What she says counts even if Gemini doesn't pass it on.
         HelperRules.wantsGuiding(said)?.let {
             tools.way = it
@@ -724,6 +887,7 @@ class HelperService : Service(), HelperHost {
         ready = false
         session?.close()
         session = null
+        dropSpare()
         if (::audio.isInitialized) audio.stop()
         focus?.let { getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it) }
         if (receiverOn) runCatching { unregisterReceiver(screenOff) }
@@ -789,6 +953,11 @@ class HelperService : Service(), HelperHost {
     private companion object {
         const val LATELY = 1200
         const val LATER_WORDS = 12
+        /** How much it may be holding before a new conversation is worth it. One starts with about 14,000. */
+        const val FRESH_AT = 25_000
+        /** The longest a new conversation is kept waiting to take over. */
+        const val SPARE_MS = 90_000L
+        const val TALK_KEPT = 8
         const val MAX_OFFERS_CUT = 4
         const val MAX_CLAIMS_CUT = 2
         /** The longest it waits for a sentence to finish being written down, and for the next word of it. */
@@ -801,9 +970,9 @@ class HelperService : Service(), HelperHost {
         /** The longest it is waited for to start answering before being told something else. */
         const val REPLY_WAIT_MS = 5000L
         const val TAG = "Helper"
-        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place")
+        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "do_step_for_her")
         /** Nothing is opened, pressed or pointed at until she has said whether she wants it done or to be guided. */
-        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job", "write_text")
+        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job", "write_text", "write_message", "do_step_for_her")
         const val WORDS_TRIES = 8
         const val SCREEN_CHECK_MS = 300L
         const val CHANNEL = "helper"

@@ -48,16 +48,19 @@ object Helper {
 
     /**
      * She pressed what the helper pointed at, or, where the app can't say so, the screen changed under it.
-     * [app] is what is in front now, and [instead] something else she pressed.
+     * [app] is what is in front now, [instead] something else she pressed, and [at] when it was.
      */
-    fun highlightPressed(label: String, pressed: Boolean, app: String, instead: String?) =
-        service?.highlightPressed(label, pressed, app, instead)
+    fun highlightPressed(label: String, pressed: Boolean, app: String, instead: String?, at: Long) =
+        service?.highlightPressed(label, pressed, app, instead, at)
 
     /** Whether the helper is doing something itself just now, so what changes on screen isn't her doing. */
     val isWorking get() = service?.isWorking == true
 
     /** Something has happened with the text box she is using. */
     fun boxNews(name: String, news: BoxNews, passedOver: List<String>, empty: List<String> = emptyList()) = service?.boxNews(name, news, passedOver, empty)
+
+    /** What she has said she will type in the box called [name], if she has. */
+    fun expectedIn(name: String): String? = service?.expectedIn(name)
 
     /** She pressed the big Back or Home button. */
     fun navPressed(button: String) = service?.navPressed(button)
@@ -74,6 +77,18 @@ object Helper {
 
     /** For testing on the emulator: words typed in as if she had said them. */
     fun typed(text: String) = service?.typed(text)
+
+    /** For testing on the emulator: 16-bit mono sound, at [LiveProtocol.INPUT_RATE], heard as if she had said it. [then] is run at the end of it. */
+    fun hears(pcm: ByteArray, then: () -> Unit) {
+        var at = 0
+        HelperAudio.insteadOfMic = { wanted ->
+            if (at >= pcm.size) {
+                HelperAudio.insteadOfMic = null
+                then()
+                null
+            } else pcm.copyOfRange(at, minOf(at + wanted, pcm.size)).also { at += wanted }
+        }
+    }
 
     private const val TAG = "Helper"
 }

@@ -45,9 +45,11 @@ class Snapshot(
     val hidden: Boolean = false,
     /** Whether it is about money, or lets someone else in: the helper may only point things out there. */
     val handsOff: Boolean = false,
+    /** Whether a browser is showing but nothing in its page can be read, though she may see it perfectly well. */
+    val pageMissing: Boolean = false,
 ) {
     /** Too few words to go on, as in games, maps and some web pages: a picture is needed instead. */
-    val needsPicture get() = elements.values.count { it.label.isNotBlank() && it.hasWords } < 4
+    val needsPicture get() = pageMissing || elements.values.count { it.label.isNotBlank() && it.hasWords } < 4
 
     /** Whether the app that has just been opened has nothing of its own on the screen yet, only what was there before it. */
     val opening get() = elements.isNotEmpty() && elements.values.none { it.node.packageName == packageName }
@@ -194,7 +196,9 @@ class ScreenHelper : AccessibilityService() {
     private var numbersFor = ""
 
     /** One reading of the screen as it is put together. */
-    private inner class Reading(val screen: Rect, val money: Boolean) {
+    private inner class Reading(val screen: Rect, val money: Boolean, val browser: Boolean) {
+        /** Tabs that aren't the one open, which are only counted. She may have dozens. */
+        var otherTabs = 0
         val elements = linkedMapOf<Int, Element>()
         val lines = StringBuilder()
         private val seen = mutableMapOf<String, Int>()
@@ -250,7 +254,7 @@ class ScreenHelper : AccessibilityService() {
         val money = HelperRules.handsOff(packageName, app) || HelperRules.handsOffSite(siteOf(active, packageName))
         if (money != wasMoney) Log.i(TAG, if (money) "On a screen about money: numbers hidden, no pictures, no pressing" else "Off the screen about money")
         wasMoney = money
-        val reading = Reading(screen, money)
+        val reading = Reading(screen, money, browser = site.isNotEmpty())
         val elements = reading.elements
         val lines = reading.lines
         for (root in roots) {
@@ -271,12 +275,18 @@ class ScreenHelper : AccessibilityService() {
         }
         HelperChecks.rows(elements.values.filter { it.kind == "text" || it.kind == "button" }.map { HelperChecks.Cell(it.label, it.bounds.left, it.bounds.top, it.bounds.right, it.bounds.bottom, it.kind == "button") })
             .takeIf { it.isNotEmpty() }?.let { rows -> lines.append("Reading across, each line here is one row of what is listed above:\n").append(rows.joinToString("\n").take(MAX_ROWS)).append('\n') }
+        if (reading.otherTabs > 0) lines.append("(${reading.otherTabs} other tabs are open in the browser, not listed here.)\n")
+        val pageMissing = reading.browser && HelperChecks.pageMissing(
+            // The page as a whole is listed too, or a stand-in for it called "Web View" until Chrome is ready to say what is in it.
+            elements.values.filter { it.kind != "text" || it.bounds.height() < screen.height() / 2 }.map { it.bounds.centerY() }, screen.height(),
+        )
+        if (pageMissing) lines.append(PAGE_MISSING)
         if (keyboard) lines.append("(The on-screen keyboard is showing.)\n")
         if (elements.isEmpty()) {
             Log.d(TAG, "Nothing readable. Windows: " + windows.joinToString { "${it.type}/${it.root?.packageName}/${it.isActive}" } +
                 "; active root: ${active?.packageName}")
         }
-        return Snapshot(app, packageName, lines.toString(), elements, elements.isEmpty() && isHidden, money)
+        return Snapshot(app, packageName, lines.toString(), elements, elements.isEmpty() && isHidden, money, pageMissing)
     }
 
     /** [button] is what the button round [node] says, or null when it isn't in one. */
@@ -285,6 +295,10 @@ class ScreenHelper : AccessibilityService() {
         val inButton = button != null
         if (!node.isVisibleToUser) return
         val own = (node.text ?: node.contentDescription)?.toString()?.takeIf { it.isNotBlank() }
+        if (to.browser && own != null && HelperRules.isOtherTab(own)) {
+            to.otherTabs++
+            return
+        }
         // Web pages often make a whole pop-up pressable, which must not hide the real buttons inside it.
         val acts = node.isEditable || node.isCheckable || (node.isClickable && !isWholePanel(node, to.screen))
         var nowIn = button
@@ -452,6 +466,13 @@ class ScreenHelper : AccessibilityService() {
 
     /** What the numbered thing said when the screen was last read. */
     fun labelOf(id: Int): String? = last?.elements?.get(id)?.label
+
+    /** Where the numbered thing is, in words she can follow. */
+    fun whereIs(id: Int): String {
+        val r = last?.elements?.get(id)?.bounds ?: return ""
+        val screen = screenSize()
+        return HelperRules.where(r.left, r.top, r.right, r.bottom, screen.width(), screen.height())
+    }
 
     fun isBox(id: Int) = last?.elements?.get(id)?.box != null
     fun typedIn(id: Int): String = last?.elements?.get(id)?.box?.typed.orEmpty()
@@ -621,6 +642,7 @@ class ScreenHelper : AccessibilityService() {
         // Some boxes lose their name once something has been typed in them.
         val focus = focused?.let { if (it == box.node) following.name else if (it == focusWas) focusWasCalled else boxOf(it).name }
         val told = following.allTold
+        following.expected = Helper.expectedIn(following.name)
         val news = following.update(
             android.os.SystemClock.elapsedRealtime(), if (there) boxOf(box.node).typed else null, focus, ::becameButton,
         )
@@ -764,13 +786,16 @@ class ScreenHelper : AccessibilityService() {
     private fun pointedDone(pointed: Element, pressed: Boolean) {
         if (overlay.highlighted !== pointed) return
         ringOff(if (pressed) "she pressed it" else "the screen changed")
+        // Only there to show her something, so she isn't being waited for, and going on to something else is no mistake.
+        if (!pressed && pointed === onlyShown) return
         main.removeCallbacks(watch)
         val instead = pressedInstead
+        val at = android.os.SystemClock.elapsedRealtime()
         // Once the new screen has had a moment to appear, so it can be looked at.
         main.postDelayed({
             val app = rootInActiveWindow?.packageName?.toString()?.let(::appName).orEmpty()
-            Helper.highlightPressed(pointed.label, pressed, app, instead)
-        }, SETTLE_MS)
+            Helper.highlightPressed(pointed.label, pressed, app, instead, at)
+        }, NEXT_MS)
     }
 
     /** Takes the ring away and says [why] in the log, as one that goes for no reason leaves her stuck. */
@@ -986,10 +1011,14 @@ class ScreenHelper : AccessibilityService() {
     }
 
     /** A ring round something she asked to see, for long enough to find it. There is nothing to press, so it isn't watched. */
+    /** The last thing pointed out to be looked at rather than pressed. */
+    private var onlyShown: Element? = null
+
     private fun pointOut(element: Element) {
         element.node.getBoundsInScreen(element.bounds)
         clearHighlight()
         main.removeCallbacks(watch)
+        onlyShown = element
         overlay.highlight(element, "", inView())
         main.postDelayed({ if (overlay.highlighted === element) ringOff("she has had time to see it") }, SEEN_MS)
     }
@@ -1063,6 +1092,14 @@ class ScreenHelper : AccessibilityService() {
         val y = area.exactCenterY()
         return if (if (right) swipe(from, y, to, y) else swipe(to, y, from, y)) null else "It couldn't scroll."
     }
+
+    /** Whose WhatsApp chat is open, as WhatsApp itself has it along the top. */
+    fun chatTitle(): String? = rootInActiveWindow?.let { root ->
+        CHAT_TITLES.firstNotNullOfOrNull { root.findAccessibilityNodeInfosByViewId("${Errand.WHATSAPP}:id/$it").firstOrNull()?.text?.toString()?.ifBlank { null } }
+    }
+
+    /** Closes the keyboard, if it is showing, which is all that Back does then. */
+    fun closeKeyboard(): Boolean = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } && back()
 
     fun back() = performGlobalAction(GLOBAL_ACTION_BACK)
     fun home() = performGlobalAction(GLOBAL_ACTION_HOME)
@@ -1149,7 +1186,10 @@ class ScreenHelper : AccessibilityService() {
         private const val GONE_AFTER = 2
         private const val MOVED_MS = 700L
         private const val EDGE_PX = 40
+        /** Chrome sometimes shows a page without telling Android what is in it, most often when one page follows another. */
+        const val PAGE_MISSING = "(The browser isn't letting the page itself be read, so it isn't listed here. That does NOT mean it is empty: she can probably see it. Go by the picture. Loading it again usually puts this right, but loses anything typed in the page, so ask her first, then use the \"Reload this page\" button.)\n"
         private const val EMPTY_BOX = "EMPTY, nothing typed in it"
+        private val CHAT_TITLES = listOf("conversation_contact_name", "conversation_contact_name_text")
         private val ADDRESS_BARS = listOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view")
         private const val WATCH_MS = 600L
         /** Every so many looks at the box, whether the whole screen has changed, which takes longer to tell. */
@@ -1159,12 +1199,16 @@ class ScreenHelper : AccessibilityService() {
         private const val SEEN_MS = 8000L
         private const val TYPED_CHECK_MS = 250L
         private const val TYPED_CHECKS = 8
-        private const val SETTLE_MS = 1200L
+        /** Long enough for whatever else she pressed to be reported. The screen is waited for when it is read. */
+        private const val NEXT_MS = 300L
         private const val SCREENSHOT_GAP_MS = 1100L
         private val HOME_CHECK_MS = listOf(500L, 1500L, 3000L)
 
         @Volatile var running: ScreenHelper? = null
             private set
+
+        /** Whether it is switched on but Android isn't running it, which only turning the tablet off and on again puts right. */
+        fun isLost(context: Context) = running == null && isTurnedOn(context)
 
         fun isTurnedOn(context: Context): Boolean {
             val me = ComponentName(context, ScreenHelper::class.java)

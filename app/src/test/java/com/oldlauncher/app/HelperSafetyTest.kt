@@ -54,6 +54,20 @@ class HelperSafetyTest {
         assertTrue(consent.covers("Delete", 61_000))
     }
 
+    @Test fun oneYesDoesNotCoverWhatComesNext() {
+        val send = answer("Shall I press Send?", "Yes")
+        assertTrue(send.covers("Send", 1_000))
+        // A second message, or a question about something else.
+        assertFalse(send.covers("Send", 5_000))
+        assertFalse(send.covers("Send", 5_000, List(20) { "Can you send it?" }))
+        assertFalse(send.covers("OK", 5_000, listOf("Delete this conversation?", "Cancel")))
+        assertTrue(send.covers("OK", 5_000, listOf("Send without a subject?", "Cancel")))
+        val delete = answer("Shall I press Delete?", "Yes")
+        assertTrue(delete.covers("Delete", 1_000))
+        assertTrue(delete.covers("Delete", 3_000, listOf("Delete this photo?", "Cancel")))
+        assertFalse(delete.covers("Delete", 3_000, listOf("Holiday", "Share")))
+    }
+
     @Test fun knowsWhatNeedsHerYes() {
         listOf("Send", "Submit", "Clear all", "Empty bin", "Send message to Sue Smith on her mobile now", "").forEach {
             assertTrue(it, HelperRules.needsHerYes(it))
@@ -183,5 +197,16 @@ class HelperSafetyTest {
 
     @Test fun picksUpTheJobAfterADrop() {
         assertTrue(HelperPrompt.resume("Yes", "Shall I?", Goal("Email Sue", "Sent")).contains("Email Sue"))
+    }
+
+    @Test fun otherTabsAreLeftOut() {
+        assertTrue(HelperRules.isOtherTab("weather in Leeds - Google Search, Tab"))
+        assertFalse(HelperRules.isOtherTab("New email, Selected Tab"))
+        assertFalse(HelperRules.isOtherTab("New tab"))
+    }
+
+    @Test fun payingForSomethingLaterNeedsHerYesToo() {
+        for (label in listOf("Start your free trial", "Upgrade", "Renew", "Top up", "Withdraw")) assertTrue(label, HelperRules.needsHerYes(label))
+        for (label in listOf("Compose", "Next", "Try again")) assertFalse(label, HelperRules.needsHerYes(label))
     }
 }

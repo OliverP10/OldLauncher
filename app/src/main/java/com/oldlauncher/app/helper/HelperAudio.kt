@@ -80,7 +80,7 @@ class HelperAudio(private val onMic: (ByteArray) -> Unit) {
                     continue
                 }
                 // Nothing is sent while it speaks: not even silence, which Gemini can take as her turn starting.
-                if (!speaking) onMic(buffer.copyOf(read))
+                if (!speaking) onMic(insteadOfMic?.invoke(read) ?: buffer.copyOf(read))
             }
         }
         thread(name = "HelperSpeaker") {
@@ -139,13 +139,16 @@ class HelperAudio(private val onMic: (ByteArray) -> Unit) {
         }
     }
 
-    private companion object {
-        const val TAG = "HelperAudio"
+    companion object {
+        /** For testing on the emulator: sound to be heard in place of the microphone's, so many bytes at a time, or null for the microphone. */
+        @Volatile internal var insteadOfMic: ((Int) -> ByteArray?)? = null
+
+        private const val TAG = "HelperAudio"
 
         /** A tenth of a second of 16-bit mono at 16 kHz. */
-        const val CHUNK_BYTES = LiveProtocol.INPUT_RATE / 10 * 2
+        private const val CHUNK_BYTES = LiveProtocol.INPUT_RATE / 10 * 2
 
         /** The speaker's own buffer, and the room's echo, outlast the last sound written. */
-        const val ECHO_TAIL_MS = 600L
+        private const val ECHO_TAIL_MS = 600L
     }
 }
