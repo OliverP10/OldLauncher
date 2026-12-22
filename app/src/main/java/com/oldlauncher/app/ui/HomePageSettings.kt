@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -61,6 +62,8 @@ import com.oldlauncher.app.Controls
 import com.oldlauncher.app.Corner
 import com.oldlauncher.app.ControlsPlace
 import com.oldlauncher.app.HomeItem
+import com.oldlauncher.app.Media
+import com.oldlauncher.app.MediaButtons
 import com.oldlauncher.app.Method
 import com.oldlauncher.app.Person
 import com.oldlauncher.app.Reach
@@ -101,6 +104,13 @@ fun AddMenuScreen(config: Config, open: (Page) -> Unit, onBack: () -> Unit) {
         SettingRow("A button from a widget", "Presses one button in a widget, such as one that starts a voice chat", onClick = {
             open(Page.AddWidget(forButton = true))
         })
+        if (config.items.none { it is MediaButtons }) {
+            SettingRow("Play and pause buttons", "Big Back, Play and Next buttons for music, the radio or a podcast", onClick = {
+                val media = MediaButtons()
+                store.update { it.with(media) }
+                open(Page.Edit(media))
+            })
+        }
         if (config.items.none { it is Controls }) {
             SettingRow("Volume and brightness buttons", "Big buttons for louder, quieter, brighter and darker", onClick = {
                 val controls = Controls(place = ControlsPlace.TILE)
@@ -118,6 +128,7 @@ fun HomeItem.title(context: Context, apps: List<AppEntry>): String = when (this)
     is AppLink -> apps.findSaved(id)?.label ?: "Removed app"
     is Widget -> context.app.widgets.label(widgetId) ?: "Removed widget"
     is Controls -> "Volume and brightness"
+    is MediaButtons -> "Play and pause"
     is WidgetButton -> name
 }
 
@@ -188,9 +199,38 @@ fun EditItemScreen(
             RemoveButton(item, "this app", onDone)
         }
         is Widget -> EditWidget(item, onResize, onDone)
+        is MediaButtons -> EditMedia(config.items.find { it.id == item.id } as? MediaButtons ?: item, onResize, onDone)
         is WidgetButton -> EditWidgetButton(item, { onPickButton(item) }, onDone)
         // As it is now, as its place and size change on this page.
         is Controls -> EditControls(config.items.find { it.id == item.id } as? Controls ?: item, config, onResize, onDone)
+    }
+}
+
+@Composable
+private fun EditMedia(item: MediaButtons, onResize: (Sized) -> Unit, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val media = remember { Media(context) }
+    var checks by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { checks++ }
+    val allowed = remember(checks) { media.canSeeWhat }
+    ScrollScreen("Play and pause", onDone) {
+        Note(
+            "These work whatever is playing, or was playing last. Play may do nothing if nothing has been played for a " +
+                "while, so put the app for it on the page too. YouTube stops when it is left, unless it is paid for.",
+        )
+        BigButton("Change size", { onResize(item) })
+        Heading("What is playing")
+        if (allowed) Note("Its name and picture show on the tile, when there is room.")
+        else {
+            Note(
+                "The tile can show the name of what is playing. Android only allows that along with seeing every " +
+                    "notification. This app doesn't read them, and the buttons work without it.",
+            )
+            BigButton("Show what is playing", { context.openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
+            Note("On the next screen, turn on \"OldLauncher, what is playing\", then press Back until you are here again.")
+        }
+        PinChoice(item)
+        RemoveButton(item, "the play and pause buttons", onDone)
     }
 }
 

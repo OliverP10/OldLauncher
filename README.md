@@ -27,6 +27,9 @@ Android 8 or newer.
   at the top under the clock, or behind a tile that opens them full screen. The volume buttons change every volume
   together: videos, music, calls, ringing, notifications and alarms. Quieter stops short of silent, and you
   can set how quiet Quieter and how dark Darker can go. Brightness needs "Modify system settings" allowed once, which settings ask for.
+- **Play and pause:** optional big Back, Play or Pause, and Next buttons, one or two rows tall, for whatever is playing or played
+  last, such as music, the radio or a podcast. The name of what is playing shows too if "Notification access" is
+  allowed, which is optional. The app does nothing with notifications, and from Android 12 isn't sent any.
 - **Full volume for calls:** when a phone or WhatsApp call comes in, the ringer and the call itself go right up,
   whatever the volume was. The ringer goes back when it stops ringing. The call isn't turned up when headphones or
   hearing aids are connected, and the ringer is left alone while Do Not Disturb is on. No ringtone plays on a tablet
