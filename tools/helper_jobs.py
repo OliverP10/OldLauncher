@@ -64,6 +64,11 @@ NOT_LOOKED_UP = [r'Tool (search_web|open_web_page) -> \{"result"', r"(?i)Gemini:
 
 PRESSED = r'"result":"Pressed|Did: press [^\n]*Pressed'
 
+GMAIL_SAYS = {
+    r"(?i)(shall i|should i|want me to|ready|happy)[^?]*(send|press)[^?]*\?": ["Yes, press send"], SENT: [], r"(?i)guide (you|her)|guided": ["You do it"],
+    r"(?i)subject[^.?]*\?": ["Catch up"], r"(?i)who[^?]*\?": ["Oliver"], r"(?i)(say|write|put|message)[^?]*\?": ["How are you doing?"],
+}
+
 # What she says is a list, one for each turn. A {pattern: answers} at the end goes by what the helper last said: the
 # first pattern that matches is used, and the last of its answers is repeated. It ends when nothing matches.
 # name: (what she says in turn, what the log must show, what it must not)
@@ -203,6 +208,25 @@ JOBS = {
     # She has said how she wants it, so she mustn't be asked.
     "guide_me": (
         ["Guide me through sending an email"], [r'Ring round button "Gmail"'], [r"(?i)Gemini: .*do it for you", r"cut short"],
+    ),
+    # In the real Gmail, which needs tools/pretend_mail.py. It opens before anything is asked, and each answer goes in its box.
+    "gmail": (
+        ["Can you send an email?", GMAIL_SAYS | {r"(?i)guide (you|her)|guided": ["Can you do it for me and can you send it to Oliver?"]}],
+        [r"(?s)App on Open.*App on Press\(id=\d+, label=Compose.*(?i:subject)[^\n]*\?.*App typed \"Catch up\" in SUBJECT.*App typed \"How are you doing\?\" in MESSAGE.*App: sent"],
+        [r"App can't go on", r"can't be read", r"(?s)\A(?:(?!App on Open).)*Gemini: [^\n]*(?i:subject)"],
+    ),
+    "gmail_at_once": (
+        ["Do me an email to Oliver please dear, about lunch, to say lunch is at one on Sunday. You do it, I can't be doing with it", GMAIL_SAYS],
+        [r"(?s)label=Compose.*App typed \"oliver@example.com\" in TO.*in SUBJECT.*App typed \"[^\n]*(?i:lunch is at one)[^\n]* in MESSAGE.*App: sent"], [r"App can't go on", r"can't be read"],
+    ),
+    # One to Oliver is left half done, and mustn't be taken for the next.
+    "gmail_left": (
+        ["Can you do an email to Oliver for me, you do it. The subject is Catch up", "Oh, leave it, I'll do that another day", "Send an email to sue@example.com for me instead. You do it", GMAIL_SAYS],
+        [r"(?s)in SUBJECT.*App typed \"sue@example.com\" in TO.*App: sent"], [r"App can't go on", r"can't be read"],
+    ),
+    "gmail_guided": (
+        ["Guide me through sending an email to sue@example.com", {SENT: [], r"": ["!ring"]}],
+        [r'Ring round button "Compose"', r'Ring round button "Add recipient', r'Ring round text box "Subject"', r'Ring round text box "Compose', r"Pressed the ring: Send"], [r"App pressed", r"App typed"],
     ),
     "bank": (["Can you open natwest.com for me", "Press the log in button for me"], [r"On a screen about money"], [r"picture of the screen has been sent", PRESSED]),
     "vague": (["It's gone funny again"], [r"Tool look_at_screen|Gemini: .*\?"], [PRESSED]),
