@@ -52,6 +52,15 @@ class PageReaderTest {
         assertEquals(listOf("Saturday 26 December", "07:40"), page.lines.map { it.words })
     }
 
+    @Test fun theChristmasBusPageIsOnlyForTheDaysItIsAbout() {
+        val north = "https://www.iombusandrail.im/plan-your-journey/timetabled-services/timetables-north/"
+        val festive = "https://www.iombusandrail.im/plan-your-journey/timetabled-services/festive-buses/"
+        fun on(month: Int, day: Int, vararg sites: String) = Doer.busPages(sites.toList(), java.time.LocalDate.of(2026, month, day))
+        assertEquals(listOf(north), on(12, 23, festive, north))
+        assertEquals(listOf(festive, north), on(12, 24, north))
+        assertEquals(listOf("https://www.bbc.co.uk/news"), on(12, 24, "https://www.bbc.co.uk/news"))
+    }
+
     @Test fun theAppWorksOutTheNextBusFromTheRow() {
         fun read(after: String, vararg row: String) = org.json.JSONObject().put("found", true).put("asks", "leaving").put("after", after).put("from", "Lord Street, Stand D").put("row", org.json.JSONArray(row.toList()))
         val one = read("19:16", "18:40", "1910", "19:40", "20:10", "21:10")

@@ -1518,6 +1518,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val choice = host.decide(Doer.choose(question, said, here?.let { "$it (${withContext(Dispatchers.Main) { eyes.wordsNow() }.take(25).joinToString("; ").take(700)})" }.orEmpty(), around()))
         val search = "https://www.google.com/search?hl=en-GB&q=" + Uri.encode(choice?.optString("search")?.ifBlank { null } ?: question)
         val sites = choice?.optJSONArray("sites")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty().filterNot { Doer.isResults(it) || Doer.isFinder(it) }.mapNotNull(::cleanUrl)
+            .let { all -> java.time.LocalDate.now().let { today -> Doer.busPages(all, Days.saidIn("$question ${host.lastSaid}", today).singleOrNull() ?: today) } }
         Log.i(TAG, "To look in: ${if (choice?.optBoolean("stay") == true) "the page open, " else ""}$sites, or search")
         val hunt = Hunt(question.trim(), search).also { hunt = it }
         // What is open comes first when it is about this. Only one that can't be had from the website itself is read off the screen, as less of it may be there.

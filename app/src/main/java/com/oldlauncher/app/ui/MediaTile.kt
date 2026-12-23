@@ -106,13 +106,16 @@ fun MediaTile(modifier: Modifier = Modifier) {
             // One row high, the words go beside the buttons if there is the width for both, and on one line above them if not.
             val low = maxHeight < 200.dp
             val beside = low && maxWidth >= 640.dp
+            val narrow = maxWidth < 300.dp
+            // Three buttons would be too small to press, so there is only the one she needs most.
+            val tiny = maxWidth < 170.dp
             val buttons = @Composable { fill: Modifier ->
                 Row(fill, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     val button = Modifier.weight(1f).heightIn(max = 160.dp).fillMaxHeight()
-                    MediaButton("Previous", R.drawable.ic_media_previous, button) { if (now.playing) press(media::previous) else start { media.fromTheStart() } }
+                    if (!tiny) MediaButton("Previous", R.drawable.ic_media_previous, button) { if (now.playing) press(media::previous) else start { media.fromTheStart() } }
                     if (now.playing) MediaButton("Pause", R.drawable.ic_media_pause, button, ::playOrPause)
                     else MediaButton("Play", R.drawable.ic_media_play, button, ::playOrPause)
-                    MediaButton("Next", R.drawable.ic_media_next, button) { if (now.playing) press(media::next) else start(media::next) }
+                    if (!tiny) MediaButton("Next", R.drawable.ic_media_next, button) { if (now.playing) press(media::next) else start(media::next) }
                 }
             }
             val words = if (busy) "Starting…" to now.words.second else now.words
@@ -120,7 +123,12 @@ fun MediaTile(modifier: Modifier = Modifier) {
                 What(words, now, Modifier.weight(0.8f))
                 buttons(Modifier.weight(1f).fillMaxHeight())
             } else Column(verticalArrangement = Arrangement.spacedBy(if (low) 4.dp else 10.dp)) {
-                if (low) Fitted(listOfNotNull(words.first, words.second).joinToString(" – "), TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                if (low && narrow) Text(
+                    // With so little room, what it is matters more than that it isn't playing: the button shows that.
+                    if (now.playing || now.open || busy) words.first else words.second ?: words.first,
+                    fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                else if (low) Fitted(listOfNotNull(words.first, words.second).joinToString(" – "), TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold))
                 else What(words, now, Modifier.fillMaxWidth())
                 buttons(Modifier.weight(1f).fillMaxWidth())
             }
@@ -144,9 +152,11 @@ private fun MediaButton(text: String, @DrawableRes icon: Int, modifier: Modifier
             // In a low tile the picture gives way first, as the word says what it does.
             val room = maxHeight
             val short = room < 72.dp
+            // Part of a word is worse than none, and what these show is well known.
+            val wordless = maxWidth < 90.dp
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (room >= 48.dp) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(if (short) 26.dp else 40.dp))
-                Fitted(text, TextStyle(fontSize = if (short) 18.sp else 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center))
+                if (room >= 48.dp || wordless) Icon(painterResource(icon), contentDescription = if (wordless) text else null, modifier = Modifier.size(if (short && !wordless) 26.dp else 40.dp))
+                if (!wordless) Fitted(text, TextStyle(fontSize = if (short) 18.sp else 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center))
             }
         }
     }

@@ -170,7 +170,6 @@ object Doer {
         "https://www.radiotimes.com/tv/tv-listings/ - what is on all the other channels\n" +
         "https://www.airport.im/live-flight-information/ - flights to and from the Isle of Man today\n" +
         "https://www.iombusandrail.im/plan-your-journey/timetabled-services/timetables-north/ - times of buses on the Isle of Man to, from and around Ramsey and the north, such as Douglas to Ramsey. With timetables-south in its place for the airport, Castletown and Port Erin, timetables-west for Peel, and timetables-east for Douglas and Onchan\n" +
-        "https://www.iombusandrail.im/plan-your-journey/timetabled-services/festive-buses/ - all of those from Christmas Eve to New Year's Day, when the times are different. Go by the day she means\n" +
         "https://www.iombusandrail.im/ - anything else about buses and trains on the Isle of Man\n" +
         "https://www.gov.im/categories/home-and-neighbourhood/bank-holidays/ - bank holidays on the Isle of Man\n" +
         "https://www.gov.im/categories/health-and-wellbeing/hospitals-and-emergency-treatment/nobles-hospital/ - Noble's Hospital on the Isle of Man, with its telephone number\n" +
@@ -203,6 +202,16 @@ object Doer {
         "- If the page says that the answer depends on something, such as which street she lives in, that is the answer: found is true, and she is told what it depends on and how to find hers.\n" +
         "- If the page is about a wider place than she said, such as the whole island for a town on it, that will do: answer, and say what it is for.\n" +
         "- If the page doesn't answer it, found is false, and also if it is about the same thing but hasn't got the very thing she asked. A day or a heading on the page may open the rest when it is pressed. Give next as the one link that most likely leads there (always the one with the name of the very place or thing she asked about, if there is one), or box if it has to be searched for. If the page is an error or about something else, elsewhere is true.\n"
+
+    private const val BUSES = "https://www.iombusandrail.im/plan-your-journey/timetabled-services/"
+
+    /** The bus [sites], with the page of changes over Christmas first for a [day] that it is about, and left out for one that it isn't. */
+    fun busPages(sites: List<String>, day: java.time.LocalDate): List<String> {
+        if (sites.none { "iombusandrail.im" in it }) return sites
+        val changed = day.monthValue == 12 && day.dayOfMonth >= 24 || day.monthValue == 1 && day.dayOfMonth == 1
+        val usual = sites.filterNot { "festive" in it }.ifEmpty { listOf(BUSES) }
+        return if (changed) listOf("${BUSES}festive-buses/") + usual else usual
+    }
 
     val DOCUMENT = shape(
         "why" to words("In a few words, which column and row it comes from, or what is wrong with this document for it."),
