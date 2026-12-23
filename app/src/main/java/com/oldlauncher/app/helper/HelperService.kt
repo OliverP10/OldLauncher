@@ -541,6 +541,7 @@ class HelperService : Service(), HelperHost {
         }
         letGo()
         turnTools = true
+        aside?.cancel()
         toolsSinceHer = true
         var said = turnWords.toString().trim()
         val alreadySaid = said.isNotEmpty()
@@ -958,6 +959,13 @@ class HelperService : Service(), HelperHost {
     }
 
     override suspend fun decide(ask: Ask, jpeg: ByteArray?, careful: Boolean): JSONObject? = thinker?.decide(ask, jpeg, careful)
+
+    private var aside: Job? = null
+
+    override fun meanwhile(what: suspend () -> Unit) {
+        aside?.cancel()
+        aside = scope.launch { what() }
+    }
 
     override fun trouble(what: Trouble, during: String?) = app.store.noteTrouble(what, during, System.currentTimeMillis())
 

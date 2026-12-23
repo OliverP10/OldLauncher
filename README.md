@@ -83,6 +83,11 @@ To build it yourself instead:
 
 ## Voice helper
 
+It is split in two. A Gemini voice model does the listening and talking, and only passes on what she wants. A second
+Gemini model, which reads and reasons better but can't talk, is shown the screen or web page and chooses one step at a
+time. The app itself carries out each step, checks what came of it, and decides what is allowed. Voice models are poor at
+working an app and quick to say something is done when it isn't, so neither is left to them.
+
 - Turn it on in Carer settings, Voice helper. It needs a free Gemini API key from Google AI Studio
   (aistudio.google.com, Get API key), pasted into the key box there. The key stays on the tablet.
 - The Help button by the clock starts it. While it's on, the edge of the screen glows purple, the Help button turns
@@ -110,20 +115,22 @@ To build it yourself instead:
   what has been filled in and what comes next, finds each box, types in it or puts the ring round it, and checks it.
   Gemini does the talking and passes on her words. Before sending, she hears who it is to and what it says, and if any
   of that has changed since, it isn't sent until she has heard it again. If it says a message has gone
-  before Send was pressed, it is cut short and put right. If the app doesn't recognise the screen, Gemini carries on
-  from there with its other tools. Being guided through a text message is left to Gemini, as
-  Google's messages app hides its message box.
-- While she is being guided, Gemini isn't given the tools for pressing and typing, only one for doing a single step she
-  has asked for.
+  before Send was pressed, it is cut short and put right. If the app doesn't recognise the screen, the job
+  carries on a step at a time instead, as does being guided through a text message, as Google's messages app hides its
+  message box.
+- She can change or delete what is written as often as she likes before it goes, and who it is to. What it says it has
+  done is checked against the box. When it has asked what to write, what she says next is the message, even a question or
+  "How are you?", and the helper is cut off if it answers her instead.
+- Something she wants to know, such as the boat times, is looked up on the website it should come from, not read off
+  Google. The page is left on the screen with a ring round the answer. Times, prices and telephone numbers are checked
+  against the lines they came from, and so is the day, and it says so if it couldn't find them.
 - It checks each step against what the screen really shows. It knows when a box is still empty, won't go past one or
   send without it unless she wants it left, checks that what it typed went in, and says so when a press did nothing.
   If she says she has done something, it believes her. It lets her finish typing before it says anything.
-- For a longer job it notes what she wants and how it will know it is done, and checks the screen against that at the
-  end. While she is being talked to, a slower Gemini model that reasons better works out the steps for it to follow, so
-  nobody waits for that. If it gets stuck, it asks the same model for the next step, for seven seconds at most.
+- For any other job, it looks at the screen, takes the best next step, and looks again. It waits for things to load,
+  looks all the way through a list before saying that something isn't there, and gives up kindly if nothing works.
 - Once a job is finished and the conversation has grown long, it moves to a new one behind the scenes, with a short note
   of what was said last. That keeps it from slowing down or losing its way.
-- After something is pressed, it is sent only what has changed on the screen, with the whole of it now and then.
 - It can set an alarm, and opens the clock so she can see it there. If she is being guided, she sets it herself. It
   checks the time against what she said, and asks again if it differs. An alarm for a day later in the week can only be
   set to ring every week, so it tells her that it will.
@@ -133,9 +140,10 @@ To build it yourself instead:
   or a job was given up. It has the time and the sort of job, and never anything that was said or written.
 - It can make the sound louder, the screen brighter or the writing bigger when she says she can't hear or see. The last
   two need "Modify system settings" allowed, as the brightness buttons do.
-- It can write a text message and open it ready to send, for a number or someone on her home screen.
-- It can also open apps and web pages, look things up such as the weather on Google in Chrome, look people up in the
-  tablet's contacts, and get in touch with the people on her home screen. It turns cookies down where it can.
+- If she says she has fallen, has chest pains or anything else that can't wait, it goes to the home screen, puts a ring
+  round the SOS button and tells her to hold it down or ring 999.
+- It puts appointments, birthdays and shopping lists in her calendar, sets timers, and plays music from YouTube.
+- It can also open apps and web pages, look people up in the tablet's contacts, and get in touch with the people on her home screen. It turns cookies down where it can.
 - Chrome sometimes shows a web page without telling the screen helper what is on it. It then goes by a picture, and
   asks before reloading the page. It can't put rings on that page or press things in it until it can be read.
 - If Android loses its link to the screen helper or the WhatsApp helper, Carer settings says to turn the tablet off and
@@ -144,12 +152,14 @@ To build it yourself instead:
   Gemini can still take its own words for hers, so anything heard that it has only just said is ignored.
   That means she can't talk over it, but the Stop buttons always work. "Stop" or "goodbye" ends it, whatever else it
   hears.
+- If the internet goes, it keeps trying to get back for 45 seconds, then says so and stops.
+- When an app makes a sound for something new, it is told which app, so it can answer "What was that noise?"
 - Android hides its own questions, such as "Allow notifications?", from the helper. It goes by a picture of the
   screen and tells her which button to press, but can't put a ring round it.
 - Google's free tier is used, so what she says and pictures of her screen may be used by Google to improve its
   products. Google says it doesn't do that with a paid key. It uses Gemini 4 Live, and falls back to other Gemini
-  voice models if a key can't use it or has run out for the day, trying the better one again after an hour. If a key
-  is refused built-in Google Search, as free ones have been, it searches in Chrome, where she can see it.
+  voice models if a key can't use it or has run out for the day, trying the better one again after an hour. The second
+  model has free limits of its own, and it moves to the next one when they run out.
 
 ## Big Back and Home buttons
 
@@ -173,7 +183,7 @@ To build it yourself instead:
 ## Code
 
 Kotlin and Jetpack Compose, one module. `Config.kt` holds the settings, `Reach.kt` calls and WhatsApp, `Widgets.kt`
-widgets, `WhatsAppHelper.kt` pressing WhatsApp's buttons, `WidgetButtons.kt` pressing buttons inside them, `Sos.kt` the SOS, `helper/` the voice helper (`Errand.kt` in it is what works out the next step of a message), and `ui/` the screens. Run the tests with `.\gradlew.bat testDebugUnitTest`.
+widgets, `WhatsAppHelper.kt` pressing WhatsApp's buttons, `WidgetButtons.kt` pressing buttons inside them, `Sos.kt` the SOS, `helper/` the voice helper (`Errand.kt` in it works out the next step of a message, and `Doer.kt` and `HelperThinker.kt` ask the second model for any other), and `ui/` the screens. Run the tests with `.\gradlew.bat testDebugUnitTest`.
 
 `python tools/helper_jobs.py` tries the voice helper on real jobs on the emulator, typing to it as if she had spoken,
 and checks what it did. It needs a debug build there with a Gemini key and the screen helper on. Run it before and after
@@ -181,6 +191,9 @@ changing what the helper is told, as the unit tests can't show whether it still 
 presses whatever has the ring round it, as she would, on the practice pages in `tools/pages`. Gemini never answers quite
 the same way twice, so go by how often a job passes: `-n 5` runs each five times, `--save NAME` keeps the results, and
 `--compare OLD NEW` puts two sets side by side, with how long she waited for an answer.
+Naming a group runs all of it: `everyday` is what an older person might ask for on an ordinary day, `older` is what one
+might say or do to put it off, and `unseen` is requests it wasn't tuned on. They are judged by what is really there at the
+end, never by what it says it did.
 `--voice` says her words out loud in a Windows voice instead of typing them, to test that it hears them properly.
 
 To build a signed release APK, put a `keystore.properties` next to `settings.gradle.kts` with `storeFile`,

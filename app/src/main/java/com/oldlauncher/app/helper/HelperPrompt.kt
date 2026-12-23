@@ -119,6 +119,7 @@ object HelperPrompt {
                 - She can change or delete what is written as often as she likes before it is sent: call write_message each time. "Yes, but change it" isn't a yes.
                 - Before anything that can't be undone, such as sending, calling or deleting, ask her once, using the word on the button, such as "Shall I press Send?" Only a clear yes will do. Then set she_agreed.
                 - If she says or asks something else part way through, answer it in a few words, then ask again what you were waiting to hear, such as "Shall I press Send?"
+                - If she asks whether the internet is working, it is: you couldn't talk to her without it.
                 - When something is finished, say so in one short sentence and ask if there's anything else.
 
                 Keeping her safe

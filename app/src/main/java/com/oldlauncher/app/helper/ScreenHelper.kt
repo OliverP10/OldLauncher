@@ -1096,7 +1096,7 @@ class ScreenHelper : AccessibilityService() {
             val link = node.isClickable && !isWholePanel(node, screenSize())
             // A search box is often inside something that can itself be pressed.
             val words = if (node === web) "" else if (link && !hasBox(node)) own.ifEmpty { textsInside(node, MAX_LINK) } else own
-            val mine = if (words.isEmpty()) emptyList() else listOf(Piece(Line(if (money) HelperRules.withoutNumbers(words) else words, link, node.extras?.getCharSequence(TARGET_URL)?.toString().orEmpty()), node))
+            val mine = if (words.isEmpty()) emptyList() else listOf(Piece(Line(if (money) HelperRules.withoutNumbers(words) else words, link, if (link) goesTo(node) else ""), node))
             if (words.isNotEmpty() && (link && !hasBox(node) || node.childCount == 0)) return mine
             val inside = (0 until node.childCount).mapNotNull { i -> node.getChild(i)?.let { it to gather(it) } }
             // Browsers say the same words again in the parts of a line.
@@ -1105,6 +1105,11 @@ class ScreenHelper : AccessibilityService() {
         val pieces = PageText.entries(PageText.tidy(gather(web)))
         WebPage(web.text?.toString() ?: web.contentDescription?.toString().orEmpty(), address, pieces.map { it.line }, pieces.map { it.at })
     }
+
+    /** Where a link goes. What can be pressed is sometimes a whole panel, with the link itself somewhere inside. */
+    private fun goesTo(node: AccessibilityNodeInfo, depth: Int = 0): String =
+        node.extras?.getCharSequence(TARGET_URL)?.toString()?.takeIf { it.isNotEmpty() }
+            ?: if (depth > 12) "" else (0 until node.childCount).firstNotNullOfOrNull { i -> node.getChild(i)?.let { goesTo(it, depth + 1) }?.takeIf { it.isNotEmpty() } }.orEmpty()
 
     private fun hasBox(node: AccessibilityNodeInfo, depth: Int = 0): Boolean =
         node.isEditable || depth < 6 && (0 until node.childCount).any { i -> node.getChild(i)?.let { hasBox(it, depth + 1) } == true }

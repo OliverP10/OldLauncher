@@ -42,6 +42,7 @@ class HelperDebugReceiver : BroadcastReceiver() {
         override val lastSaid = ""
         override val saidLately = ""
         override val lastAsked = ""
+        override fun meanwhile(what: suspend () -> Unit) = Unit
         override fun trouble(what: Trouble, during: String?) = Unit
     }
 

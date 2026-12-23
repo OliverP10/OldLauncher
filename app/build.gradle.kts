@@ -60,6 +60,9 @@ dependencies {
     // The connection to Gemini, for the voice helper.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
+    // Reads web pages for the voice helper.
+    implementation("org.jsoup:jsoup:1.18.3")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
