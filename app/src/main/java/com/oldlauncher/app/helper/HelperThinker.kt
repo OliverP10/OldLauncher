@@ -45,19 +45,19 @@ class HelperThinker(private val key: String) {
             val now = SystemClock.elapsedRealtime()
             val models = from.filter { now >= (restsUntil[it] ?: 0L) }.ifEmpty { from }
             if (until - now > BUSY_MS) firstAnswer(models, until - now, if (from !== MODELS) QUICK_START_MS else HEAD_START_MS) { model ->
-                runCatching { ask(model, ask.question, jpeg, ask.role, ask.shape) }.onFailure { Log.w(TAG, "$model: ${it.message}") }.getOrNull()
+                runCatching { ask(model, ask.question, jpeg, ask.role, ask.shape, pdf = ask.pdf) }.onFailure { Log.w(TAG, "$model: ${it.message}") }.getOrNull()
             }?.let { return@withContext it }
         }
         Log.w(TAG, "No answer")
         null
     }
 
-    private suspend fun ask(model: String, question: String, jpeg: ByteArray?, role: String, shape: JSONObject?, level: String = "low"): String? {
+    private suspend fun ask(model: String, question: String, jpeg: ByteArray?, role: String, shape: JSONObject?, level: String = "low", pdf: ByteArray? = null): String? {
         val from = SystemClock.elapsedRealtime()
         val request = Request.Builder()
             .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             .header("x-goog-api-key", key)
-            .post(body(question, jpeg, role, shape, level).toRequestBody("application/json".toMediaType()))
+            .post(body(question, jpeg, role, shape, level, pdf).toRequestBody("application/json".toMediaType()))
             .build()
         val call = client.newCall(request)
         return suspendCancellableCoroutine { waiting ->
@@ -124,12 +124,13 @@ class HelperThinker(private val key: String) {
 
         private val client by lazy { OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build() }
 
-        fun body(question: String, jpeg: ByteArray?, role: String, shape: JSONObject? = null, level: String = "low"): String {
+        fun body(question: String, jpeg: ByteArray?, role: String, shape: JSONObject? = null, level: String = "low", pdf: ByteArray? = null): String {
             val parts = JSONArray().put(JSONObject().put("text", question))
             if (jpeg != null) {
                 val data = JSONObject().put("mimeType", "image/jpeg").put("data", Base64.getEncoder().encodeToString(jpeg))
                 parts.put(JSONObject().put("inlineData", data))
             }
+            if (pdf != null) parts.put(JSONObject().put("inlineData", JSONObject().put("mimeType", "application/pdf").put("data", Base64.getEncoder().encodeToString(pdf))))
             return JSONObject()
                 .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", role))))
                 .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))

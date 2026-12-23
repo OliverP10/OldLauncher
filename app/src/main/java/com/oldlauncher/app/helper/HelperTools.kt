@@ -1601,7 +1601,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 if (link == null && stillComing()) went = true
                 if (link != null) went = if (link.to.startsWith("http")) goTo(link.to) else eyes.followLine(page, at).also { delay(PAGE_MS) }
             } else if (new) {
-                val r = readThrough(question, said, page.lines, page.title, been) ?: return fail("The page is open, but couldn't be read through. Tell her it's on the screen, and say sorry that you can't read it out just now.")
+                val r = readThrough(question, said, page.lines, page.title, been)?.let { documents(question, said, page.lines, page.title, been, it) } ?: return fail("The page is open, but couldn't be read through. Tell her it's on the screen, and say sorry that you can't read it out just now.")
                 Log.i(TAG, "Read ${page.address}: ${r.said.optString("why")}")
                 if (r.found) {
                     val shown = r.lines.firstOrNull()?.let { eyes.showLine(page, it) } == true
@@ -1671,6 +1671,39 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         return Read(read, lines(read), false)
     }
 
+    /** When the answer is in a document that [page] has a link to, as with timetables, reads that. Otherwise [first], or what came of reading the page again. */
+    private suspend fun documents(question: String, said: String, page: List<Line>, title: String, been: MutableList<String>, first: Read): Read {
+        var r = first
+        repeat(DOCUMENTS) {
+            if (r.found) return r
+            val at = r.said.optInt("next") - 1
+            val to = page.getOrNull(at)?.to.orEmpty()
+            if (!PageReader.isPdf(to) || to in been) return r
+            val read = document(question, said, page[at].words, to)
+            Log.i(TAG, "Read the document ${to.substringAfterLast('/')}: ${read?.first?.optString("why")}${if (read?.second == false) ", but not for certain" else ""}")
+            if (read?.first?.optBoolean("found") == true) return Read(read.first, listOf(at), read.second)
+            been += to
+            r = readThrough(question, said, page, title, been) ?: return r
+        }
+        return r
+    }
+
+    /**
+     * What a document says, and whether that is certain. A row of small times is easily misread, and there is no page to
+     * check it against, so two models read it, and a third if they don't come to the same.
+     */
+    private suspend fun document(question: String, said: String, called: String, address: String): Pair<JSONObject, Boolean>? = coroutineScope {
+        val ask = Doer.document(question, said, called, around(), PageReader.pdf(address) ?: return@coroutineScope null)
+        val first = async { host.decide(ask, careful = true) }
+        val second = async { host.decide(ask.copy(models = SECOND)) }
+        val (one, two) = first.await() to second.await()
+        if (one == null || two == null) return@coroutineScope (one ?: two)?.let { it to false }
+        if (Doer.agree(one, two)) return@coroutineScope one to true
+        Log.i(TAG, "Two readings of it differ: ${one.optString("why")} / ${two.optString("why")}")
+        val third = host.decide(ask.copy(models = THIRD)) ?: return@coroutineScope one to false
+        if (Doer.agree(third, one)) one to true else if (Doer.agree(third, two)) two to true else one to false
+    }
+
     private fun answered(question: String, site: String, read: Read, where: String): JSONObject {
         if (!read.sure) return ok("The page with it on is open on the screen, from $site, but it couldn't be read with certainty. Tell her it's there for her to look at, and don't say any times, prices or numbers.")
         noteStep("Looked up \"$question\" on $site: ${read.answer}")
@@ -1690,7 +1723,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             val page = waiting.removeFirst().await()?.takeIf { p -> p.lines.sumOf { it.words.length } > LITTLE } ?: continue
             hunt.scouted += plainAddress(page.address)
             read++
-            val r = readThrough(hunt.question, said, page.lines, page.title, hunt.been) ?: break
+            val r = documents(hunt.question, said, page.lines, page.title, hunt.been, readThrough(hunt.question, said, page.lines, page.title, hunt.been) ?: break)
             Log.i(TAG, "Scouted ${HelperRules.clip(page.address, 100)}: ${r.said.optString("why")}")
             if (r.found) {
                 if (r.sure) return@coroutineScope (page to r).also { waiting.forEach { it.cancel() } }
@@ -1767,14 +1800,14 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (HelperRules.isEmergency(host.lastSaid)) return ok("This is an emergency. Tell her only to hold down the red SOS button${if (showSos()) ", which has the ring round it," else ""} or ring 999, and to stay still. Ask her nothing else.")
         // "What do I do now?" part way through a message is about the message.
         if (errand != null && guiding && Errand.kindOf(request) == null && (HelperRules.asksWhatNext(host.lastSaid) || HelperRules.saysDone(host.lastSaid))) guideOn()?.let { return ok(it) }
-        Errand.kindOf(request)?.takeIf { doing?.asked == null }?.let { return takeOver(it, how) }
+        val newest = if (doing?.let { !it.over && it.asked != null } == true) null else HelperRules.newest(request)
+        Errand.kindOf(request)?.takeIf { doing?.asked == null && newest == null }?.let { return takeOver(it, how) }
         // Answering what she has just been read. An email is answered with the Reply button on it, so not that.
         if (Errand.isReply(request) && doing?.asked == null) KINDS.entries.find { it.value == messagesOpen()?.second && it.key != Errand.Kind.EMAIL }?.let { return takeOver(it.key, how) }
         when (how) {
             "guide_her" -> way = true
             "do_it_for_her" -> way = false
         }
-        val newest = if (doing?.let { !it.over && it.asked != null } == true) null else HelperRules.newest(request)
         if (newest != null) Log.i(TAG, "She wants the newest $newest")
         when (newest) {
             HelperRules.Newest.ANY -> return ok("Ask her only: \"Shall I look at your texts, your WhatsApps or your emails?\" Then call do_job with which of them to check for new messages.").put("asks", true)
@@ -2083,6 +2116,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val MAX_HOPS = 7
         /** How many pages are read without opening them, and for how long, before looking another way. */
         const val SCOUTS = 5
+        /** How many documents on one page it goes through. */
+        const val DOCUMENTS = 3
+        val SECOND = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+        val THIRD = listOf("gemini-3.6-flash", "gemini-4-hydrogen")
         /** How often a page is read before giving up on an answer that can be relied on. */
         const val READS = 3
         const val RING_TRIES = 3

@@ -1,7 +1,9 @@
 package com.oldlauncher.app
 
+import com.oldlauncher.app.helper.Doer
 import com.oldlauncher.app.helper.PageReader
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,5 +50,15 @@ class PageReaderTest {
     @Test fun onlyTheChosenDayOfAListIsRead() {
         val page = PageReader.read("<body><select><option>Wednesday 23 December</option><option selected>Saturday 26 December</option></select><p>07:40</p></body>", "https://www.example.com/")
         assertEquals(listOf("Saturday 26 December", "07:40"), page.lines.map { it.words })
+    }
+
+    @Test fun aTimetableIsOnlyCertainWhenTwoReadingsAgree() {
+        fun read(found: Boolean, vararg times: String) = org.json.JSONObject().put("found", found).put("times", org.json.JSONArray(times.toList()))
+        assertTrue(Doer.agree(read(true, "19:10", "20:25"), read(true, "1910")))
+        assertFalse(Doer.agree(read(true, "19:10"), read(true, "19:40")))
+        assertFalse(Doer.agree(read(true, "19:10"), read(false)))
+        assertTrue(Doer.agree(read(false), read(false)))
+        assertTrue(PageReader.isPdf("https://www.example.im/media/tt003oms.pdf?v=2"))
+        assertFalse(PageReader.isPdf("https://www.example.im/pdf/"))
     }
 }

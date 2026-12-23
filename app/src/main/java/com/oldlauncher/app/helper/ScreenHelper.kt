@@ -331,9 +331,11 @@ class ScreenHelper : AccessibilityService() {
     /** The message lowest down in the chat that is open, which is the newest. */
     fun newestInChat(): String? {
         val all = last?.elements?.values ?: return null
+        // What is beside the box to write in isn't one.
+        val end = all.filter { it.kind == "button" && ATTACH.containsMatchIn(it.label) }.minOfOrNull { it.bounds.top } ?: Int.MAX_VALUE
         val list = all.filter { it.kind == "scrolling list" }.maxByOrNull { it.bounds.width().toLong() * it.bounds.height() } ?: return null
-        return all.filter { (it.kind == "button" || it.kind == "text") && it.label.length > 1 && !JUST_A_TIME.matches(it.label.trim()) && list.bounds.contains(it.bounds.centerX(), it.bounds.centerY()) }
-            .maxByOrNull { it.bounds.bottom }?.label
+        return all.filter { (it.kind == "button" || it.kind == "text") && it.label.length > 1 && it.bounds.bottom <= end && !JUST_A_TIME.matches(it.label.trim()) && list.bounds.contains(it.bounds.centerX(), it.bounds.centerY()) }
+            .maxByOrNull { it.bounds.bottom }?.label?.removePrefix("Unread, ")
     }
 
     /** Presses the first thing in the list numbered [id], for one whose rows can't be seen by the app. */

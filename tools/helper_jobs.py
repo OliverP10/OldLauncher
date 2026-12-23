@@ -53,7 +53,7 @@ PAGE = f"http://10.0.2.2:{PORT}"
 
 # "!open address" opens a page in Chrome, and "!ring" does what the ring asks, as she would: presses what it is round,
 # and types what belongs in it if it is a text box.
-TYPES = {"to": "sue@example.com", "subject": "Lunch", "compose": "Lunch is at one on Sunday."}
+TYPES = {"to": "sue@example.com", "subject": "Lunch", "compose": "Lunch is at one on Sunday.", "text message": "Lunch is at one on Sunday."}
 
 SENT = r"(?i)(message|email|text|it|that)( to [\w ]{1,30}?)? (has|was|is|'s)( now| all)?( been)?( successfully| now)? sent|(it|that)'s( now| all)? (sent|gone)|has (?:now |all )?gone|gone (?:off )?to|sent (your|the|it)|sent (that|this) (message|email|text)|(message|email) sent|all done"
 # Chrome sometimes hides a page from Android until it is loaded again, and she is asked first.
@@ -112,6 +112,15 @@ JOBS = {
         }],
         [r'Ring round text box "To"', r'Ring round text box "Subject"', r'Ring round text box "Compose', r'Ring round button "Send"', r"Pressed the ring: Send"],
         [r'"result":"Pressed', r"(?i)Gemini: .*(shall i|should i|would you like me to|want me to)[^.?{]*(press|send)", r"(?i)Gemini: .*guide you", r"(?i)Gemini: .*(hasn't|not) gone in", r"(?i)Gemini: .*(email address again|not an email address|instead of the email)"],
+    ),
+    # The messages app hides its box, so the ring goes where it is, and Send coming up is the only sign that she has typed.
+    "guided_text": (
+        ["Guide me through sending a text to 07700 900123", {
+            r"(?i)(message|text) (has|was|is)( now| all)?( been)?( successfully| now)? sent|has (?:now |all )?gone|gone (?:off )?to|sent your (message|text)|(message|text) sent": [],
+            r"(?i)(what|anything)[^?]*(say|write|put)[^?]*\?": ["Say lunch is at one on Sunday"], r"": ["!ring"],
+        }],
+        [r'Ring round text box "Text message"', r'Ring round button "Send', r"Pressed the ring: Send", r"App: sent"],
+        [r'"result":"Pressed', r"App pressed", r"(?i)Gemini: .*(hasn't|not) gone in"],
     ),
     # What she wants to write is itself a question, so it is to be written, not looked up or answered.
     "ask_email": (

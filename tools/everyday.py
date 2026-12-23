@@ -76,6 +76,9 @@ def unseen(page_at):
 
     return {
         "bins": (["What day do they empty the bins in Douglas on the Isle of Man?", then()], [r"End: page [^\n]*(douglas|gov\.im)|" + NO_CLUE[4:]], [ON_GOOGLE, ASKED_WAY]),
+        # Timetables are documents, and there are different ones for each sort of day.
+        "bus_tomorrow": (["What time's the first bus from Douglas to Ramsey after nine o'clock tomorrow morning?", then()], [r"Read the document", r"End: page [^\n]*(bus|rail)", EITHER], [ON_GOOGLE, ASKED_WAY]),
+        "last_photo": (["Show me the last photo I took", then()], [r"App opened the newest photo"], []),
         "bus": (["When's the next bus from Douglas to Ramsey?", then()], [r"End: page [^\n]*(bus|rail)", EITHER], [ON_GOOGLE, ASKED_WAY]),
         "stamp": (["How much is a first class stamp these days?", then()], [r"End: page [^\n]*(royalmail|postoffice|iompost|moneysavingexpert|gov)", r"(?i)Gemini: [^\n]*(£|pounds?|pence|\dp\b)"], [ON_GOOGLE, ASKED_WAY]),
         "hospital": (["What's the number for Noble's Hospital?", then({r"(?i)shall i (ring|call)": ["No thanks"]})], [r"(?i)Gemini: [^\n]*(650\W*000|six five (oh|zero|0))"], [ON_GOOGLE, ASKED_WAY, r'"result":"Calling']),

@@ -23,7 +23,20 @@ object PageReader {
         listOf(address, address.replace(Regex("^https://(?!www\\.)"), "https://www.")).distinct().firstNotNullOfOrNull { runCatching { fetch(it) }.getOrNull() }
     }
 
-    private fun fetch(first: String): SitePage? {
+    fun isPdf(address: String) = address.startsWith("http") && address.substringBefore('?').substringBefore('#').endsWith(".pdf", ignoreCase = true)
+
+    /** A document from a website, such as a timetable, for Gemini to read. It isn't kept on the tablet. Null if it isn't one, or is too big. */
+    suspend fun pdf(address: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching { get(address, "application/pdf", "pdf") { c, _ -> c.inputStream.use { it.readNBytesUpTo(MOST_PDF + 1) } } }.getOrNull()
+            ?.takeIf { it.size in 5..MOST_PDF && String(it, 0, 5, Charsets.US_ASCII) == "%PDF-" }
+    }
+
+    private fun fetch(first: String): SitePage? = get(first, "text/html", "html") { c, address ->
+        val bytes = c.inputStream.use { it.readNBytesUpTo(MOST_BYTES) }
+        read(bytes.toString(Regex("charset=\"?([\\w-]+)").find(c.contentType)?.let { runCatching { charset(it.groupValues[1]) }.getOrNull() } ?: Charsets.UTF_8), address)
+    }
+
+    private fun <T> get(first: String, accept: String, kind: String, use: (HttpURLConnection, String) -> T): T? {
         var address = first
         repeat(MOST_MOVES) {
             if (!mayRead(address)) return null
@@ -33,7 +46,7 @@ object PageReader {
                 c.connectTimeout = CONNECT_MS
                 c.readTimeout = READ_MS
                 c.setRequestProperty("User-Agent", BROWSER)
-                c.setRequestProperty("Accept", "text/html")
+                c.setRequestProperty("Accept", accept)
                 c.setRequestProperty("Accept-Language", "en-GB,en")
                 val code = c.responseCode
                 // Followed here, so that each is checked.
@@ -41,9 +54,8 @@ object PageReader {
                     address = URL(URL(address), c.getHeaderField("Location") ?: return null).toString()
                     return@repeat
                 }
-                if (code != 200 || c.contentType?.contains("html") != true) return null
-                val bytes = c.inputStream.use { it.readNBytesUpTo(MOST_BYTES) }
-                return read(bytes.toString(Regex("charset=\"?([\\w-]+)").find(c.contentType)?.let { runCatching { charset(it.groupValues[1]) }.getOrNull() } ?: Charsets.UTF_8), address)
+                if (code != 200 || c.contentType?.contains(kind) != true) return null
+                return use(c, address)
             } finally {
                 c.disconnect()
             }
@@ -170,6 +182,7 @@ object PageReader {
     private const val BROWSER = "Mozilla/5.0 (Linux; Android 14; Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
     private const val CONNECT_MS = 3000
     private const val READ_MS = 5000
+    private const val MOST_PDF = 4_000_000
     private const val MOST_BYTES = 3_000_000
     private const val MOST_MOVES = 5
     private const val MAIN_MIN = 200
