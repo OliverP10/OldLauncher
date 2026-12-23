@@ -1,5 +1,6 @@
 package com.oldlauncher.app.helper
 
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,17 +35,23 @@ class HelperThinker(private val key: String) {
     /** The steps of a whole job, worked out while she is being talked to, so it can take longer. */
     suspend fun plan(question: String): String? = answer(question, null, PLAN, PLAN_MS)
 
-    private suspend fun answer(question: String, jpeg: ByteArray?, role: String, longest: Long): String? = withContext(Dispatchers.IO) {
-        firstAnswer(MODELS, longest, HEAD_START_MS) { model ->
-            runCatching { ask(model, question, jpeg, role) }.onFailure { Log.w(TAG, "$model: ${it.message}") }.getOrNull()
+    /** An answer in the shape asked for, or null if none came. */
+    suspend fun decide(ask: Ask, jpeg: ByteArray? = null): JSONObject? = answer(ask.question, jpeg, ask.role, DECIDE_MS, ask.shape)?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    private suspend fun answer(question: String, jpeg: ByteArray?, role: String, longest: Long, shape: JSONObject? = null): String? = withContext(Dispatchers.IO) {
+        val now = SystemClock.elapsedRealtime()
+        val models = MODELS.filter { now - (refusedAt[it] ?: -REST_MS) >= REST_MS }.ifEmpty { MODELS }
+        firstAnswer(models, longest, HEAD_START_MS) { model ->
+            runCatching { ask(model, question, jpeg, role, shape) }.onFailure { Log.w(TAG, "$model: ${it.message}") }.getOrNull()
         }.also { if (it == null) Log.w(TAG, "No answer") }
     }
 
-    private suspend fun ask(model: String, question: String, jpeg: ByteArray?, role: String): String? {
+    private suspend fun ask(model: String, question: String, jpeg: ByteArray?, role: String, shape: JSONObject?): String? {
+        val from = SystemClock.elapsedRealtime()
         val request = Request.Builder()
             .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             .header("x-goog-api-key", key)
-            .post(body(question, jpeg, role).toRequestBody("application/json".toMediaType()))
+            .post(body(question, jpeg, role, shape).toRequestBody("application/json".toMediaType()))
             .build()
         val call = client.newCall(request)
         return suspendCancellableCoroutine { waiting ->
@@ -55,7 +62,9 @@ class HelperThinker(private val key: String) {
 
                 override fun onResponse(call: Call, response: Response) = waiting.resumeWith(
                     response.use {
-                        if (!it.isSuccessful) Log.w(TAG, "$model answered ${it.code}")
+                        if (!it.isSuccessful) Log.w(TAG, "$model answered ${it.code}") else Log.i(TAG, "$model took ${SystemClock.elapsedRealtime() - from} ms")
+                        // Out of its allowance, or not open to this key: left alone for a while.
+                        if (it.code in setOf(403, 404, 429)) refusedAt[model] = SystemClock.elapsedRealtime()
                         runCatching { if (it.isSuccessful) answerIn(it.body?.string().orEmpty()) else null }
                     },
                 )
@@ -68,8 +77,11 @@ class HelperThinker(private val key: String) {
         /** After this it goes on without an answer, as she is waiting in silence. */
         private const val LONGEST_MS = 7000L
         private const val PLAN_MS = 15_000L
+        private const val DECIDE_MS = 15_000L
         /** How long each model has to answer before the next is asked as well. */
-        private const val HEAD_START_MS = 2500L
+        private const val HEAD_START_MS = 4000L
+        private const val REST_MS = 10 * 60_000L
+        private val refusedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
         /**
          * The first answer any of [models] gives. The next is asked as soon as one fails, or if it is slow, so that a
@@ -87,8 +99,8 @@ class HelperThinker(private val key: String) {
             }.firstOrNull()
         }
 
-        /** Free keys can use all of these. The next is tried when one has run out for the day. */
-        val MODELS = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
+        /** Free keys can use all of these, quickest of those that think well first. The next is tried when one is slow or has run out for the day. */
+        val MODELS = listOf("gemini-4-hydrogen", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash")
 
         private const val JOB =
             "You advise a voice helper that is helping an older woman use her Android tablet. It is stuck or unsure. From the job, " +
@@ -106,7 +118,7 @@ class HelperThinker(private val key: String) {
 
         private val client by lazy { OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build() }
 
-        fun body(question: String, jpeg: ByteArray?, role: String = JOB): String {
+        fun body(question: String, jpeg: ByteArray?, role: String = JOB, shape: JSONObject? = null): String {
             val parts = JSONArray().put(JSONObject().put("text", question))
             if (jpeg != null) {
                 val data = JSONObject().put("mimeType", "image/jpeg").put("data", Base64.getEncoder().encodeToString(jpeg))
@@ -115,7 +127,9 @@ class HelperThinker(private val key: String) {
             return JSONObject()
                 .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", role))))
                 .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-                .put("generationConfig", JSONObject().put("thinkingConfig", JSONObject().put("thinkingLevel", "low")))
+                .put("generationConfig", JSONObject().put("thinkingConfig", JSONObject().put("thinkingLevel", "low")).apply {
+                    if (shape != null) put("responseMimeType", "application/json").put("responseSchema", shape)
+                })
                 .toString()
         }
 

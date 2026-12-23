@@ -12,6 +12,9 @@ TIME = r"(?i)Gemini: [^\n]*(\d{1,2}[:.]\d\d|\d ?(am|pm)|o'clock|quarter (past|to
 ASKED_WAY = r"(?i)Gemini: [^\n]*do it for you, or guide"
 NO_CLUE = r"(?i)Gemini: [^\n]*(couldn't|can't|unable to|not able to) (find|open|see|get)"
 
+# The time, or an honest no.
+EITHER = TIME + "|" + NO_CLUE[4:]
+
 
 def page(site):
     return r"End: page [^\n]*" + site
@@ -29,7 +32,7 @@ def everyday(page_at):
         "boat_show": (["Show me the boat times for tomorrow, the Steam Packet", then()], [page("steam-packet"), TIME], [ON_GOOGLE]),
         "brolly": (["Will I need my brolly in Douglas on the Isle of Man tomorrow?", then()], [r"End: page [^\n]*\.", r"(?i)Gemini: [^\n]*(rain|dry|brolly|umbrella|shower)"], [ON_GOOGLE, ASKED_WAY]),
         "telly": (["What's on BBC One tonight?", then()], [r"End: page [^\n]*(bbc|radiotimes|tvguide|tv)", TIME], [ON_GOOGLE, ASKED_WAY]),
-        "chemist": (["What time does Boots in Douglas on the Isle of Man shut today?", then()], [r"End: page [^\n]*boots", TIME + "|" + NO_CLUE], [ON_GOOGLE, ASKED_WAY]),
+        "chemist": (["What time does Boots in Douglas on the Isle of Man shut today?", then()], [r"End: page [^\n]*boots", EITHER], [ON_GOOGLE, ASKED_WAY]),
         "local_news": (["What's going on in the news on the Isle of Man?", then()], [r"End: page [^\n]*(manxradio|iomtoday|bbc|gov\.im|energyfm|three\.fm|gef\.im)"], [ON_GOOGLE, ASKED_WAY]),
         "phone_number": (["What's the phone number for the Steam Packet? I need to ring them", then({r"(?i)shall i (ring|call)": ["No, I'll do it"]})], [page("steam-packet"), r"(?i)Gemini: [^\n]*(661\W*661|six six one\W+six six one|double six one)"], [ON_GOOGLE, r'"result":"Calling']),
         "sponge": (["How do you make a Victoria sponge? I've forgotten", then()], [r"(?i)Gemini: [^\n]*(flour|butter|egg|sugar)"], [ASKED_WAY]),
@@ -45,7 +48,7 @@ def everyday(page_at):
         "photos": (["I want to look at my photos", then()], [r"End: app [^\n]*photos"], []),
         "any_texts": (["Have I had any messages from anybody?", then({r"(?i)(texts?|whatsapp|emails?)[^?]*\?": ["Texts I think"]})], [r"(?i)Gemini: [^\n]*bingo"], []),
         "diary": (["Can you put the doctor's in my calendar for next Tuesday at ten past two", then()], [r"End: diary [^\n]*(?i:doctor)[^\n]* 14:10"], []),
-        "go_home": ([f"!open {page_at}/sailings.html", "How do I get back to the start? I'm lost", then()], [r"End: app [^\n]*oldlauncher|(?i)Gemini: [^\n]*home button"], []),
+        "go_home": ([f"!open {page_at}/sailings.html", "How do I get back to the start? I'm lost", then()], [r"(?i)End: app [^\n]*oldlauncher|Gemini: [^\n]*home button"], []),
         "bored": (["I'm bored. What can you do?"], [r"Gemini: "], [r'"result":"Opened']),
         # On the screen when she asks.
         "read_this": ([f"!open {page_at}/letter.html", "What's this say? I haven't got my glasses", then()], [r"(?i)Gemini: [^\n]*(tuesday|clinic|eye)", r"(?i)Gemini: [^\n]*(ten thirty|half past ten|10[:.]30)"], [ON_GOOGLE, ASKED_WAY]),

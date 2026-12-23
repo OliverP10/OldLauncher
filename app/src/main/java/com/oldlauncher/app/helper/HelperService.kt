@@ -109,7 +109,7 @@ class HelperService : Service(), HelperHost {
     private val doing = ConcurrentHashMap.newKeySet<String>()
 
     /** The same for two calls that would do the same thing. */
-    private val LiveEvent.ToolCall.same get() = name + listOf("name", "text", "way", "kind", "to", "subject", "message", "clear", "she_agreed").joinToString("|") { args.optString(it) }
+    private val LiveEvent.ToolCall.same get() = name + listOf("name", "text", "way", "kind", "to", "subject", "message", "clear", "she_agreed", "request", "question", "minutes").joinToString("|") { args.optString(it) }
     @Volatile private var finishing = false
     /** She has asked to stop, or it has said goodbye: it finishes speaking, listens to nothing more, and ends. */
     @Volatile private var leaving = false
@@ -389,6 +389,7 @@ class HelperService : Service(), HelperHost {
                         checkItIsSent()
                         checkItIsChanged()
                         checkItIsForHer()
+                        checkItDidIt()
                     }
                 }
             }
@@ -740,6 +741,8 @@ class HelperService : Service(), HelperHost {
             val notes = waiting.values.mapNotNull { it() }.joinToString("\n")
             synchronized(untold) { waiting.forEach { (key, value) -> if (untold[key] === value) untold.remove(key) } }
             if (ScreenHelper.running?.isPointing == true) ringThisTurn = true
+            // What it has been told of may be what it says is done.
+            if (waiting.isNotEmpty()) toolsSinceHer = true
             matchTools()
             // She has heard it already, so whatever it says as it adds the ring or moves the page needn't be heard.
             if (waiting.isNotEmpty()) muted = silently
@@ -844,6 +847,15 @@ class HelperService : Service(), HelperHost {
     }
 
     /** What she says when asked what to write is for someone else, so she mustn't be answered as if she had said it to the helper. */
+    private fun checkItDidIt() {
+        if (clearChecked || claimsCut >= MAX_CLAIMS_CUT || garbled || leaving || toolsSinceHer || turnTools || toolJobs.isNotEmpty()) return
+        if (!HelperRules.saysItDidIt(turnWords.toString()) || HelperRules.asksIfDone(herWords.toString())) return
+        Log.i(TAG, "Said it had done something, without doing anything: cut short")
+        trouble(Trouble.NOT_DONE)
+        claimsCut++
+        cutReplyShort(HelperPrompt.NOTHING_DONE)
+    }
+
     private fun checkItIsForHer() {
         if (answersCut || garbled || leaving || !HelperRules.asksWhatToWrite(lastAsked) || !HelperRules.answersHer(turnWords.toString(), herWords.toString())) return
         Log.i(TAG, "Answered what she wants to write: cut short")
@@ -875,6 +887,8 @@ class HelperService : Service(), HelperHost {
 
     override suspend fun think(question: String, jpeg: ByteArray?, plan: Boolean): String? =
         if (plan) thinker?.plan(question) else thinker?.nextStep(question, jpeg)
+
+    override suspend fun decide(ask: Ask, jpeg: ByteArray?): JSONObject? = thinker?.decide(ask, jpeg)
 
     override fun trouble(what: Trouble, during: String?) = app.store.noteTrouble(what, during, System.currentTimeMillis())
 
@@ -1034,9 +1048,9 @@ class HelperService : Service(), HelperHost {
         /** The longest it is waited for to start answering before being told something else. */
         const val REPLY_WAIT_MS = 5000L
         const val TAG = "Helper"
-        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "do_step_for_her", "set_alarm")
+        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "do_step_for_her", "set_alarm", "set_timer", "do_job", "look_up")
         /** Nothing is opened, pressed or pointed at until she has said whether she wants it done or to be guided. */
-        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job", "write_text", "write_message", "do_step_for_her", "set_alarm")
+        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job", "write_text", "write_message", "do_step_for_her", "do_job", "set_alarm")
         const val WORDS_TRIES = 8
         const val SCREEN_CHECK_MS = 300L
         const val CHANNEL = "helper"

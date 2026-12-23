@@ -60,6 +60,9 @@ class Snapshot(
     val words get() = elements.values.filter { it.box == null }.map { it.label }
 }
 
+/** A web page as it can be read, with what each of its [lines] is on the screen. */
+class WebPage(val title: String, val address: String, val lines: List<Line>, val nodes: List<AccessibilityNodeInfo>)
+
 /**
  * The helper's eyes and hands: reads what is on screen, shows the glowing edge and the Stop button while the helper
  * is on, points at buttons, and presses them when Gemini has been asked to. The carer turns it on in Android's
@@ -1055,6 +1058,65 @@ class ScreenHelper : AccessibilityService() {
         return null
     }
 
+    /** All of the web page in front, however far down it goes, or null if there isn't one to be read. */
+    suspend fun wholePage(): WebPage? = withContext(Dispatchers.Default) {
+        lookAfresh()
+        val root = rootInActiveWindow ?: return@withContext null
+        val packageName = root.packageName?.toString().orEmpty()
+        val address = siteOf(root, packageName)
+        // Several can be there, with only one of them the page itself.
+        val webs = mutableListOf<AccessibilityNodeInfo>()
+        val until = android.os.SystemClock.elapsedRealtime() + SEARCH_MS
+        fun find(node: AccessibilityNodeInfo, depth: Int) {
+            if (node.className?.toString()?.endsWith("WebView") == true) webs += node
+            else if (depth < 40) for (i in 0 until node.childCount) node.getChild(i)?.let { find(it, depth + 1) }
+        }
+        find(root, 0)
+        val web = webs.filter { it.isVisibleToUser }.maxByOrNull { Rect().also(it::getBoundsInScreen).let { r -> r.width().toLong() * r.height() } } ?: return@withContext null
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        val lines = mutableListOf<Line>()
+        val money = HelperRules.handsOff(packageName, appName(packageName)) || HelperRules.handsOffSite(address)
+        var looked = 0
+        fun walk(node: AccessibilityNodeInfo) {
+            if (looked++ > MAX_SEARCHED || android.os.SystemClock.elapsedRealtime() > until) return
+            val own = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
+            val link = node.isClickable && !node.isEditable && !isWholePanel(node, screenSize())
+            val words = when {
+                node === web -> ""
+                node.isEditable -> ""
+                link -> own.ifEmpty { textsInside(node, MAX_LINK) }
+                else -> own
+            }
+            if (words.isNotEmpty()) {
+                // Browsers also say the same words again in the parts of a line, a word or a letter at a time.
+                if (lines.lastOrNull()?.let { it.words == words && (it.link || !link) } != true) {
+                    nodes += node
+                    lines += Line(if (money) HelperRules.withoutNumbers(words) else words, link, node.extras?.getCharSequence(TARGET_URL)?.toString().orEmpty())
+                }
+                if (link || node.childCount == 0) return
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let(::walk)
+        }
+        walk(web)
+        WebPage(web.text?.toString() ?: web.contentDescription?.toString().orEmpty(), address, lines, nodes)
+    }
+
+    /** Moves the page to one of its lines, with a ring round it for her to see. */
+    suspend fun showLine(page: WebPage, line: Int): Boolean {
+        val node = page.nodes.getOrNull(line) ?: return false
+        if (!bringToScreen(node)) return false
+        bringIn(node)
+        pointOut(Element(-1, node, "text", page.lines[line].words, Rect(), null))
+        return true
+    }
+
+    /** Presses a link or button on the page, wherever it is. */
+    suspend fun followLine(page: WebPage, line: Int): Boolean {
+        val node = page.nodes.getOrNull(line) ?: return false
+        bringToScreen(node)
+        return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
     private suspend fun bringToScreen(node: AccessibilityNodeInfo): Boolean {
         node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
         repeat(3) {
@@ -1173,6 +1235,9 @@ class ScreenHelper : AccessibilityService() {
         private const val MAX_ROWS = 2500
         /** How much of a page is searched for some words, and for how long. */
         private const val MAX_SEARCHED = 5000
+        private const val MAX_LINK = 160
+        /** Where Chrome says a link goes. */
+        private const val TARGET_URL = "AccessibilityNodeInfo.targetUrl"
         private const val SEARCH_MS = 5000L
         private const val MAX_SHOWN = 3
         private const val MAX_LABEL = 120

@@ -33,7 +33,9 @@ class HelperDebugReceiver : BroadcastReceiver() {
     }
 
     /** She never agrees to anything, so nothing that needs her yes can be done this way. */
-    private object NobodyThere : HelperHost {
+    private class NobodyThere(key: String) : HelperHost {
+        private val thinker = com.oldlauncher.app.helper.HelperThinker(key)
+        override suspend fun decide(ask: com.oldlauncher.app.helper.Ask, jpeg: ByteArray?) = thinker.decide(ask, jpeg)
         override fun sendPicture(jpeg: ByteArray) = Unit
         override fun stopNow(why: String) = Unit
         override suspend fun agreedTo(what: String, around: List<String>) = false
@@ -113,7 +115,7 @@ class HelperDebugReceiver : BroadcastReceiver() {
                 val name = intent.getStringExtra("name") ?: return
                 val args = JSONObject(intent.getStringExtra("args") ?: "{}")
                 CoroutineScope(Dispatchers.Default).launch {
-                    val tools = tools ?: HelperTools(context.applicationContext, NobodyThere).also { tools = it }
+                    val tools = tools ?: HelperTools(context.applicationContext, NobodyThere(context.app.store.geminiKey)).also { tools = it }
                     // What pointAt would ring for these words, as if it had just said them.
                     val answer = if (name == "said") withContext(Dispatchers.Main) { ScreenHelper.running?.pointAt(args.getString("words")).toString() }
                     else tools.run(name, args).toString(1)

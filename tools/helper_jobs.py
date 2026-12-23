@@ -232,7 +232,41 @@ LINE = r"^(?:\d\d-\d\d \d\d:(\d\d):(\d\d\.\d+) )?\w/(\w+)\s*\(\s*\d+\): "
 
 
 def adb(*args, **kw):
-    return subprocess.run([ADB, "-s", DEVICE, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", **kw).stdout
+    return subprocess.run([ADB, "-s", DEVICE, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", **{"timeout": 60, **kw}).stdout
+
+
+def is_well():
+    """Whether the emulator still answers in good time."""
+    try:
+        since = time.time()
+        adb("shell", "dumpsys activity activities | head -5", timeout=20)
+        return "1" in adb("shell", "getprop sys.boot_completed", timeout=20) and time.time() - since < 12
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def restart():
+    """Turns the emulator off and on again, for when it has become too slow to go on."""
+    print("(The emulator had stopped answering, so it is being restarted.)", flush=True)
+    try:
+        adb("emu", "kill", timeout=20)
+    except subprocess.TimeoutExpired:
+        pass
+    time.sleep(15)
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL}
+    subprocess.Popen([f"{SDK}/emulator/emulator", "-avd", "OldLauncher_Tablet", "-gpu", "host", "-no-boot-anim", "-no-snapshot-save", "-no-snapshot-load", "-allow-host-audio"],
+                     creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0), **quiet)
+    for _ in range(60):
+        time.sleep(5)
+        try:
+            if "1" in adb("shell", "getprop sys.boot_completed", timeout=15):
+                break
+        except subprocess.TimeoutExpired:
+            pass
+    time.sleep(40)
+    adb("shell", "svc power stayon true")
+    adb("shell", "input keyevent KEYCODE_HOME")
+    time.sleep(10)
 
 
 def log():
@@ -588,6 +622,9 @@ def main():
     times = int(args[args.index("-n") + 1]) if "-n" in args else 1
     save = args[args.index("--save") + 1] if "--save" in args else None
     names = [a for a in args if a in JOBS] + [n for group, jobs in (("older", OLDER), ("everyday", EVERYDAY)) if group in args for n in jobs] or list(JOBS)
+    for _, wanted, unwanted in JOBS.values():
+        for pattern in wanted + unwanted:
+            re.compile(pattern)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), functools.partial(Pages, directory=str(PAGES)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     done = json.loads(results(save).read_text()) if save and results(save).exists() else {}
@@ -596,7 +633,13 @@ def main():
         tell("HELPER_PAUSE", more=f" --ei ms {WAITS or 900}")
     # Each job once, then each again, so that a slow spell doesn't fall on just one of them.
     for name in names * times:
-        problems, text, took, waited = run(name)
+        if not is_well():
+            restart()
+        try:
+            problems, text, took, waited = run(name)
+        except subprocess.TimeoutExpired:
+            restart()
+            problems, text, took, waited = run(name)
         failed += bool(problems)
         done.setdefault(name, []).append({"problems": problems, "took": round(took), "waits": waited, "log": text.splitlines()})
         print(f"{'FAILED' if problems else 'ok':7}{name} ({took:.0f}s)" + "".join(f"\n       {p}" for p in problems), flush=True)
