@@ -8,7 +8,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class HelperState { OFF, STARTING, LISTENING, SPEAKING, WORKING, RECONNECTING }
+/** What the helper is doing, with what the glow and the Stop button say and the colours they turn. White words show on all of them. */
+enum class HelperState(val says: String, val colour: Int, val glow: Int) {
+    OFF("", VIOLET, VIOLET_GLOW),
+    STARTING("Starting…", BLUE, BLUE_GLOW),
+    LISTENING("Listening…", GREEN, GREEN_GLOW),
+    SPEAKING("Speaking…", VIOLET, VIOLET_GLOW),
+    WORKING("Thinking…", BLUE, BLUE_GLOW),
+    RECONNECTING("Reconnecting…", BLUE, BLUE_GLOW),
+}
+
+private const val VIOLET = 0xFF5B3FD9.toInt()
+private const val VIOLET_GLOW = 0xFFAA8CFF.toInt()
+private const val GREEN = 0xFF15803D.toInt()
+private const val GREEN_GLOW = 0xFF6EE79A.toInt()
+private const val BLUE = 0xFF1565C0.toInt()
+private const val BLUE_GLOW = 0xFF82B8FF.toInt()
 
 /** The voice helper: Gemini, listening and talking, until she or something else stops it. */
 object Helper {

@@ -89,7 +89,7 @@ class HelperThinker(private val key: String) {
         /** After this it goes on without an answer, as she is waiting in silence. */
         private const val DECIDE_MS = 15_000L
         /** How long each model has to answer before the next is asked as well. */
-        private const val HEAD_START_MS = 4000L
+        private const val HEAD_START_MS = 6000L
         private const val GOES = 3
         private const val BUSY_MS = 1200L
         private const val REST_MS = 10 * 60_000L
@@ -106,16 +106,20 @@ class HelperThinker(private val key: String) {
         suspend fun firstAnswer(models: List<String>, longest: Long, headStart: Long, ask: suspend (String) -> String?): String? = withTimeoutOrNull(longest) {
             channelFlow {
                 val jobs = mutableListOf<Job>()
+                val answered = java.util.concurrent.atomic.AtomicBoolean()
                 for (model in models) {
-                    val job = launch { ask(model)?.let { send(it) } }
+                    val job = launch { ask(model)?.let { answered.set(true); send(it) } }
                     jobs += job
                     withTimeoutOrNull(headStart) { job.join() }
+                    // Asking another now would only use up some of the day's allowance.
+                    if (answered.get()) break
                 }
                 jobs.joinAll()
             }.firstOrNull()
         }
 
-        /** Free keys can use all of these, quickest of those that think well first. The next is tried when one is slow or has run out for the day. */
+        /** For working out what to press, where being right matters more than being quick, and the glow shows that it is thinking.
+         * Free keys can use all of these, quickest of those that think well first. The next is tried when one is slow or has run out for the day. */
         val MODELS = listOf("gemini-4-hydrogen", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash")
 
         private val client by lazy { OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build() }

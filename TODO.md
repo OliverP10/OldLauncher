@@ -2,6 +2,16 @@
 
 Things to add or change, not started unless they say so. Take one off when it is released.
 
+## Play and pause tile: more useful
+
+Asked for on 23 December 2026 (`MediaTile.kt`, `Media.kt`).
+
+- Say "Nothing playing" when nothing is.
+- Show what is playing whatever the size of the tile, by changing the sizes of the buttons and words to fit.
+- When nothing is playing, have Play carry on with the last thing that was. Android passes the button to the app that
+  played last, but that app may have been closed since, so the tile should remember which it was and open it if need be.
+- To settle first: what Previous and Next should do when nothing is playing.
+
 ## Voice helper: what still goes wrong now and then
 
 From running every practice job on the emulator on 23 December 2026. Gemini never answers quite the same way twice, so
@@ -24,6 +34,18 @@ each of these is something that happens sometimes.
   the same person already. It then says it isn't sure, and offers to look.
 - **Being guided goes quiet.** Once she has pressed what the ring was round, it says nothing until she types, or a
   minute has gone by. A few words, such as "That's it, now type", may help.
+
+## Voice helper: show whether it is listening, thinking or speaking
+
+Asked for on 23 December 2026. The glow round the edge of the screen and the helper's button should show plainly which of
+three things it is doing, by colour and in words: listening to her, thinking, or speaking and not listening. At the
+moment only the speed and width of the glow change (`HelperOverlay.kt`), which is easy to miss.
+
+## Voice helper: a stronger model for open-ended jobs
+
+Asked for on 23 December 2026. Taking a bit longer is fine if it is more accurate and shows that it is thinking. Put the
+Gemini 4 text model first for `do_job` (`HelperThinker.kt` asks Flash-Lite first, for speed), and compare the two on the
+same jobs for how often they are right and how long she waits. It was busy twice in eleven tries, so keep the others behind it.
 
 ## Voice helper: more everyday jobs run by the app
 

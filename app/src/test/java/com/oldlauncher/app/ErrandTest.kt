@@ -31,8 +31,13 @@ class ErrandTest {
 
     @Test fun anEmailIsWrittenAStageAtATime() {
         val job = Errand(Kind.EMAIL, guiding = false)
-        assertEquals(Step.Open, job.next(Scene("com.oldlauncher.app", true, listOf(button(1, "Gmail")))))
-        assertEquals(3, (job.next(inbox) as Step.Press).id)
+        val home = Scene("com.oldlauncher.app", true, listOf(button(1, "Gmail")))
+        // Asked for first, and then it is opened with everything in it.
+        assertEquals(Step.Ask(Part.TO), job.next(home))
+        assertEquals(Step.Ask(Part.MESSAGE), job.copy(address = "sue@example.com", settled = setOf(Part.SUBJECT)).next(inbox))
+        assertEquals(Step.OpenChat, job.copy(address = "sue@example.com", subject = "Lunch", message = "At one").next(home))
+        assertEquals(Step.Open, job.copy(guiding = true).next(home))
+        assertEquals(3, (job.copy(guiding = true).next(inbox) as Step.Press).id)
         val to = job.next(email()) as Step.Fill
         assertEquals(Part.TO, to.part)
         assertNull(to.words)
@@ -46,6 +51,7 @@ class ErrandTest {
         assertEquals(mapOf(Part.TO to "Sue Smith", Part.SUBJECT to "Lunch", Part.MESSAGE to "At one"), send.written)
         assertEquals(Step.Sent, sue.copy(sending = true).next(inbox))
         assertEquals(Step.Sent, sue.copy(sending = true, sendIn = inbox.packageName).next(inbox))
+        assertEquals(Step.Sent, sue.copy(sending = true, sendIn = inbox.packageName).next(home))
         // A timer that rings just as she presses Send hides the email, which may not have gone.
         assertEquals(Step.Lost, sue.copy(sending = true, sendIn = inbox.packageName).next(Scene("clock", false, emptyList())))
     }
@@ -68,6 +74,20 @@ class ErrandTest {
         val job = Errand(Kind.EMAIL, guiding = true)
         assertEquals(Step.GoBack, job.next(Scene(Errand.GMAIL, false, listOf(button(1, "Navigate up"), text(2, "Lunch on Sunday")))))
         assertEquals(Step.Open, job.next(Scene("com.android.chrome", false, listOf(text(1, "News")))))
+    }
+
+    @Test fun anEmailWithOnlyToInSightIsStillAnEmail() {
+        // How Gmail opens on the tablet: the keyboard is up, with people to choose from above it.
+        fun opening(to: String = "", chip: String? = null) = email(to, chip = chip).let { all -> all.copy(things = all.things.filter { it.id !in 4..5 } + button(12, "Arthur Hughes")) }
+        for (guiding in listOf(true, false)) for (opened in listOf(true, false)) {
+            val job = Errand(Kind.EMAIL, guiding, opened = opened)
+            assertEquals(Part.TO, (job.next(opening()) as Step.Fill).part)
+            // Then the keyboard is closed for the subject, which isn't to be missed out.
+            assertEquals(Step.Reveal, job.next(opening("sue@example.com")))
+            assertEquals(Step.Reveal, job.next(opening(chip = "Sue Smith")))
+        }
+        assertTrue(Errand.isEmailOpen(opening()))
+        assertFalse(Errand.isEmailOpen(inbox))
     }
 
     @Test fun whatTheKeyboardHidesIsBroughtBack() {
@@ -185,6 +205,39 @@ class ErrandTest {
         assertTrue(job.leavesFor(job.next(Scene("com.android.chrome", false, emptyList()))))
         assertFalse(job.leavesFor(job.next(email())))
         assertFalse(Errand(Errand.Kind.TEXT, guiding = false).leavesFor(Step.OpenChat))
+    }
+
+    @Test fun aMisheardSurnameIsAskedAbout() {
+        assertTrue(HelperRules.mayBe("Arthur Hews", "Arthur Hughes"))
+        for (other in listOf("Arthur Smith", "Martha Hughes", "Arthur", "Arthur Hews")) assertFalse(other, HelperRules.mayBe("Arthur Hews", other))
+        assertFalse(HelperRules.mayBe("Arthur", "Arthur Hughes"))
+    }
+
+    @Test fun sayingItIsTheWrongPersonIsNotTheMessage() {
+        for (said in listOf("That's not Robert.", "No, not Arthur.", "That's the wrong person", "Wrong one.", "No, I said Robert", "I meant Robert", "It's not for Arthur", "No, that's not him")) assertTrue(said, HelperRules.saysWrongPerson(said))
+        for (said in listOf("That's not a problem", "Hi, how are you?", "I said I would come at two", "It's not raining here today", "Tell him that's not Robert", "No", "Lunch is at one")) assertFalse(said, HelperRules.saysWrongPerson(said))
+        assertFalse(Errand(Kind.CHAT, guiding = false, wrongPerson = true).sendingTo("Robert").wrongPerson)
+    }
+
+    @Test fun someoneOnlyInWhatsAppIsFoundInItsList() {
+        fun find(who: String, things: List<Seen> = list) = Errand(Kind.CHAT, guiding = false, who = who).onlyChat(Scene(Errand.WHATSAPP, false, things))
+        assertEquals(2, find("Sue")?.id)
+        assertNull(find("Bill"))
+        // Which of two is hers to say.
+        assertNull(find("Sue", list + button(9, "Sue Jones picture, 12:00, Sue Jones, hi", "left side")))
+    }
+
+    @Test fun aMessageStillWaitingToGoIsSeen() {
+        fun mark(vararg labels: String) = Errand.newestMark(Scene(Errand.WHATSAPP, false, labels.mapIndexed { i, l -> text(i, l) }))
+        assertEquals("Pending", mark("Hi", "Read", "Hi again", "Pending"))
+        assertEquals("Delivered", mark("Pending", "Hi", "Delivered"))
+        // Only the mark itself, not somebody's words.
+        assertNull(mark("Read this", "Have you sent it?"))
+    }
+
+    @Test fun askingWhatToDoNextIsHeard() {
+        for (said in listOf("What should I do now?", "Okay, I've pressed the Back button. What should I do?", "What next?", "What do I press")) assertTrue(said, HelperRules.asksWhatNext(said))
+        for (said in listOf("What time is it?", "What is on next week?", "Tell Sue what I did")) assertFalse(said, HelperRules.asksWhatNext(said))
     }
 
     @Test fun whoItIsToCanChange() {

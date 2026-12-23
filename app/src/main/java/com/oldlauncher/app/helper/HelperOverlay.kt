@@ -68,13 +68,8 @@ class HelperOverlay(private val context: Context) {
         if (edge == null) addEdge()
         if (stop == null) addStop()
         edge?.state = state
-        stopStatus?.text = when (state) {
-            HelperState.STARTING -> "Starting…"
-            HelperState.RECONNECTING -> "Reconnecting…"
-            HelperState.SPEAKING -> "Speaking…"
-            HelperState.WORKING -> "Working…"
-            else -> "Listening…"
-        }
+        stopStatus?.text = state.says
+        (stop?.background as? GradientDrawable)?.setColor(state.colour)
     }
 
     fun hideAll() = main.post { hideAllNow() }
@@ -121,7 +116,7 @@ class HelperOverlay(private val context: Context) {
             gravity = Gravity.CENTER
             setPadding(pad * 2, pad, pad * 2, pad)
             background = GradientDrawable().apply {
-                setColor(HELPER_COLOUR)
+                setColor(HelperState.STARTING.colour)
                 cornerRadius = 40 * density
                 setStroke((3 * density).toInt(), Color.WHITE)
             }
@@ -135,7 +130,8 @@ class HelperOverlay(private val context: Context) {
             paint.isFakeBoldText = true
         })
         val status = TextView(context).apply {
-            textSize = 17f
+            textSize = 20f
+            paint.isFakeBoldText = true
             setTextColor(Color.argb(230, 255, 255, 255))
             gravity = Gravity.CENTER
         }
@@ -274,14 +270,11 @@ class HelperOverlay(private val context: Context) {
         private const val TAG = "HelperOverlay"
         private const val HIGHLIGHT_MS = 180_000L
 
-        /** The helper's colour: a deep violet that nothing else on the tablet uses. */
-        val HELPER_COLOUR = Color.rgb(91, 63, 217)
-        val HELPER_GLOW = Color.rgb(170, 140, 255)
         val RING_COLOUR = Color.rgb(255, 200, 0)
     }
 }
 
-/** A glowing band round the edge of the screen. It breathes slowly while listening, and faster while speaking. */
+/** A glowing band round the edge of the screen, in the colour of what the helper is doing. It breathes slowly while listening, and faster while speaking. */
 private class EdgeView(context: Context, private val density: Float) : View(context) {
     var state = HelperState.STARTING
         set(value) {
@@ -309,11 +302,11 @@ private class EdgeView(context: Context, private val density: Float) : View(cont
         val width = (if (speaking) 14 else 10) * density
         val outer = width + glow * 6 * density
         // A soft outer glow, then a solid band.
-        paint.color = HelperOverlay.HELPER_GLOW
+        paint.color = state.glow
         paint.alpha = (90 + 100 * glow).toInt()
         paint.strokeWidth = outer * 2
         canvas.drawRect(0f, 0f, this.width.toFloat(), height.toFloat(), paint)
-        paint.color = HelperOverlay.HELPER_COLOUR
+        paint.color = state.colour
         paint.alpha = 255
         paint.strokeWidth = width
         canvas.drawRect(0f, 0f, this.width.toFloat(), height.toFloat(), paint)

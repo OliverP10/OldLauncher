@@ -222,7 +222,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 if (text != null) ok("All of it:").put("text", text) else fail(problem.orEmpty())
             }
             "press_enter" -> {
-                val sends = withContext(Dispatchers.Main) { screen?.read()?.words }.orEmpty().find { SENDS.matches(it.trim()) }
+                val sends = withContext(Dispatchers.Default) { screen?.read()?.words }.orEmpty().find { SENDS.matches(it.trim()) }
                 if (sends != null && !agreed(sends, args)) notAgreed(sends) else {
                     val before = reading()
                     needScreen { withContext(Dispatchers.Main) { it.enter() } }
@@ -254,7 +254,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 val id = which(args) ?: return wrongNumber(args)
                 val label = elementLabel(id)
                 skipping(id, args)?.let { return it }
-                val turnDown = label?.let { l -> HelperRules.turnsDown(l, withContext(Dispatchers.Main) { screen?.read()?.words }.orEmpty()) }
+                val turnDown = label?.let { l -> HelperRules.turnsDown(l, withContext(Dispatchers.Default) { screen?.read()?.words }.orEmpty()) }
                 if (turnDown != null) {
                     fail("NOT pressed: \"$turnDown\" works just as well. If you have already pressed that, the message can take a few seconds to go, so look at the screen again.")
                 } else if (label != null && screen?.isBox(id) != true && !picksNumber(label) && HelperRules.needsHerYes(label, screen?.wordsAround(id).orEmpty()) && !agreed(label, args, screen?.wordsAround(id).orEmpty())) {
@@ -284,7 +284,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 needScreen { it.type(id, text) } ?: after("Typed, and checked: \"${HelperRules.clip(text, 200)}\" is really there.$replaced").apply {
                     entries = (entries + HelperChecks.Entry(text, box)).takeLast(MAX_ENTRIES)
                     // Only the message itself is worth hearing again, and only once.
-                    val ready = withContext(Dispatchers.Main) { screen?.read()?.words }.orEmpty().any { SENDS.matches(it.trim()) }
+                    val ready = withContext(Dispatchers.Default) { screen?.read()?.words }.orEmpty().any { SENDS.matches(it.trim()) }
                     if (!guiding && ready && text.length > SHORT_TEXT) put("next", "If that is the whole message, say only: I've typed \"…\", reading it once. Shall I press Send? Then wait.")
                 }
             }
@@ -417,7 +417,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (!pictureSent) return fail("Look at the screen with picture true first, and go by that.")
         val across = args.optInt("across", -1)
         val down = args.optInt("down", -1)
-        val snapshot = withContext(Dispatchers.Main) { eyes.look() }
+        val snapshot = withContext(Dispatchers.Default) { eyes.look() }
         val there = eyes.labelAt(across, down)
         // Some apps leave things out of what they tell the screen helper, such as the message box in Google's messages app.
         if (!snapshot.needsPicture && there != null) return fail("That is \"${HelperRules.clip(there, 60)}\" in the list, so use press with its number.")
@@ -558,7 +558,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val asked = host.lastAsked
         // She has been asked which she meant, and didn't say the message.
         if (HelperRules.asksToLookUp(asked) && !Regex("\\b(message|email|text|type|write|put)\\b").containsMatchIn(said.lowercase()) && HelperRules.agrees(said)) return null
-        val boxes = screen?.let { eyes -> withContext(Dispatchers.Main) { eyes.read().boxes } } ?: return null
+        val boxes = screen?.let { eyes -> withContext(Dispatchers.Default) { eyes.read().boxes } } ?: return null
         val asks = HelperRules.asksWhatToWrite(asked)
         // Once it has gone, the chat still has its box, ready for another, but she isn't writing anything.
         if (!asks && gone && errand == null && boxes.all { it.typed.isBlank() || !HelperChecks.canWrite(listOf(it)) }) return null
@@ -571,13 +571,13 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     }
 
     /** What the screen says now, to compare with afterwards. */
-    private suspend fun reading(): String? = screen?.let { withContext(Dispatchers.Main) { it.read().text } }
+    private suspend fun reading(): String? = screen?.let { withContext(Dispatchers.Default) { it.read().text } }
 
     /** Refuses to go on past a text box that is still empty, or to send without one, unless she wants it left. */
     private suspend fun skipping(id: Int, args: JSONObject): JSONObject? {
         val eyes = screen ?: return null
         if (args.optBoolean("leave_empty") || (guiding && saidDone)) return null
-        val boxes = withContext(Dispatchers.Main) { eyes.read().boxes }
+        val boxes = withContext(Dispatchers.Default) { eyes.read().boxes }
         val empty = HelperChecks.leftEmpty(elementLabel(id).orEmpty(), boxes)
         val lost = entries.lastOrNull()?.takeIf { it.box in empty }
         if (lost != null) {
@@ -648,7 +648,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 delay(POLL_MS)
                 continue
             }
-            val snapshot = withContext(Dispatchers.Main) { eyes.look() }
+            // Not on the main thread: it can take seconds on her tablet, and everything on the screen would freeze.
+            val snapshot = withContext(Dispatchers.Default) { eyes.look() }
             // A page that is still loading can't be read yet either.
             val loading = snapshot.pageMissing && now - start < READABLE_MS
             if (loading) withContext(Dispatchers.Main) { eyes.lookAfresh() }
@@ -743,13 +744,15 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     }
 
     private suspend fun writeEmail(to: String, subject: String, body: String): JSONObject {
-        if (!to.contains('@')) return fail("That isn't an email address. Use find_contact, or ask her.")
+        if (to.isNotBlank() && !to.contains('@')) return fail("That isn't an email address. Use find_contact, or ask her.")
         val from = homeInFront()
         val uri = Uri.parse("mailto:${Uri.encode(to.trim(), "@")}")
         val intent = Intent(Intent.ACTION_SENDTO, uri)
-            .putExtra(Intent.EXTRA_EMAIL, arrayOf(to.trim()))
-            .putExtra(Intent.EXTRA_SUBJECT, subject)
-            .putExtra(Intent.EXTRA_TEXT, body)
+            .apply {
+                if (to.isNotBlank()) putExtra(Intent.EXTRA_EMAIL, arrayOf(to.trim()))
+                if (subject.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, subject)
+                if (body.isNotBlank()) putExtra(Intent.EXTRA_TEXT, body)
+            }
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val opened = withContext(Dispatchers.Main) {
             listOf(GMAIL, null).any { pkg -> runCatching { context.startActivity(Intent(intent).setPackage(pkg)) }.isSuccess }
@@ -800,6 +803,12 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             return ok("NOT deleted: she only said no to sending it yet. It is still written and hasn't been sent. Ask her only: \"What would you like to change?\" Then wait for her answer. If she wants it deleted, she will say so.")
         }
         if (clear != null && errand == null && gone) return ok("NOT deleted: the message has already been sent, so there is nothing left to take out. Tell her so kindly. Don't delete anything from the chat.")
+        if (args.optString("message").isNotBlank() && errand?.sending == false && HelperRules.saysWrongPerson(host.lastSaid) && HelperRules.saysWrongPerson(args.optString("message"))) {
+            Log.i(TAG, "It is to the wrong person, and that isn't the message")
+            errand = errand?.copy(who = null, address = null, opened = false, wrongPerson = true)
+            readOut = null
+            return ok("NOT written, as she was telling you that it is to the wrong person. If she has just said the right name, call write_message with it as to, and no message. Otherwise ask her only: \"Sorry, who should it go to?\"").put("asks", true)
+        }
         gone = false
         pressedSend = false
         when (args.optString("way")) {
@@ -827,8 +836,16 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         given("leave")?.let { job = job.copy(settled = job.settled + Part.valueOf(it.uppercase())) }
         val chosen = way
         // With a chat already open and Gemini not saying who, it is whoever's chat that is. She hears who before it is sent.
-        if (kind == Errand.Kind.CHAT && job.who == null) {
+        if (kind == Errand.Kind.CHAT && job.who == null && !job.wrongPerson) {
             (withContext(Dispatchers.Main) { screen?.chatTitle() } ?: scene()?.let { Errand.whoIsOpen(it, host.saidLately) })?.let { job = job.sendingTo(it) }
+        }
+        if (old != null && (job.who != old.who || job.address != old.address)) {
+            // What was read out was for someone else, and what was typed is still in their chat, a press away from being sent.
+            readOut = null
+            old.boxFor(Part.MESSAGE, now ?: Scene("", false, emptyList()))?.takeIf { kind == Errand.Kind.CHAT && chosen == false && old.wrote[Part.MESSAGE]?.let { w -> HelperChecks.isSame(it.box?.typed.orEmpty(), w) } == true }?.let { box ->
+                Log.i(TAG, "Taking the words out of the other chat" + screen?.type(box.id, "")?.let { why -> ": $why" }.orEmpty())
+                job = job.copy(wrote = job.wrote - Part.MESSAGE)
+            }
         }
         val before = lastSent
         if (old == null && before != null && HelperRules.sameMessage(job.message, before.message) && (job.who == null || before.who == null || HelperRules.sameMessage(job.who, before.who))) {
@@ -959,12 +976,13 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 }
                 is Step.Fill -> {
                     var words = step.words ?: return ask(step.part, typed)
-                    // It was all there when it was read out to her. An empty box with her words now in the chat means that she has pressed Send.
-                    if (step.part == Part.MESSAGE && job.kind != Errand.Kind.EMAIL && step.now.isBlank() && readOut?.get(Part.MESSAGE)?.let { HelperRules.sameMessage(it, words) } == true &&
-                        scene()?.things.orEmpty().any { it.box == null && HelperRules.hasWords(it.label, words) }
-                    ) {
-                        Log.i(TAG, "She has sent it herself")
-                        return ok(sent().replace("has been sent.", "has been sent, as she pressed Send herself."))
+                    // It was all there when it was read out to her. She may have pressed Send, but only she knows: the same words
+                    // may have been in the chat already.
+                    if (step.part == Part.MESSAGE && job.kind != Errand.Kind.EMAIL && step.now.isBlank() && readOut?.get(Part.MESSAGE)?.let { HelperRules.sameMessage(it, words) } == true) {
+                        Log.i(TAG, "What was written has gone from the box")
+                        errand = null
+                        readOut = null
+                        return ok("It is no longer in the box, and the app did NOT press Send, so it can't tell whether it has gone. Ask her only: \"Did you press Send yourself?\" If she did, say that's fine. If she didn't, call write_message again with who it is to and all of the message.").put("asks", true)
                     }
                     if (step.part != Part.TO && step.now != herOwn && job.alteredByHand(step.part, step.now)) {
                         // The new words were made from the old ones, and what she has put in since would be lost.
@@ -1001,7 +1019,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 }
                 // The messages app shows whether it went, but not in a way the app can be sure of.
                 Step.Sent -> return if (job.kind == Errand.Kind.TEXT) look(true).also { sent() }.put("result", "Send has been pressed. If the message is there in the chat, and doesn't say it wasn't sent, tell her it has gone, once, in one short sentence, and ask \"Anything else I can help with?\"")
-                else ok(sent())
+                else ok(sent(stillWaiting(job)))
                 is Step.Readdress -> {
                     if (job.kind != Errand.Kind.EMAIL || eyes.frontPackage() != Errand.GMAIL) return fail("NOT changed: it is still addressed to ${step.to}, and has NOT been sent. Tell her so, and that to take them off she can press their name beside To, and then Remove. Never say it is to anyone else until this tells you so.")
                     val to = job.address?.let { it to null } ?: addressOf(job.who.orEmpty())
@@ -1024,7 +1042,20 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         return lost()
     }
 
-    private fun sent(): String {
+    /** Whether WhatsApp shows a clock beside the newest message, where the ticks go, as it does with no internet. */
+    private suspend fun stillWaiting(job: Errand): Boolean {
+        if (job.kind != Errand.Kind.CHAT) return false
+        val until = SystemClock.elapsedRealtime() + CLOCK_MS
+        while (true) {
+            val mark = scene()?.let(Errand::newestMark)
+            Log.i(TAG, "Beside the newest message: ${mark ?: "nothing that can be read"}")
+            if (mark != Errand.WAITING) return false
+            if (SystemClock.elapsedRealtime() > until) return true
+            delay(SETTLE_MS)
+        }
+    }
+
+    private fun sent(waiting: Boolean = false): String {
         val job = errand
         readOut = null
         Log.i(TAG, "App: sent")
@@ -1034,6 +1065,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         gone = true
         queried.clear()
         checked = true
+        if (waiting) return "Send has been pressed, but WhatsApp is still waiting to send it, most likely as the internet is slow or off. Tell her so in one short sentence, that it will go by itself, and never that it has been sent."
         return "Checked: the ${job?.kind?.called ?: "message"} has been sent. Tell her so once, in one short sentence, and ask \"Anything else I can help with?\""
     }
 
@@ -1059,16 +1091,21 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         readOut = written
         written.forEach { (part, words) -> put(part.name.lowercase(), HelperRules.clip(words, 600)) }
         // A number is easily misheard, and nothing on the screen says whose it is.
-        errand?.who?.takeIf(HelperRules::isNumber)?.let {
-            put("first", "It is going to a number she said out loud, so begin with: \"It's going to ${HelperRules.inParts(it)}.\" Say every figure of it.")
-        }
+        // The name along the top of the chat says more than the number does.
+        val number = errand?.who?.takeIf { HelperRules.isNumber(it) && written[Part.TO]?.any(Char::isLetter) != true }
+        if (number != null) put("first", "It is going to a number she said out loud, so begin with: \"It's going to ${HelperRules.inParts(number)}.\" Say every figure of it.")
+        // So is a name, and this is her last chance to say so.
+        else written[Part.TO]?.ifBlank { null }?.let { put("first", "Begin with: \"It's going to ${HelperRules.clip(it, 80)}.\" A name is easily misheard.") }
     }
 
     /** Opens the chat, or the messages app with the text ready written. Returns what stopped it, or null. */
     private suspend fun openChat(job: Errand): JSONObject? {
+        if (job.kind == Errand.Kind.EMAIL) return openEmail(job)
         val who = job.who.orEmpty()
         val person = HelperRules.bestMatch(who, context.app.store.config.value.people.takeIf { who.any(Char::isLetter) }.orEmpty()) { it.name }
-        val number = job.address ?: person?.number ?: numberOf(who).let { (number, problem) -> number ?: return problem!! }
+        val number = job.address ?: person?.number ?: numberOf(who).let { (number, problem) ->
+            number ?: return if (job.kind == Errand.Kind.CHAT && findContact(who).optJSONArray("people") == null && openFromList(job)) null else problem!!
+        }
         val from = eyesOn()
         if (job.kind == Errand.Kind.TEXT) {
             val digits = number.filter { it.isDigit() || it == '+' }
@@ -1084,6 +1121,32 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         }
         errand = job.copy(opened = true, address = number)
         after("Opened the ${job.kind.called} to $who.", leaving = from)
+        return null
+    }
+
+    /** Opens the chat with someone who isn't in the contacts, if they are the only one of that name in WhatsApp's own list. */
+    private suspend fun openFromList(job: Errand): Boolean {
+        val eyes = screen ?: return false
+        val whatsApp = context.app.apps.all.value.find { it.packageName == Errand.WHATSAPP } ?: return false
+        val from = eyesOn()
+        withContext(Dispatchers.Main) { context.app.apps.launch(whatsApp) }
+        val them = job.onlyChat(scene(leaving = from) ?: return false) ?: return false
+        Log.i(TAG, "Found in WhatsApp's own list")
+        if (eyes.press(them.id) != null) return false
+        after("Opened the chat with ${job.who}.")
+        errand = job.copy(opened = true)
+        return true
+    }
+
+    /** Opens a new email with all of [job] that is known in it. Returns what stopped it, or null. */
+    private suspend fun openEmail(job: Errand): JSONObject? {
+        val address = job.address ?: job.who?.let { who -> addressOf(who).let { (address, problem) -> address ?: return problem!! } }.orEmpty()
+        val written = listOf(Part.SUBJECT, Part.MESSAGE).associateWith { job.words(it).orEmpty() }
+        writeEmail(address, written.getValue(Part.SUBJECT), written.getValue(Part.MESSAGE)).takeIf { it.has("error") }?.let { return it }
+        errand = job.copy(address = address.ifBlank { null }, opened = true, wrote = written.filterValues { it.isNotBlank() })
+        // Gmail can take some seconds to come up.
+        val since = SystemClock.elapsedRealtime()
+        while (scene()?.let(Errand::isEmailOpen) != true && SystemClock.elapsedRealtime() - since < PAGE_LOADS_MS) delay(SETTLE_MS / 4)
         return null
     }
 
@@ -1106,6 +1169,12 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val found = (0 until people.length()).map(people::getJSONObject)
             .flatMap { p -> p.getJSONArray(field).let { a -> List(a.length()) { p.optString("name") to a.getString(it) } } }.distinctBy { it.second.filterNot(Char::isWhitespace) }
         if (found.size == 1) return found[0].second to null
+        if (found.isEmpty()) {
+            // Surnames are easily misheard: "Arthur Hews" for Arthur Hughes. She is asked, as it may not be them.
+            val near = findContact(name.trim().substringBefore(' ')).optJSONArray("people")?.let { all -> List(all.length(), all::getJSONObject) }.orEmpty()
+                .filter { it.getJSONArray(field).length() > 0 }.map { it.optString("name") }.distinct().filter { HelperRules.mayBe(name, it) }
+            if (near.size in 1..3) return null to ok("There is no $name in the contacts, so it may have been misheard. Ask her only: \"Did you mean ${near.joinToString(" or ")}?\" If so, call write_message with that full name as to.")
+        }
         return null to ok(
             if (found.isEmpty()) "There is no $called for $name in the contacts. Ask her what it is, then call write_message with it as to."
             else "There is more than one: ${found.joinToString("; ") { "${it.first}, ${it.second}" }}. Ask her which she means, by name, then call write_message with that $called as to.",
@@ -1119,6 +1188,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         else if (tries > 1 || eyes.scroll(false, null) != null) return false
         return true
     }
+
+    /** She has been asked to press Back, to get to where a message can be written. */
+    private var askedBack = false
 
     /** Puts the ring on the next thing for her to do, and returns what to tell her. Null if the app doesn't know. */
     suspend fun guideOn(): String? {
@@ -1136,6 +1208,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (step is Step.Fill || step is Step.Send) errand = errand?.copy(opened = true)
         val job = errand ?: return null
         Log.i(TAG, "App on $step")
+        if (step != Step.GoBack) askedBack = false
         fun ring(id: Int, caption: String) = eyes.highlight(id, caption) == null
         suspend fun pointed(id: Int, caption: String) = withContext(Dispatchers.Main) { ring(id, caption) }
         return when (step) {
@@ -1170,8 +1243,15 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             is Step.Send -> if (!pointed(step.id, "Press Send")) null else
                 "It is all written: \"${HelperRules.clip(step.written[Part.MESSAGE].orEmpty(), 300)}\". The ring is round ${step.label}, ${step.where}. In one or two short sentences, ask her to press Send when she's happy with it. Don't offer to press it."
             is Step.Ask -> "Ask her only: \"Who would you like to send it to?\" Then call write_message with the name."
-            Step.Sent -> sent()
-            Step.GoBack -> "Ask her to press the Back button at the bottom of the screen, so she can get to where she needs to be."
+            Step.Sent -> sent(stillWaiting(job))
+            Step.GoBack -> if (!askedBack) "Ask her to press the Back button at the bottom of the screen, so she can get to where she needs to be.".also { askedBack = true } else {
+                // Pressing it hasn't got her there, and asking again won't.
+                Log.i(TAG, "Back didn't help, so the app opens it")
+                askedBack = false
+                if (openChat(if (job.kind == Errand.Kind.EMAIL) Errand(job.kind, guiding = true) else job) != null) return null
+                errand = job.copy(opened = true)
+                guideOn()?.let { "The app has opened it for her. $it" }
+            }
             is Step.Readdress -> "It is still addressed to ${step.to}. In one or two short sentences, ask her to press that name beside To, and then Remove, so that it can go to ${errand?.who ?: "the right person"} instead."
             Step.OpenChat, Step.Reveal, Step.Lost -> null
         }
@@ -1340,14 +1420,14 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val whenIt = "$called ${day.dayOfMonth} ${day.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK)}" + (time?.let { " at %d:%02d".format(it.first, it.second) } ?: "")
         val opened = after("The calendar has \"$what\" on $whenIt filled in, and it is NOT saved yet.", leaving = from)
         val eyes = screen ?: return opened.put("check", "Ask her to press Save.")
-        val save = withContext(Dispatchers.Main) { eyes.look() }.elements.values.firstOrNull { it.kind != "text" && it.label.trim().equals("Save", ignoreCase = true) }
+        val save = withContext(Dispatchers.Default) { eyes.look() }.elements.values.firstOrNull { it.kind != "text" && it.label.trim().equals("Save", ignoreCase = true) }
             ?: return ok("The calendar opened, but it isn't ready to save \"$what\" on $whenIt. NOT saved. Call do_job with: put \"$what\" in the calendar on $whenIt.")
         eyes.press(save.id)?.let { return fail("NOT saved: $it") }
         var left = false
         repeat(12) {
             if (!left) {
                 delay(SETTLE_MS / 2)
-                left = withContext(Dispatchers.Main) { eyes.look() }.elements.values.none { it.label.trim().equals("Save", ignoreCase = true) }
+                left = withContext(Dispatchers.Default) { eyes.look() }.elements.values.none { it.label.trim().equals("Save", ignoreCase = true) }
             }
         }
         noteStep("Put \"$what\" in the calendar on $whenIt")
@@ -1657,6 +1737,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private suspend fun doJob(request: String, how: String): JSONObject {
         if (screen == null) return fail(noScreen())
         if (HelperRules.isEmergency(host.lastSaid)) return ok("This is an emergency. Tell her only to hold down the red SOS button${if (showSos()) ", which has the ring round it," else ""} or ring 999, and to stay still. Ask her nothing else.")
+        // "What do I do now?" part way through a message is about the message.
+        if (errand != null && guiding && Errand.kindOf(request) == null && (HelperRules.asksWhatNext(host.lastSaid) || HelperRules.saysDone(host.lastSaid))) guideOn()?.let { return ok(it) }
         Errand.kindOf(request)?.takeIf { doing?.asked == null }?.let { return takeOver(it, how) }
         // Answering what she has just been read. An email is answered with the Reply button on it, so not that.
         if (Errand.isReply(request) && doing?.asked == null) KINDS.entries.find { it.value == messagesOpen()?.second && it.key != Errand.Kind.EMAIL }?.let { return takeOver(it.key, how) }
@@ -1706,7 +1788,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             pressedOn = null
             val jpeg = if (snapshot.needsPicture && !snapshot.handsOff) eyes.picture() else null
             val screenText = snapshot.text.ifBlank { if (snapshot.hidden) HIDDEN else NOTHING_YET }
-            val move = host.decide(Doer.step(job, "${host.saidLately} ${host.lastSaid}", screenText, snapshot.app, around(), guiding), jpeg)?.let(Move::from)
+            val move = host.decide(Doer.step(job, "${host.saidLately} ${host.lastSaid}", screenText, snapshot.app, around(), guiding), jpeg, careful = true)?.let(Move::from)
             if (move == null) {
                 if (++unanswered < 2) continue
                 return over(job, "Say sorry, that you can't work it out just now, and ask her to try again in a few minutes.", failed = true)
@@ -1792,7 +1874,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         goHome()
         repeat(6) {
             delay(SETTLE_MS / 2)
-            val button = withContext(Dispatchers.Main) { eyes.look() }.elements.values.firstOrNull { it.label.startsWith("SOS") && it.kind != "text" }
+            val button = withContext(Dispatchers.Default) { eyes.look() }.elements.values.firstOrNull { it.label.startsWith("SOS") && it.kind != "text" }
             if (button != null) return withContext(Dispatchers.Main) { eyes.highlight(button.id, "Hold this down") } == null
         }
         return false
@@ -1872,6 +1954,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val TAG = "HelperTools"
         const val NO_YES = "NOT done: she hasn't clearly said yes"
         const val SETTLE_MS = 1200L
+        /** How long WhatsApp may take to send something before it is said to be waiting. */
+        const val CLOCK_MS = 5000L
 
         /** Longest wait for a time she said to arrive written down. */
         const val WORDS_MS = 1500L

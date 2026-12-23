@@ -339,6 +339,11 @@ object HelperRules {
      */
     fun isAnswerToIt(words: String, said: String): Boolean = ANSWER_TO_IT.matches(plain(words)) && !TO_WRITE.containsMatchIn(said)
 
+    /** Whether she says it is going to the wrong person, as when a name was misheard. Not if they are words to be written. */
+    fun saysWrongPerson(said: String): Boolean = WRONG_PERSON.matches(plain(said)) && !TO_WRITE.containsMatchIn(said)
+
+    private val WRONG_PERSON = Regex("""((no|oh|sorry|wait|stop) )*((that|this|it) (is|s) |that s |it s )?(not (for |to )?(\w+|the right (one|person|chat|name))|(the |to the )?wrong (one|person|chat|name|man|woman))( i (said|meant) \w+( \w+)?)?|((no|oh|sorry|wait) )*(i (said|meant)|not \w+) \w+( \w+)?""")
+
     private val ANSWER_TO_IT = Regex("""((yes|no|ok|okay|oh|please) )*(you do it|you do that|do it|do it for me|you do it for me|guide me|not yet|not now|carry on|go on|go ahead|press send|send it|that s right carry on)( for me)?( please| dear| now)*""")
     private val TO_WRITE = Regex("""\b(say|says|saying|tell|write|put|type)\b""", RegexOption.IGNORE_CASE)
 
@@ -488,6 +493,11 @@ object HelperRules {
     /** Whether she wants to hear again what it said. */
     fun asksAgain(said: String): Boolean = Regex("""\b(pardon|say (that|it) again|repeat (that|it)|what did you say|(didn't|did not|couldn't|can't) (quite )?(hear|catch)|come again|once more)\b""").containsMatchIn(said.lowercase().replace('\u2019', '\''))
 
+    /** "What should I do now?" */
+    fun asksWhatNext(said: String): Boolean = WHAT_NEXT.containsMatchIn(said.lowercase())
+
+    private val WHAT_NEXT = Regex("""\bwhat (do|should|shall|must|can) i (do|press|tap)\b|\bwhat('s| is)? (now|next)\b""")
+
     /** Whether she says she has done what she was asked to, which is to be believed over what the screen seems to say. */
     fun saysDone(said: String): Boolean {
         val words = said.lowercase().replace(Regex("['\u2019]"), "")
@@ -588,6 +598,12 @@ object HelperRules {
         return (listOf(want.replace(" ", "")) + words).firstNotNullOfOrNull { word ->
             ALIASES[word]?.let { alias -> options.filter { simple(name(it)).contains(alias) }.minByOrNull { name(it).length } }
         }
+    }
+
+    /** Whether [name] is what could have been misheard as [asked]: the same first name, and a surname that begins the same. */
+    fun mayBe(asked: String, name: String): Boolean {
+        val (a, n) = simple(asked).split(' ') to simple(name).split(' ')
+        return a.size > 1 && n.size > 1 && a[0].isNotEmpty() && a[0] == n[0] && a.last().first() == n.last().first() && a != n
     }
 
     private fun simple(text: String) = text.lowercase().replace(Regex("[^a-z0-9 ]"), "").replace(Regex(" +"), " ").trim()

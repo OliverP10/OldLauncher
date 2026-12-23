@@ -39,7 +39,6 @@ import com.oldlauncher.app.helper.Helper
 import com.oldlauncher.app.helper.HelperState
 
 val HelperViolet = Color(0xFF5B3FD9)
-private val HelperBright = Color(0xFF8E6CFF)
 
 /**
  * Starts the voice helper, and stops it. While it is on it glows and pulses, and says Stop, so it is plain that it
@@ -58,7 +57,7 @@ fun HelperButton(onPress: () -> Unit, width: Dp) {
             .size(width = width, height = 68.dp)
             .scale(if (on) 1f + 0.04f * glow else 1f)
             .clip(TileShape)
-            .background(if (on) lerp(HelperViolet, HelperBright, glow) else HelperViolet)
+            .background(if (on) lerp(Color(state.colour), Color(state.glow), glow * 0.25f) else HelperViolet)
             .border(if (on) 4.dp else 0.dp, if (on) Color.White else Color.Transparent, TileShape)
             .clickable(onClick = onPress)
             .clearAndSetSemantics {
@@ -75,12 +74,7 @@ fun HelperButton(onPress: () -> Unit, width: Dp) {
                     Text("Stop", color = Color.White, fontSize = 24.sp, lineHeight = 26.sp, fontWeight = FontWeight.Black)
                 }
                 Text(
-                    when (state) {
-                        HelperState.STARTING -> "Starting…"
-                        HelperState.SPEAKING -> "Speaking"
-                        HelperState.RECONNECTING -> "Reconnecting"
-                        else -> "Listening"
-                    },
+                    state.says,
                     color = Color.White, fontSize = 14.sp, lineHeight = 16.sp,
                 )
             }

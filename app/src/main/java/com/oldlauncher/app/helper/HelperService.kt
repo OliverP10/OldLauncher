@@ -177,6 +177,7 @@ class HelperService : Service(), HelperHost {
         others = attempts.drop(1)
         connect(key)
         scope.launch { tick() }
+        scope.launch { showDoing() }
         scope.launch { watchScreen() }
     }
 
@@ -559,7 +560,15 @@ class HelperService : Service(), HelperHost {
             else session?.send(LiveProtocol.toolResponses(listOf(stop to JSONObject().put("result", "Say a very short goodbye now."))))
             return
         }
-        letGo()
+        // The answer has the one thing to ask or tell her next. It often asks something of its own while it waits for that,
+        // so that she is asked twice, or two things at once. If she hasn't heard any of it yet, she isn't going to.
+        val hush = calls.all { it.name == "write_message" } && synchronized(held) { !letOut.also { heard -> if (!heard) held.clear() } }
+        val hushedAt = SystemClock.elapsedRealtime()
+        if (hush) {
+            muted = true
+            itsWords.clear().append(' ')
+            turnWords.clear()
+        } else letGo()
         turnTools = true
         aside?.cancel()
         toolsSinceHer = true
@@ -617,6 +626,12 @@ class HelperService : Service(), HelperHost {
             if (!isActive) return@launch
             matchTools()
             // A new connection didn't ask for this, and would be closed for answering before it was ready.
+            if (hush) {
+                // Until it has finished with what it was saying, that can't be told from what it says next.
+                val giveUp = SystemClock.elapsedRealtime() + SENTENCE_MS
+                while (SystemClock.elapsedRealtime().let { it < giveUp && it - maxOf(lastSoundAt, hushedAt) < HUSH_MS }) delay(30)
+                muted = false
+            }
             if (session === asker) {
                 session?.send(LiveProtocol.toolResponses(answers, silent))
                 tools.hasTold()
@@ -624,6 +639,7 @@ class HelperService : Service(), HelperHost {
         }
         calls.forEach { toolJobs[it.id] = job }
         job.invokeOnCompletion {
+            if (hush) muted = false
             calls.forEach { toolJobs.remove(it.id) }
             (calls - repeats.toSet()).forEach { doing.remove(it.same, it.id) }
         }
@@ -635,22 +651,23 @@ class HelperService : Service(), HelperHost {
         while (SystemClock.elapsedRealtime().let { it < giveUp && it - lastSoundAt < PAUSE_MS }) delay(50)
     }
 
-    /** Once a second: what to show, whether she has gone quiet, and whether a call has started. */
+    /** Shows whether it is speaking, thinking or listening, soon enough after it changes for her to know when to talk. */
+    private suspend fun showDoing() {
+        while (scope.isActive && !finishing) {
+            delay(SHOW_MS)
+            if (!ready) continue
+            val thinking = toolJobs.isNotEmpty() || aboutToReply() && SystemClock.elapsedRealtime() - lastHerAt > SHE_MAY_GO_ON_MS
+            Helper.set(if (audio.speaking) HelperState.SPEAKING else if (thinking) HelperState.WORKING else HelperState.LISTENING)
+        }
+    }
+
+    /** Once a second: whether she has gone quiet, and whether a call has started. */
     private suspend fun tick() {
         val audioManager = getSystemService(AudioManager::class.java)
         while (scope.isActive && !finishing) {
             delay(1000)
             val now = SystemClock.elapsedRealtime()
             val speaking = audio.speaking
-            if (ready) {
-                Helper.set(
-                    when {
-                        speaking -> HelperState.SPEAKING
-                        toolJobs.isNotEmpty() -> HelperState.WORKING
-                        else -> HelperState.LISTENING
-                    },
-                )
-            }
             if (speaking || toolJobs.isNotEmpty()) lastWorkAt = now
             if (audioManager != null && audioManager.mode in CALL_MODES) return finish("a call")
             if (leaving) continue
@@ -1166,6 +1183,10 @@ class HelperService : Service(), HelperHost {
         const val SCREEN_CHECK_MS = 300L
         const val SURE_LETTERS = 40
         const val HOLD_MS = 700L
+        const val SHOW_MS = 200L
+        const val SHE_MAY_GO_ON_MS = 600L
+        /** Quiet for this long means it has finished what it was saying as it asked for something. */
+        const val HUSH_MS = 300L
         const val HOLD_MESSAGE_MS = 2500L
         const val CHANNEL = "helper"
         const val NOTIFICATION_ID = 7

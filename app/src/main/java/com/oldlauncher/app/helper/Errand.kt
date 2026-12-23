@@ -63,6 +63,8 @@ data class Errand(
     val sending: Boolean = false,
     /** The app that Send was last seen in. */
     val sendIn: String? = null,
+    /** She has said it was to the wrong person, so whose chat is open no longer says who it is to. */
+    val wrongPerson: Boolean = false,
     /** Its chat has been opened, or the email it is being written in has been seen. */
     val opened: Boolean = false,
     /** Parts she wants left as they are, or says are done whatever the screen shows. */
@@ -107,10 +109,10 @@ data class Errand(
         val given = if (kind == Kind.EMAIL) addressIn(to) else to.takeIf { it.none(Char::isLetter) }
         if (to == who || given != null && given == address) return this
         // An address she gives for someone already named is still theirs.
-        return copy(going = null, wrongly = going ?: wrongly, who = if (given != null) who ?: to else to, address = given, opened = false, sending = false, settled = settled - Part.TO)
+        return copy(going = null, wrongly = going ?: wrongly, who = if (given != null) who ?: to else to, address = given, opened = false, sending = false, wrongPerson = false, settled = settled - Part.TO)
     }
 
-    val missing: List<Part> get() = parts.filter { words(it) == null }
+    val missing: List<Part> get() = parts.filter { words(it) == null && it !in settled }
 
     private val parts get() = if (kind == Kind.EMAIL) Part.entries else listOf(Part.TO, Part.MESSAGE)
 
@@ -143,6 +145,8 @@ data class Errand(
 
     fun next(scene: Scene): Step = when {
         // An alarm or a call has come up over it, so Send being out of sight doesn't mean that it was pressed.
+        // Gmail goes back to the home screen when it wasn't opened from its inbox.
+        sending && kind == Kind.EMAIL && scene.home -> Step.Sent
         sending && sendIn != null && scene.packageName != sendIn -> Step.Lost
         kind == Kind.EMAIL -> nextInEmail(scene)
         kind == Kind.CHAT -> nextInChat(scene)
@@ -150,19 +154,23 @@ data class Errand(
     }
 
     /** Whether [step] would take her away from the screen she is on, as what she needs isn't there. A text always has to be opened. */
-    fun leavesFor(step: Step) = step == Step.Open || step == Step.GoBack || step == Step.OpenChat && kind == Kind.CHAT
+    fun leavesFor(step: Step) = step == Step.Open || step == Step.GoBack || step == Step.OpenChat && kind != Kind.TEXT
 
     private fun nextInEmail(scene: Scene): Step {
         val boxes = scene.things.filter { it.box != null }
         val subjectBox = boxes.find { SUBJECT.containsMatchIn(it.name) }
+        val toBox = toBox(scene)
         if (subjectBox == null) {
+            // Gmail opens with the keyboard up and people to choose from, which leaves only To in sight.
+            if (toBox != null) return if (goingTo(scene) == null && going == null && Part.TO !in settled) toBox.fill(Part.TO) else Step.Reveal
             if (sending) return Step.Sent
             if (opened) return Step.Reveal
+            // Opened with everything in it, there is no way through Gmail to find.
+            if (!guiding) return missing.firstOrNull()?.let { Step.Ask(it) } ?: Step.OpenChat
             if (scene.packageName != GMAIL) return Step.Open
             scene.button(COMPOSE)?.let { return it.press() }
             return Step.GoBack
         }
-        val toBox = toBox(scene)
         val shown = goingTo(scene)
         // Another put in beside them would have it go to both.
         if (wrongly != null && (shown == wrongly || shown == null && toBox == null || shown == null && !guiding && scene.packageName == GMAIL)) {
@@ -179,6 +187,11 @@ data class Errand(
             put(Part.SUBJECT, subjectBox.typed)
             put(Part.MESSAGE, messageBox.typed)
         })
+    }
+
+    /** The chat with them in WhatsApp's list, if there is only one it could be. */
+    fun onlyChat(scene: Scene): Seen? = who?.let(::plain)?.ifEmpty { null }?.let { name ->
+        scene.things.filter { scene.packageName == WHATSAPP && it.kind == "button" && "top" !in it.where && isThem(it.label, name) }.singleOrNull()
     }
 
     private fun nextInChat(scene: Scene): Step {
@@ -266,8 +279,18 @@ data class Errand(
         /** Whether [label] starts with their name, as a chat in the list does. */
         private fun isThem(label: String, name: String) = "${plain(label)} ".startsWith("$name ")
 
+        /** What WhatsApp calls the clock beside a message that hasn't gone yet. */
+        const val WAITING = "Pending"
+        private val MARK = Regex("\\b($WAITING|Sent|Delivered|Read)\\b")
+
+        /** What shows beside the newest message she has sent, if it can be read: the clock, or one of the ticks. */
+        fun newestMark(scene: Scene): String? = scene.things.filter { it.kind == "picture" || it.kind == "text" }.mapNotNull { MARK.matchEntire(it.label.trim())?.value }.lastOrNull()
+
         /** Whether an email that is being written is open. */
         fun isNewEmail(scene: Scene): Boolean = scene.things.mapNotNull { it.box?.name }.let { names -> names.any(HelperChecks::isForAddress) && names.any(SUBJECT::containsMatchIn) }
+
+        /** Whether any of a new email can be seen, though the keyboard may cover the rest. */
+        fun isEmailOpen(scene: Scene): Boolean = scene.things.mapNotNull { it.box?.name }.any { HelperChecks.isForAddress(it) || SUBJECT.containsMatchIn(it) }
 
         /** Whose chat is open, if it is someone she has mentioned: the name along the top that is in what she [said]. */
         fun whoIsOpen(scene: Scene, said: String): String? {
