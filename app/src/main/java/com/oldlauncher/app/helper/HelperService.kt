@@ -659,7 +659,7 @@ class HelperService : Service(), HelperHost {
             if (ready && !speaking && !nudged && toolJobs.isEmpty() && !turnTools && herWords.isNotBlank() && itsWords.isBlank() && now - lastHerAt in NUDGE_MS..REMINDER_MS && telling?.isActive != true) {
                 nudged = true
                 Log.i(TAG, "No answer to her yet: nudged")
-                session?.send(LiveProtocol.note(HelperPrompt.unanswered(herWords.toString().trim()), reply = true))
+                session?.send(LiveProtocol.note(HelperPrompt.unanswered(herWords.toString().trim(), HelperRules.lastQuestion(lastAsked)), reply = true))
             }
 
             // Quiet counts from when she last spoke or touched something, not from Gemini's own reminders.

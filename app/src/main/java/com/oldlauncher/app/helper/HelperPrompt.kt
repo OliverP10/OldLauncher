@@ -165,7 +165,10 @@ object HelperPrompt {
             "doing whatever you said you would, such as highlighting something, without repeating yourself or mentioning the drop.]"
     }
 
-    fun unanswered(her: String) = "[App: She said \"${HelperRules.clip(her, 200)}\" some seconds ago, and is waiting for you. If it was all of what she wants, do it now. If she seems to have stopped part way, ask her kindly for the rest in a few words, such as \"Find you what, dear?\"]"
+    /** [asked] is the last question put to her, if there is one she may still be about to answer. */
+    fun unanswered(her: String, asked: String? = null) = "[App: \"${HelperRules.clip(her, 200)}\" was heard some seconds ago, and nothing has been said since. If it was all of what she wants, do it now. " +
+        (if (asked == null) "If she seems to have stopped part way, ask her kindly for the rest in a few words that fit what she said, such as \"Find you what, dear?\" if she said \"Can you find me\"."
+        else "If it doesn't answer what you asked her, it may well have been a television: don't mention it, and only ask her again: \"${HelperRules.clip(asked, 200)}\"") + "]"
 
     fun wentOn(came: String) = "[App: The app has gone on with it by itself. $came]"
 

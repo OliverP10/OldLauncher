@@ -641,6 +641,12 @@ object HelperRules {
 
     private val GENERIC_ID = Regex("""(root|container|content|item|row|view|layout|frame|wrapper|button|icon|image|card|list|text|title)( (root|container|content|item|row|view|layout|frame|wrapper|button|icon|image|card|list|text|title))*""")
 
+    /** The question that [said] ends with, or null if it doesn't end with one. The greeting's isn't about anything yet. */
+    fun lastQuestion(said: String): String? = said.trim().takeIf { it.endsWith("?") }
+        ?.let { Regex("[^.!?]+[?]$").find(it)?.value?.trim() }?.takeUnless { GREETS.containsMatchIn(it) }
+
+    private val GREETS = Regex("""\b(help (you )?with|do for you)\b""", RegexOption.IGNORE_CASE)
+
     /** Whether two messages say the same, give or take a word, as Gemini seldom passes on her words quite the same way twice. */
     fun sameMessage(one: String?, other: String?): Boolean {
         val a = plain(one.orEmpty()).split(' ').filter { it.isNotEmpty() }.toSet()

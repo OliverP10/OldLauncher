@@ -176,4 +176,9 @@ class MessageChangesTest {
         assertFalse(HelperRules.isAnswerToIt("Not yet", "Tell her not yet"))
         assertFalse(HelperRules.isAnswerToIt("Carry on", "Say carry on"))
     }
+
+    @Test fun whatSheWasAskedIsAskedAgainOverATelevision() {
+        assertEquals("Shall I do it for you, or guide you through it?", HelperRules.lastQuestion("I can help with that. Shall I do it for you, or guide you through it?"))
+        listOf("", "I've sent it.", "Hello Nan. What would you like help with today?").forEach { assertNull(HelperRules.lastQuestion(it)) }
+    }
 }
