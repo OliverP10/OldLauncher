@@ -68,6 +68,25 @@ object HelperRules {
     fun isVideo(line: Line): Boolean = "Sponsored" !in line.words && "/aclk" !in line.to &&
         ("/watch?v=" in line.to || line.link && Regex("""\d views\b.*\bago \d+ (second|minute|hour)""").containsMatchIn(line.words))
 
+    enum class Newest { TEXT, WHATSAPP, EMAIL, ANY, PHOTO }
+
+    /** What she wants the newest of, if that is all that [job] is, or null. One from somebody in particular has to be looked for. */
+    fun newest(job: String): Newest? {
+        if (NOT_JUST_NEWEST.containsMatchIn(job)) return null
+        if (NEWEST_PHOTO.containsMatchIn(job)) return Newest.PHOTO
+        if (!NEWEST.containsMatchIn(job)) return null
+        val kinds = listOfNotNull(
+            Newest.TEXT.takeIf { Regex("""\b(texts?|sms|text messages?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(job) },
+            Newest.WHATSAPP.takeIf { job.contains("whatsapp", ignoreCase = true) },
+            Newest.EMAIL.takeIf { Regex("e-?mail", RegexOption.IGNORE_CASE).containsMatchIn(job) },
+        )
+        return kinds.singleOrNull() ?: Newest.ANY.takeIf { kinds.isNotEmpty() || Regex("""\bmessages?\b""", RegexOption.IGNORE_CASE).containsMatchIn(job) }
+    }
+
+    private val NEWEST = Regex("""\b(any|new|newest|latest|last|recent|most recent|unread|check)\b""", RegexOption.IGNORE_CASE)
+    private val NEWEST_PHOTO = Regex("""\b(newest|latest|last|most recent)\b( \w+)? (photo|picture|photograph)\b""", RegexOption.IGNORE_CASE)
+    private val NOT_JUST_NEWEST = Regex("""\b(send|write|reply|answer|delete|forward|compose|about|from (?!(any|some)(body|one)\b)\w+)\b""", RegexOption.IGNORE_CASE)
+
     /** The one telephone number in [words], as it is written there. */
     fun numberIn(words: String): String? = Regex("""(?<![\d.])\+?\d[\d ()-]{5,}\d""").findAll(words).map { it.value.trim() }.filter { n -> n.count(Char::isDigit) in 7..15 }.toList().singleOrNull()
 

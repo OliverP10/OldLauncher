@@ -105,6 +105,12 @@ fun HelperSettings(config: Config, onTry: () -> Unit, onBack: () -> Unit) {
         }
         Note("All are women's voices, speaking British English. Try the helper to hear the chosen one. The SOS countdown uses it too.")
 
+        Choice("When should it answer?", HELPER_WAITS, config.helperWait) { wait -> store.update { it.copy(helperWait = wait) } }
+        Note("Choose the long pause if it starts talking before she has finished.")
+        SwitchRow("The television or radio is often on", config.helperNoisy, "It takes less notice of quiet sounds, so she needs to speak up and be near") { on ->
+            store.update { it.copy(helperNoisy = on) }
+        }
+
         Heading("Notes for the helper")
         OutlinedTextField(
             notes,
@@ -174,3 +180,4 @@ fun HelperSettings(config: Config, onTry: () -> Unit, onBack: () -> Unit) {
 }
 
 private const val SHOWN_TROUBLES = 15
+private val HELPER_WAITS = listOf(800 to "Quickly", 1200 to "After a short pause", 2200 to "After a long pause")

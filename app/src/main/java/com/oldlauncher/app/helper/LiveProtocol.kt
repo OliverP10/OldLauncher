@@ -37,8 +37,12 @@ sealed interface LiveEvent {
  * mono PCM at [INPUT_RATE] and comes back at [OUTPUT_RATE].
  */
 object LiveProtocol {
-    /** How long she has to be quiet before it takes her to have finished. Only tests change it. */
-    @Volatile var quietMs = 1200
+    /** How long she has to be quiet before it takes her to have finished, as set in Carer settings. */
+    @Volatile var waitMs = 1200
+    /** The same, for tests. */
+    @Volatile var quietMs: Int? = null
+    /** A television or radio is often on, so only what is nearer and louder is taken for speech. */
+    @Volatile var noisy = false
 
     const val URL =
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
@@ -110,7 +114,8 @@ object LiveProtocol {
                 JSONObject().put("activityHandling", "NO_INTERRUPTION").put(
                     "automaticActivityDetection",
                     // Older people often pause mid-sentence, so it waits a little longer before answering.
-                    JSONObject().put("silenceDurationMs", quietMs).put("prefixPaddingMs", 300),
+                    JSONObject().put("silenceDurationMs", quietMs ?: waitMs).put("prefixPaddingMs", 300)
+                        .apply { if (noisy) put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW") },
                 ),
             )
             .put("inputAudioTranscription", JSONObject())

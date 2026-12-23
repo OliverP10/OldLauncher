@@ -168,6 +168,10 @@ data class Config(
     /** Anything the helper should know, written by the family. */
     val helperNotes: String = "",
     val helperJobs: List<HelperJob> = emptyList(),
+    /** How long the helper waits, in thousandths of a second, before taking her to have finished speaking. */
+    val helperWait: Int = 1200,
+    /** Whether a television or radio is often on, so that quieter sounds are left alone. */
+    val helperNoisy: Boolean = false,
     /** Big Back and Home buttons over Android's own, shown by the screen helper. */
     val bigNavBar: Boolean = false,
     /** Rings, and starts calls, as loud as they go. On unless the carer turns it off. */
@@ -218,6 +222,8 @@ data class Config(
         put("helperName", helperName)
         put("helperVoice", helperVoice)
         put("helperNotes", helperNotes)
+        put("helperWait", helperWait)
+        put("helperNoisy", helperNoisy)
         put("helperJobs", JSONArray(helperJobs.map { JSONObject().put("name", it.name).put("steps", it.steps) }))
         put("bigNavBar", bigNavBar)
         put("loudCalls", loudCalls)
@@ -254,6 +260,8 @@ data class Config(
                 helperName = o.optString("helperName", d.helperName),
                 helperVoice = HELPER_VOICES.find { it.first == o.optString("helperVoice") }?.first ?: d.helperVoice,
                 helperNotes = o.optString("helperNotes", d.helperNotes),
+                helperWait = o.optInt("helperWait", d.helperWait).coerceIn(500, 4000),
+                helperNoisy = o.optBoolean("helperNoisy", d.helperNoisy),
                 helperJobs = o.optJSONArray("helperJobs").objects().map { HelperJob(it.optString("name"), it.optString("steps")) },
                 bigNavBar = o.optBoolean("bigNavBar", d.bigNavBar),
                 loudCalls = o.optBoolean("loudCalls", d.loudCalls),

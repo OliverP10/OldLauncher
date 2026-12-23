@@ -1,5 +1,6 @@
 package com.oldlauncher.app
 
+import com.oldlauncher.app.helper.HelperRules.Newest
 import com.oldlauncher.app.helper.Box
 import com.oldlauncher.app.helper.BoxNews
 import com.oldlauncher.app.helper.BoxWatch
@@ -158,6 +159,34 @@ class ErrandTest {
         val written = Scene("messages", false, listOf(button(2, "Send SMS")))
         assertEquals(2, (ready.copy(opened = true).next(written) as Step.Send).id)
         assertEquals(Step.Sent, ready.copy(opened = true, sending = true).next(Scene("messages", false, emptyList())))
+    }
+
+    @Test fun beingGuidedThroughATextGoesByTheHiddenBoxAndSend() {
+        val job = Errand(Kind.TEXT, guiding = true)
+        val home = Scene("com.oldlauncher.app", true, emptyList())
+        assertEquals(Step.Ask(Part.TO), job.next(home))
+        val known = job.sendingTo("Mary")
+        assertEquals(Step.OpenChat, known.next(home))
+        val open = known.copy(opened = true)
+        val empty = Scene("messages", false, listOf(button(1, "Attach"), Seen(2, "Text message", "text box", "bottom"), button(3, "Emoji")))
+        assertEquals(2, (open.next(empty) as Step.Fill).id)
+        assertTrue(open.isTextEmpty(empty))
+        val typed = empty.copy(things = empty.things + button(4, "Send SMS"))
+        assertEquals(4, (open.next(typed) as Step.Send).id)
+        assertTrue(open.isTextTyped(typed))
+        assertFalse(open.isTextEmpty(typed))
+        assertEquals(Step.Sent, open.copy(sending = true).next(empty))
+        // The chat may only be slow to open.
+        assertTrue(open.leavesFor(Step.OpenChat))
+    }
+
+    @Test fun askingForWhatIsNewestIsToldFromAskingForOneInParticular() {
+        for ((said, what) in listOf(
+            "Check for new texts" to Newest.TEXT, "Read my latest text message" to Newest.TEXT, "Have I had any messages from anybody" to Newest.ANY,
+            "Check if I have received any messages" to Newest.ANY, "Any new WhatsApps?" to Newest.WHATSAPP, "Read the last email" to Newest.EMAIL, "Show me the latest photo" to Newest.PHOTO,
+        )) assertEquals(said, what, HelperRules.newest(said))
+        for (said in listOf("Any texts from Mary?", "Send a new text to Sue", "Reply to the last text", "Check the weather", "Is there a new email about the hospital", "Show me my photos", "Send Mary the last photo"))
+            assertEquals(said, null, HelperRules.newest(said))
     }
 
     @Test fun whatSheTypedIsComparedWithWhatSheSaid() {

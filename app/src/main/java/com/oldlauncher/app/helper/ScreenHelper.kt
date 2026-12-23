@@ -16,6 +16,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.provider.Telephony
 import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
@@ -36,7 +37,17 @@ class Element(
     val id: Int, val node: AccessibilityNodeInfo, val kind: String, val label: String, val bounds: Rect, val box: Box? = null,
     /** Whether [label] is really on it, rather than what its makers called it. */
     val hasWords: Boolean = true,
-)
+    /** Set for what the app can't see itself: it is the gap from [node] to this, as with the box in the messages app. */
+    val upTo: AccessibilityNodeInfo? = null,
+) {
+    /** Puts where it is now in [to]. */
+    fun place(to: Rect = Rect()): Rect {
+        node.getBoundsInScreen(to)
+        val end = Rect().also { (upTo ?: return to).getBoundsInScreen(it) }
+        to.set(to.right, minOf(to.top, end.top), end.left, maxOf(to.bottom, end.bottom))
+        return to
+    }
+}
 
 /** What was on screen when the helper last looked. [text] is what Gemini is told. */
 class Snapshot(
@@ -276,6 +287,7 @@ class ScreenHelper : AccessibilityService() {
             }
             walk(root, null, reading)
         }
+        if (packageName == Telephony.Sms.getDefaultSmsPackage(this)) addHiddenBox(reading)
         // Once chosen, who it is to is shown beside the To box, which then looks empty.
         HelperChecks.recipients(elements.values.map { it.label })?.let { who ->
             elements.values.filter { it.box?.typed?.isBlank() == true && HelperChecks.isForAddress(it.box.name) }.forEach { to ->
@@ -298,6 +310,40 @@ class ScreenHelper : AccessibilityService() {
                 "; active root: ${active?.packageName}")
         }
         return Snapshot(app, packageName, lines.toString(), elements, elements.isEmpty() && isHidden, money, pageMissing)
+    }
+
+    /** Google's messages app hides its box from other apps, but not the buttons either side of it. */
+    private fun addHiddenBox(to: Reading) {
+        if (to.elements.values.any { it.box != null }) return
+        val buttons = to.elements.values.filter { it.kind == "button" }
+        val left = buttons.filter { ATTACH.containsMatchIn(it.label) }.minByOrNull { it.bounds.left } ?: return
+        val right = buttons.filter { it.bounds.left > left.bounds.right && kotlin.math.abs(it.bounds.centerY() - left.bounds.centerY()) < left.bounds.height() }
+            .minByOrNull { it.bounds.left } ?: return
+        if (right.bounds.left - left.bounds.right < to.screen.width() / 10) return
+        val id = to.number("hidden box")
+        val box = Element(id, left.node, "text box", TEXT_BOX, Rect(), upTo = right.node).also { it.place(it.bounds) }
+        to.elements[id] = box
+        val at = box.bounds
+        to.lines.append("[$id] text box \"$TEXT_BOX\" (the app can't see what is in it) — ")
+            .append(HelperRules.where(at.left, at.top, at.right, at.bottom, to.screen.width(), to.screen.height())).append('\n')
+    }
+
+    /** The message lowest down in the chat that is open, which is the newest. */
+    fun newestInChat(): String? {
+        val all = last?.elements?.values ?: return null
+        val list = all.filter { it.kind == "scrolling list" }.maxByOrNull { it.bounds.width().toLong() * it.bounds.height() } ?: return null
+        return all.filter { (it.kind == "button" || it.kind == "text") && it.label.length > 1 && !JUST_A_TIME.matches(it.label.trim()) && list.bounds.contains(it.bounds.centerX(), it.bounds.centerY()) }
+            .maxByOrNull { it.bounds.bottom }?.label
+    }
+
+    /** Presses the first thing in the list numbered [id], for one whose rows can't be seen by the app. */
+    suspend fun pressFirstIn(id: Int): String? {
+        val (element, problem) = find(id)
+        if (element == null) return problem
+        handsOff()?.let { return it }
+        val at = element.place()
+        pressedAt = android.os.SystemClock.elapsedRealtime()
+        return if (tap(at.left + at.width() * 0.4f, at.top + FIRST_ROW_DP * resources.displayMetrics.density)) null else "It couldn't be pressed."
     }
 
     /** [button] is what the button round [node] says, or null when it isn't in one. */
@@ -520,7 +566,7 @@ class ScreenHelper : AccessibilityService() {
     fun highlight(id: Int, caption: String): String? {
         val (element, problem) = find(id)
         if (element == null) return problem
-        element.node.getBoundsInScreen(element.bounds)
+        element.place(element.bounds)
         val screen = screenSize()
         if (element.box == null && element.bounds.width().toLong() * element.bounds.height() > screen.width().toLong() * screen.height() / 3) {
             return "That is the whole page, not something to press. Look at the screen again, as it may have only just opened, and highlight the one thing she needs."
@@ -532,6 +578,7 @@ class ScreenHelper : AccessibilityService() {
         looksAgain = 0
         wordsInside = insideOf(pointedIn)
         follow(element, focusedBox())
+        keyboardWasUp = isKeyboardUp
         overlay.highlight(element, caption, inView())
         Log.i(TAG, "Ring round ${element.kind} \"${HelperRules.clip(element.box?.name ?: element.label, 60)}\" at ${element.bounds.centerX()},${element.bounds.centerY()}")
         main.removeCallbacks(watch)
@@ -762,7 +809,7 @@ class ScreenHelper : AccessibilityService() {
 
     /** Moves the ring along when what it is round moves, such as when the keyboard opens. */
     private fun keepRingOn(pointed: Element) {
-        val now = Rect().also(pointed.node::getBoundsInScreen)
+        val now = pointed.place()
         if (now == pointed.bounds) return
         pointed.bounds.set(now)
         overlay.highlight(pointed, caption, inView())
@@ -772,6 +819,7 @@ class ScreenHelper : AccessibilityService() {
     private fun checkPointed() {
         val pointed = overlay.highlighted ?: return
         if (pointed.box != null) return
+        if (pointed.upTo != null) return followHidden(pointed)
         val there = stillThere(pointed)
         val at = Rect().also(pointed.node::getBoundsInScreen)
         if (there && at == pointed.bounds) return
@@ -795,6 +843,19 @@ class ScreenHelper : AccessibilityService() {
         if (!there) return pointedDone(pointed, pressed = false)
         // The same things in new places is only the page moving. Anything else, and she has probably pressed it.
         if (read().words.toSet() == wordsWhenPointed) keepRingOn(pointed) else pointedDone(pointed, pressed = false)
+    }
+
+    private val isKeyboardUp get() = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    private var keyboardWasUp = false
+
+    /** A box that the app can't see: she has got to it once the keyboard comes up, or Send does, as that means she is typing. */
+    private fun followHidden(pointed: Element) {
+        val typing = read().elements.values.any { it.kind == "button" && HelperChecks.isSend(it.label) && it.label !in wordsWhenPointed }
+        if (typing || isKeyboardUp && !keyboardWasUp) {
+            ringOff("she has got to \"${pointed.label}\"")
+            Helper.boxNews(pointed.label, BoxNews.Pressed, emptyList(), emptyList())
+        } else if (stillThere(pointed) && pointed.upTo?.refresh() == true) keepRingOn(pointed)
+        else pointedDone(pointed, pressed = false)
     }
 
     private fun pointedDone(pointed: Element, pressed: Boolean) {
@@ -851,7 +912,7 @@ class ScreenHelper : AccessibilityService() {
     private suspend fun showFirst(element: Element) {
         clearHighlight()
         main.removeCallbacks(watch)
-        element.node.getBoundsInScreen(element.bounds)
+        element.place(element.bounds)
         overlay.highlight(element, "", inView())
         delay(SHOW_FIRST_MS)
         overlay.clearHighlight()
@@ -873,6 +934,7 @@ class ScreenHelper : AccessibilityService() {
             if (element.node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return null
             return if (tap(element.bounds.exactCenterX(), element.bounds.exactCenterY(), HOLD_MS)) null else "It couldn't be held."
         }
+        if (element.upTo != null) return if (tap(element.bounds.exactCenterX(), element.bounds.exactCenterY())) null else "It couldn't be pressed."
         var target: AccessibilityNodeInfo? = element.node
         val size = maxOf(1L, element.bounds.width().toLong() * element.bounds.height())
         repeat(4) {
@@ -921,6 +983,7 @@ class ScreenHelper : AccessibilityService() {
         if (element == null) return problem
         handsOff()?.let { return it }
         val node = element.node
+        if (element.upTo != null) return "The app can't type in this box. To write a text for her, use write_message."
         if (node.isPassword) return "Never type passwords. Ask her to type it herself, or to ask family."
         if (!node.isEditable) return "That isn't somewhere to type."
         showFirst(element)
@@ -1298,6 +1361,11 @@ class ScreenHelper : AccessibilityService() {
         private val CHAT_TITLES = listOf("conversation_contact_name", "conversation_contact_name_text")
         private val ADDRESS_BARS = listOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view")
         private const val WATCH_MS = 600L
+        private val ATTACH = Regex("attach", RegexOption.IGNORE_CASE)
+        private const val TEXT_BOX = "Text message"
+        private val JUST_A_TIME = Regex("""(\w+ ?(\d+)?,? ?)?\d{1,2}[:.]\d\d ?([ap]\.?m\.?)?|unread|now""", RegexOption.IGNORE_CASE)
+        /** Half way down the first row of a list of messages. */
+        private const val FIRST_ROW_DP = 50f
         /** Every so many looks at the box, whether the whole screen has changed, which takes longer to tell. */
         private const val MOVED_ON_EVERY = 4
         private const val HIDDEN = "(something private)"

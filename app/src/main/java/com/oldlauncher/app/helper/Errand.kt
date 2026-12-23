@@ -154,7 +154,7 @@ data class Errand(
     }
 
     /** Whether [step] would take her away from the screen she is on, as what she needs isn't there. A text always has to be opened. */
-    fun leavesFor(step: Step) = step == Step.Open || step == Step.GoBack || step == Step.OpenChat && kind != Kind.TEXT
+    fun leavesFor(step: Step) = step == Step.Open || step == Step.GoBack || step == Step.OpenChat && (kind != Kind.TEXT || guiding && opened)
 
     private fun nextInEmail(scene: Scene): Step {
         val boxes = scene.things.filter { it.box != null }
@@ -217,8 +217,19 @@ data class Errand(
         return (if (scene.things.any { SELECT.containsMatchIn(it.label) }) scene.button(LOOK_BUTTON) else null ?: scene.button(NEW_CHAT))?.press() ?: Step.GoBack
     }
 
-    /** The messages app hides its message box, so it is opened with everything written. */
+    /**
+     * The messages app hides its message box, so for her it is opened with everything written. When she writes it, there
+     * is only where the box is to go by, and Send, which comes once there is something in it.
+     */
     private fun nextInText(scene: Scene): Step {
+        if (guiding) {
+            if (words(Part.TO) == null) return Step.Ask(Part.TO)
+            if (!opened) return Step.OpenChat
+            scene.things.find { it.kind == "button" && HelperRules.onlyPicksNumber(it.label) }?.let { return it.press() }
+            if (sending) return Step.Sent
+            scene.button(SEND)?.let { return Step.Send(it.id, it.label, it.where, mapOf(Part.TO to who.orEmpty())) }
+            return hiddenBox(scene)?.let { Step.Fill(Part.MESSAGE, it.id, "", it.where, message) } ?: Step.OpenChat
+        }
         missing.firstOrNull()?.let { return Step.Ask(it) }
         if (!opened) return Step.OpenChat
         // Choosing between numbers comes first, if there is more than one.
@@ -227,6 +238,14 @@ data class Errand(
         if (sending) return Step.Sent
         return Step.Send(send.id, send.label, send.where, mapOf(Part.TO to who.orEmpty(), Part.MESSAGE to message.orEmpty()))
     }
+
+    private fun hiddenBox(scene: Scene) = scene.things.find { it.kind == "text box" && it.box == null }
+
+    /** Whether the box in the messages app is there and, as Send isn't, has nothing in it. */
+    fun isTextEmpty(scene: Scene) = hiddenBox(scene) != null && scene.button(SEND) == null
+
+    /** Whether she has something typed in the messages app, which shows only by Send being there. */
+    fun isTextTyped(scene: Scene) = kind == Kind.TEXT && scene.button(SEND) != null
 
     /** Whether there is something to be done about a box: nothing in it, or not what she wants when the app is writing it. */
     private fun needs(part: Part, box: Seen): Boolean {

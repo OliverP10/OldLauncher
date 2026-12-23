@@ -199,6 +199,8 @@ class HelperService : Service(), HelperHost {
             jobs = config.helperJobs,
         )
         val way = if (afresh) null else offeredFor()
+        LiveProtocol.waitMs = config.helperWait
+        LiveProtocol.noisy = config.helperNoisy
         val setup = LiveProtocol.setup(attempt.model, system, config.helperVoice, tools.declarations(canSee, way), if (afresh) null else handle, attempt.search)
         val next = LiveSession(key, setup)
         if (afresh) spare = Spare(next) else {
@@ -747,6 +749,13 @@ class HelperService : Service(), HelperHost {
             val since = lastHerAt
             delay(TYPE_NOW_MS)
             if (lastHerAt == since && toolJobs.isEmpty() && !audio.speaking && tools.isStillEmpty(name)) tell(name, afterSpeaking = true) { HelperPrompt.typeNow(name) }
+            // The app can't see her type a text, only that Send is there and she has stopped.
+            while (tools.isTypingText) {
+                delay(1000)
+                if (toolJobs.isNotEmpty() || audio.speaking || !tools.hasStoppedTyping()) continue
+                Log.i(TAG, "She has stopped typing her text")
+                return@launch tell("pressed", afterSpeaking = true) { tools.wentOn("", 0L)?.let { HelperPrompt.next("She has stopped typing.", it) } }
+            }
         }
         if (tools.isGuidingErrand) return tell(name, afterSpeaking = true) {
             when (val next = tools.boxDone(name, news)) {
