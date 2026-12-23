@@ -45,6 +45,9 @@ class ErrandTest {
         assertEquals("Send", send.label)
         assertEquals(mapOf(Part.TO to "Sue Smith", Part.SUBJECT to "Lunch", Part.MESSAGE to "At one"), send.written)
         assertEquals(Step.Sent, sue.copy(sending = true).next(inbox))
+        assertEquals(Step.Sent, sue.copy(sending = true, sendIn = inbox.packageName).next(inbox))
+        // A timer that rings just as she presses Send hides the email, which may not have gone.
+        assertEquals(Step.Lost, sue.copy(sending = true, sendIn = inbox.packageName).next(Scene("clock", false, emptyList())))
     }
 
     @Test fun whatIsWrittenIsPutRightOnlyWhenTheAppIsWritingIt() {
@@ -79,6 +82,19 @@ class ErrandTest {
         assertEquals(Part.MESSAGE, (seen.next(email(subject = "Lunch")) as Step.Fill).part)
         assertEquals("Sue Smith", seen.seeing(email(subject = "Lunch")).going)
         assertNull(seen.sendingTo("Mary").going)
+    }
+
+    @Test fun anEmailGoesOnlyToTheOneSheChangedItTo() {
+        val sue = Errand(Kind.EMAIL, guiding = false, subject = "Lunch", message = "At one", opened = true).sendingTo("sue@example.com")
+        val written = email(subject = "Lunch", message = "At one", chip = "Sue Smith")
+        assertEquals("Sue Smith", (sue.seeing(written).next(written) as Step.Send).written[Part.TO])
+        val ann = sue.seeing(written).sendingTo("ann@example.com")
+        val step = ann.next(written) as Step.Readdress
+        assertEquals("Sue Smith", step.to)
+        assertEquals("At one", step.written[Part.MESSAGE])
+        // The names can be out of sight, and a second one mustn't be put in beside the first.
+        assertTrue(ann.next(email(subject = "Lunch", message = "At one")) is Step.Readdress)
+        assertEquals("Ann", (ann.next(email(subject = "Lunch", message = "At one", chip = "Ann")) as Step.Send).written[Part.TO])
     }
 
     private val list = listOf(button(1, "New chat", "top left"), button(2, "Sue Smith picture, 14:36, Sue Smith, see you soon", "left side"), button(3, "Mary picture, 13:00, Mary, hello", "left side"))
@@ -151,6 +167,8 @@ class ErrandTest {
         assertEquals(Kind.EMAIL, Errand.kindOf("Guide me through sending an email"))
         assertEquals(Kind.TEXT, Errand.kindOf("Send a text to Mary about the email"))
         assertEquals(Kind.CHAT, Errand.kindOf("Write a WhatsApp message to Sue"))
+        listOf("Reply to Joan's message saying yes please", "Text her back", "Answer that message").forEach { assertTrue(it, Errand.isReply(it)) }
+        listOf("Check if Sue has replied", "Read the reply", "Has anyone messaged back", "Reply to the email", "Find the answer").forEach { assertFalse(it, Errand.isReply(it)) }
         for (other in listOf("Reply to the email from Sue", "Find the email about lunch", "Send a photo to Sue on WhatsApp", "Make the text bigger", "Set an alarm")) {
             assertNull(other, Errand.kindOf(other))
         }

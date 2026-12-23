@@ -14,6 +14,19 @@ import org.junit.Test
 import java.util.Base64
 
 class HelperTest {
+    @Test fun theNumberAMessageCameFromIsFound() {
+        assertEquals("555-0188", HelperRules.numberIn("Conversation Icon, 2, 555-0188, Hello its Joan. Bingo is at seven on Friday, shall I pick you up, 14 min"))
+        assertEquals("07700900123", HelperRules.numberIn("07700900123, You: I'll be there at 3, Tue"))
+        assertEquals(null, HelperRules.numberIn("Joan, See you at 10.30 on 5 January"))
+    }
+
+    @Test fun theDaySheNamedIsChecked() {
+        assertEquals(java.time.DayOfWeek.TUESDAY, HelperRules.weekdaySaid("next Tuesday at ten past two"))
+        assertEquals(null, HelperRules.weekdaySaid("the fourth of January"))
+        // It isn't known which she means.
+        assertEquals(null, HelperRules.weekdaySaid("not Tuesday, I mean Wednesday"))
+    }
+
     @Test fun setupAsksForSpeechInBritishEnglish() {
         val tools = JSONArray().put(LiveProtocol.function("go_home", "Home"))
         val setup = JSONObject(LiveProtocol.setup(LiveProtocol.MODELS.first(), "Be kind", "Sulafat", tools, null)).getJSONObject("setup")
@@ -202,12 +215,12 @@ class HelperTest {
     @Test fun promptKnowsHerAndWhatItCanDo() {
         val prompt = HelperPrompt.build("Nan", "tablet", listOf("Sue (WhatsApp video call)"), listOf("Gmail"), "Sue is her daughter.", true, "Sunday")
         assertTrue(prompt.contains("Nan's Android tablet"))
-        assertTrue(prompt.contains("look_at_screen"))
+        assertTrue(prompt.contains("look_up"))
         assertTrue(prompt.contains("Sue (WhatsApp video call)"))
         assertTrue(prompt.contains("Sue is her daughter."))
         assertTrue(prompt.contains("British English"))
-        assertFalse(prompt.contains("big Back button"))
-        assertTrue(HelperPrompt.build("Nan", "tablet", emptyList(), emptyList(), "", true, "Sunday", bigButtons = true).contains("big Back button"))
+        assertFalse(prompt.contains("two big buttons"))
+        assertTrue(HelperPrompt.build("Nan", "tablet", emptyList(), emptyList(), "", true, "Sunday", bigButtons = true).contains("two big buttons"))
         val blind = HelperPrompt.build("", "tablet", emptyList(), emptyList(), "", false, "Sunday")
         assertFalse(blind.contains("look_at_screen"))
         assertFalse(blind.contains("Notes from her family"))

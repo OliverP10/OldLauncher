@@ -64,6 +64,17 @@ object HelperRules {
         return found
     }
 
+    /** Whether a line of YouTube's is a video to play, and not an advert or a channel. Its address can't always be had. */
+    fun isVideo(line: Line): Boolean = "Sponsored" !in line.words && "/aclk" !in line.to &&
+        ("/watch?v=" in line.to || line.link && Regex("""\d views\b.*\bago \d+ (second|minute|hour)""").containsMatchIn(line.words))
+
+    /** The one telephone number in [words], as it is written there. */
+    fun numberIn(words: String): String? = Regex("""(?<![\d.])\+?\d[\d ()-]{5,}\d""").findAll(words).map { it.value.trim() }.filter { n -> n.count(Char::isDigit) in 7..15 }.toList().singleOrNull()
+
+    /** The day of the week she named, or null if she named none, or more than one. */
+    fun weekdaySaid(said: String): java.time.DayOfWeek? =
+        java.time.DayOfWeek.entries.filter { Regex("\\b${it.name.lowercase()}\\b").containsMatchIn(said.lowercase()) }.singleOrNull()
+
     private const val HALF_DAY = 12 * 60
     private const val HOUR = "(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\\d{1,2})"
     private const val MINUTE_WORDS = "twenty five|thirty five|forty five|fifty five|five|ten|fifteen|twenty|thirty|forty|fifty"
@@ -144,7 +155,7 @@ object HelperRules {
     fun asksWhichWay(said: String): Boolean = Regex("""\b(guide you|be guided)\b[^.!?]*\?""", RegexOption.IGNORE_CASE).containsMatchIn(said)
 
     private val NOT_YES = Regex(
-        """\?|\b(no|nope|nah|not|dont|wont|cant|stop|wait|hang on|hold on|cancel|never|leave it|change|what|why|how|who|when|which|where|unsure)\b""",
+        """\?|\b(no|nope|nah|not|dont|wont|cant|stop|wait|hang on|hold on|cancel|never|leave it|change|but|actually|instead|except|add|make (it|that)|take (out|off|that|it)|put|before you|after you|suppose|think so|maybe|perhaps|might|not sure|what|why|how|who|when|which|where|unsure)\b""",
     )
     private val YES = Regex(
         """\b(yes|yeah|yep|yup|yea|aye|ok|okay|sure|please|go ahead|go on|do it|do that|do so|fine|lovely|perfect|great|good|""" +
@@ -194,6 +205,11 @@ object HelperRules {
         val sentence = match.value.lowercase().replace('\u2019', '\'')
         saysItIsRinged(sentence) || PRESS.containsMatchIn(sentence) && !DONT_PRESS.containsMatchIn(sentence) && !sentence.endsWith("?") && !NOT_HERS.containsMatchIn(sentence)
     }
+
+    /** Whether it has asked her to press Send, which had better be there to press. */
+    fun asksHerToSend(said: String): Boolean = Regex("[^.!?]+[.!?]?").findAll(said).any { asksHerToPress(it.value) && SEND_BUTTON.containsMatchIn(it.value) }
+
+    private val SEND_BUTTON = Regex("""\b(press|tap|touch|click|hit)\b[^.!?,]{0,30}\bsend\b""", RegexOption.IGNORE_CASE)
 
     /** Whether it says there is a ring round something, as in "I have highlighted the subject box", so there had better be. */
     fun saysItIsRinged(said: String): Boolean = Regex("[^.!?]+[.!?]?").findAll(said.lowercase().replace('\u2019', '\'')).any {
@@ -273,7 +289,7 @@ object HelperRules {
     private val NOT_PRESSED = setOf("text", "picture", "scrolling list")
     /** Words that only mean a text box when they are called one. */
     private val NEEDS_BOX = setOf("name", "email", "message", "number")
-    private val TOO_VAGUE = setOf("name", "number", "button", "text", "box", "text box", "the", "here", "it", "this", "that", "screen", "press", "type")
+    private val TOO_VAGUE = setOf("name", "number", "button", "text", "box", "text box", "the", "here", "it", "this", "that", "screen", "press", "type", "you", "your", "me", "now", "again", "please", "helper")
 
     /** Whether it has asked her what to write, so that whatever she says next, even a question, is what to put. */
     fun asksWhatToWrite(said: String): Boolean {
@@ -299,6 +315,33 @@ object HelperRules {
 
     private val STRAY_TWO = Regex("""2(07\d{9})""")
 
+    /** Whether [to] is a phone number that can't be right: nothing that long starts with anything but 0 here, and a mobile number has 11 figures. */
+    fun misheardNumber(to: String): Boolean {
+        val digits = to.filter { it.isDigit() }
+        return isNumber(to) && '+' !in to && (digits.length >= 10 && digits[0] != '0' || digits.startsWith("07") && digits.length != 11)
+    }
+
+    /** Whether all she said was no, which is no to sending it yet, and not to what she has written. */
+    fun isOnlyNo(said: String): Boolean = Regex("""((no|nope|oh|not|dont|don t|do not|yet|now|just|wait|please|thank you|thanks|send|press|it|that|a|minute|moment|hang on|hold on) ?)+""").matches(plain(said))
+
+    /** Whether [to] is a phone number rather than a name or an email address. */
+    fun isNumber(to: String): Boolean = to.none { it.isLetter() || it == '@' } && to.count { it.isDigit() } >= 3
+
+    /** A number a few figures at a time, so that she can follow it as it is read out: "07700 900 123". */
+    fun inParts(number: String): String {
+        val digits = number.filter { it.isDigit() || it == '+' }
+        return if (digits.length < 7) digits else (listOf(digits.dropLast(6)) + digits.takeLast(6).chunked(3)).joinToString(" ")
+    }
+
+    /**
+     * Whether [words] were her answer to the helper, such as "You do it" said a moment late, and not what she wants
+     * written. Not if she said to write it. A plain yes or no may well be all she wants to say to someone.
+     */
+    fun isAnswerToIt(words: String, said: String): Boolean = ANSWER_TO_IT.matches(plain(words)) && !TO_WRITE.containsMatchIn(said)
+
+    private val ANSWER_TO_IT = Regex("""((yes|no|ok|okay|oh|please) )*(you do it|you do that|do it|do it for me|you do it for me|guide me|not yet|not now|carry on|go on|go ahead|press send|send it|that s right carry on)( for me)?( please| dear| now)*""")
+    private val TO_WRITE = Regex("""\b(say|says|saying|tell|write|put|type)\b""", RegexOption.IGNORE_CASE)
+
     /** Whether it said that a message has gone, rather than that it hasn't yet, or asking about it. */
     fun saysSent(said: String): Boolean = Regex("[^.!?]+[.!?]*").findAll(said.lowercase().replace('\u2019', '\'')).map { it.value }
         .any { SENT.containsMatchIn(it) && !it.trimEnd().endsWith("?") && !NOT_SENT.containsMatchIn(it) }
@@ -307,6 +350,73 @@ object HelperRules {
         """\b(i've|i have) (just |now |also |already )*sent\b|\b(has|have|it's|that's) (just |now |also |already |all )*been (successfully |now )*sent\b|\b(is|it's|that's|was) (now |all |already )*sent\b|\b(has|it's|that's) (now |just |already )*gone (off|through|to)\b|\b(message|email|text) sent\b|\b(message|email|text) has (now |just |all )*gone\b""",
     )
     private val NOT_SENT = Regex("""\b(not|hasn't|haven't|isn't|wasn't|once|when|after|until|before|if|unless|as soon as)\b""")
+
+    /** Whether it said that the words she was writing have been taken out, rather than some of them, or that something else has. */
+    fun saysCleared(said: String): Boolean = sentences(said).any { CLEARED.containsMatchIn(it) && it.last() in ".!" && !NOT_CLEARED.containsMatchIn(it) }
+
+    /** Whether it said that it has changed the words she was writing. */
+    fun saysChanged(said: String): Boolean = sentences(said).any { CHANGED.containsMatchIn(it) && it.last() in ".!" && !NOT_SENT.containsMatchIn(it) }
+
+    private fun sentences(said: String) = Regex("[^.!?]+[.!?]*").findAll(said.lowercase().replace('\u2019', '\'')).map { it.value.trim() }.filter { it.isNotEmpty() }
+
+    private const val THE_WORDS = """(it|that|this|them|everything|(all )?(of )?(the|your|that|those|what you) ?(whole |entire |last )?(message|email|text|words|writing|draft|whatsapp( message)?|had written|wrote))( all)?"""
+    private const val TAKEN_OUT = "deleted|cleared|removed|erased|wiped|rubbed out|got rid of|taken out|emptied"
+    private val CLEARED = Regex(
+        """\b(i've|i have) (just |now |also |already |all )*($TAKEN_OUT) ($THE_WORDS|the (message )?box)\b(?! (bit|part|word|line|from the message|from it))|""" +
+            """\b($THE_WORDS|the (message )?box) ?('s|is|are|has|have|has been|have been|has now been|is now|are now) (now |all |already |just |been )*($TAKEN_OUT|gone|empty)\b(?! (off|through|to)\b)""",
+    )
+    private val NOT_CLEARED = Regex("""\b(not|hasn't|haven't|isn't|wasn't|once|when|after|until|before|if|unless|as soon as|sent|instead|written|typed|changed|but|photo|picture)\b""")
+    private val CHANGED = Regex("""\b(i've|i have) (just |now |also |already )*(changed|updated|altered|corrected|amended|taken (out|off)|added)\b""")
+
+    /** Whether it is chatting back, as if what she wants written had been said to it. [her] is what she said. */
+    fun answersHer(said: String, her: String): Boolean {
+        val words = said.lowercase().replace('\u2019', '\'').replace(Regex("[^a-z' ]+"), " ").replace(Regex(" +"), " ").trim()
+        val first = ANSWERS.find(words)?.value ?: return false
+        // It may only be reading her words back.
+        return !plain(her).replace(" ", "").contains(plain(first).replace(" ", ""))
+    }
+
+    private val ANSWERS = Regex(
+        """^((oh|aw|aww|ah|hello|hi|well|dear|bless you|yes|thank you|thanks|and|nan|there) )*(""" +
+            """(i'm|i am) (very |quite |really |doing |feeling |just |all |keeping |ever so )*(well|fine|good|great|grand|lovely|here|okay|ok|glad|pleased|touched|sorry to hear|so sorry)\b(?! to (help|do|write|send|put|type))|""" +
+            """(very|quite|really|doing) (well|good|fine)\b|(i )?love you too|i (hope|wish) you|you're (very |most |so )*(welcome|kind|sweet)|you are (very |most |so )*(welcome|kind|sweet)|""" +
+            """my pleasure|don't mention it|(that's|that is|how) (very |so |really )*(kind|sweet|thoughtful) of you|how are you|sleep (well|tight)|sweet dreams|good ?night|good ?bye|bye|see you|""" +
+            """(i'm|i am) (an?|your|only|not) (ai|computer|helper|real|digital|voice|assistant)|not (much|a lot)|i'm not up to|i don't (have|get|feel|eat|sleep))""",
+    )
+
+    /**
+     * Whether, asked what to write, she has said it and been given some other reply, such as the answer to what she wants
+     * to ask a friend. [over] is when it has said all it is going to, without having written anything.
+     */
+    fun passesOver(said: String, her: String, over: Boolean): Boolean {
+        if (plain(her).length < 2 || TO_THE_HELPER.containsMatchIn(her.lowercase().replace('\u2019', '\'')) || asksToLookUp(her)) return false
+        if (over) return said.isNotBlank()
+        return said.count { it.isLetter() } >= 25 && !WRITING_IT.containsMatchIn(said.lowercase().replace('\u2019', '\''))
+    }
+
+    /** What she would only say to the helper itself: that she is thinking, has changed her mind, or wants its advice. */
+    private val TO_THE_HELPER = Regex(
+        """^(um+|er+|oh|well|no|yes|hm+|now|let me (think|see)|hello)[ ,.]*$|^(oh |no )?wait\b|\bwhat do you (think|suggest|reckon)[ ?.]*$|\b(hang on|hold on|just a (minute|moment|sec(ond)?)|let me think|never mind|forget (it|that)|leave it|don't bother|stop|cancel|pardon|say that again|didn't (hear|catch)|""" +
+            """(i )?don't know( what)?|not sure what|can't think|what (should|shall|do|can|could) i (say|put|write)|you (choose|decide|think of (something|one))|(help|can you help) me|any ideas|who('s| is) (it|this|that) (going )?to|(for|to) the helper|i('ve| have) (fallen|had a fall))\b""",
+    )
+    private val WRITING_IT = Regex("""\b(put(ting)?|typ(e|ing|ed)|writ(e|ing|ten)|add(ing)?|pop(ping)?|message|email|text)\b""")
+
+    /** Whether all she said was goodbye, which is as likely to be the end of a message when she has been asked for one. */
+    fun isFarewell(said: String): Boolean = Regex("""(good ?)?(bye|night)( bye| night)?""").matches(plain(said).replace(polite, " ").replace(Regex(" +"), " ").trim())
+
+    /** Whether it says that it has itself just done something on the tablet, or looked something up. */
+    fun saysItDidIt(said: String): Boolean = sentences(said).any { DID_IT.containsMatchIn(it) && it.last() in ".!" && !NOT_SENT.containsMatchIn(it) }
+
+    /** Whether all it says it has done is to write something. */
+    fun saysWritten(said: String): Boolean = sentences(said).flatMap { DID_IT.findAll(it) }.map { it.value }.let { all -> all.any() && all.all { Regex("""(typed|written|put)$""").containsMatchIn(it) } }
+
+    /** Whether she is only asking about what has been done already, so that saying it has been is a fair answer. */
+    fun asksIfDone(her: String): Boolean = Regex("""\b(did|have|has|was|were|is) (you|it|that|(the|my) \w+|they)\b(?! (able|please))""", RegexOption.IGNORE_CASE).containsMatchIn(her)
+
+    private val DID_IT = Regex(
+        """\bi('ve| have)( now| just| already| gone and)*( also)? (opened|set|turned|put|made|changed|added|deleted|removed|cancelled|canceled|called|rung|sent|typed|written|saved|found|looked|checked|switched|closed|started|played|moved|highlighted|cleared|searched|booked|pressed|scrolled|brought|pulled)\b""" +
+            """|\b(your|the|that|it|this)( \w+){0,2}?('s| is| has| are| have)( now| all| been| just| already)* (set|cancelled|canceled|deleted|sent|saved|removed|turned (on|off|up|down)|switched (on|off))\b(?! (to|up to) (open|close|arrive|leave))""",
+    )
 
     /** Whether it ended by saying that something she wants can't be found, rather than having found it since. */
     fun saysNotThere(said: String): Boolean {
@@ -326,6 +436,16 @@ object HelperRules {
         val last = Regex("[^.!?]+[.!?]*\\s*$").find(said.lowercase().replace('\u2019', '\''))?.value?.trim() ?: return false
         return WILL_DO.containsMatchIn(last) && !last.endsWith("?") && !NOT_YET.containsMatchIn(last)
     }
+
+    /** Whether it says that it is about to do anything at all. Said at the end of a turn in which it did nothing, nothing would come of it. */
+    fun promises(said: String): Boolean {
+        val last = Regex("[^.!?]+[.!?]*\\s*$").find(said.lowercase().replace('\u2019', '\''))?.value?.trim() ?: return false
+        return PROMISE.containsMatchIn(last) && !last.endsWith("?") && !NOT_YET.containsMatchIn(last)
+    }
+
+    private val PROMISE = Regex(
+        """\b(i'll|i will|let me|i'm going to|i am going to|i'm just|i can) (just |now |quickly |also |gladly |happily |certainly )*(?!be\b|wait\b|stay\b|know\b|say\b|tell\b|leave\b|always\b|never\b|not\b|switch\b|stop\b|go now\b|let you\b|here\b|help\b|hear\b|understand\b|see (why|how|that)\b|imagine\b|only\b)\w+[^.!?]*\b(for you|now|sorted|done|that|it|this|right away|straight away|on)\b|\b(just a|one) (moment|second|minute|sec)\b|\bbear with me\b""",
+    )
 
     private val WILL_DO = Regex("""\b(i'll|i will|let me|let's|i'm going to|i am going to) (just |now |quickly |also )*(scroll|look|check|search|find|open|go|try|see|have a|take a)\b""")
     private val NOT_YET = Regex("""\b(when|once|if|after|until|unless|as soon as|whenever)\b""")
@@ -349,6 +469,24 @@ object HelperRules {
     private const val STEPS = "press|tap|click|push|type|write|put|close|open|clear|get rid|send|enter|fill|search|go|take|delete|remove|do"
     private val STEP = Regex("""\b(can|could|will|would) you\b( \w+){0,2}? ($STEPS)\b|^(please |just |ok |okay |no |yes |and )*($STEPS)\b|\byou ($STEPS)\b""")
     private val ONLY_TELL = Regex("""\b(show|guide|teach|tell|explain|help) me\b|\bhighlight\b""")
+
+    /** Whether she is hurt, ill or in danger now, by what she says of herself. */
+    fun isEmergency(said: String): Boolean {
+        val words = said.lowercase().replace('\u2019', '\'')
+        return EMERGENCY.containsMatchIn(words) && !NOT_NOW.containsMatchIn(words)
+    }
+
+    private val EMERGENCY = Regex(
+        """\bi('ve| have)( just)? (had a (bad |nasty )?fall|fallen)\b|\bi (just )?fell\b|\b(can't|cannot|can not) (get up|breathe|move my)\b|\bi('ve| have)( got)? (a |an |some )?(\w+ )?(pain|pains|tightness) in my chest\b|\bpains? in my chest\b|\bchest pains?\b""" +
+            """|\b(i'm|i am|i think i'm|i think i am) having a (stroke|heart attack)\b|\b(there's|there is) a fire\b|\b(i'm|i am) bleeding\b|\bi need an ambulance\b|\b(there's|there is) (someone|somebody|a man) (in|breaking into) (the|my) house\b""",
+    )
+    private val NOT_NOW = Regex("""\b(last|years?|months?|weeks?) (ago|week|month|year)\b|\bago\b|\byesterday\b|\bwhat (do|should|would)\b|\bif i\b|\bwhen i was\b|\bused to\b|\bfell (asleep|out|for)\b|\b(tell|write|text|message|say to|email)\b""")
+
+    /** Whether she says no to something, or to leave it. */
+    fun turnsAway(said: String): Boolean = Regex("""\b(no|nope|not (now|yet|today)|leave (it|that)|don't|do not|never mind|stop|cancel|later|forget (it|that)|wait|hang on|hold on|just a (minute|moment))\b""").containsMatchIn(said.lowercase().replace('\u2019', '\''))
+
+    /** Whether she wants to hear again what it said. */
+    fun asksAgain(said: String): Boolean = Regex("""\b(pardon|say (that|it) again|repeat (that|it)|what did you say|(didn't|did not|couldn't|can't) (quite )?(hear|catch)|come again|once more)\b""").containsMatchIn(said.lowercase().replace('\u2019', '\''))
 
     /** Whether she says she has done what she was asked to, which is to be believed over what the screen seems to say. */
     fun saysDone(said: String): Boolean {
@@ -498,6 +636,14 @@ object HelperRules {
     /** Amounts, account numbers and codes blotted out, for screens about money. */
     fun withoutNumbers(text: String): String = text.replace(Regex("\\d"), "•")
 
+    /** Whether a web address is of a program or a bundle of files, rather than of something to look at. */
+    fun isDownload(address: String): Boolean = Regex("""\.(apk|apks|xapk|aab|exe|msi|dmg|pkg|jar|bat|zip|rar|7z|iso)$""").containsMatchIn(address.lowercase().substringBefore('?').substringBefore('#'))
+
+    /** Whether two readings of the screen show the same things, whatever their numbers, and whichever of them is marked as chosen. */
+    fun sameScreen(one: String, other: String): Boolean = bare(one) == bare(other)
+
+    private fun bare(screen: String) = screen.replace(Regex("""^\[\d+] | \(selected\)""", RegexOption.MULTILINE), "")
+
     /** A name an app's makers gave a button that has no words on it, such as "compose button", or "" if it says nothing. */
     fun nameFromId(id: String?): String {
         val name = id.orEmpty().substringAfter(":id/", "").replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().trim()
@@ -505,6 +651,22 @@ object HelperRules {
     }
 
     private val GENERIC_ID = Regex("""(root|container|content|item|row|view|layout|frame|wrapper|button|icon|image|card|list|text|title)( (root|container|content|item|row|view|layout|frame|wrapper|button|icon|image|card|list|text|title))*""")
+
+    /** The question that [said] ends with, or null if it doesn't end with one. The greeting's isn't about anything yet. */
+    fun lastQuestion(said: String): String? = said.trim().takeIf { it.endsWith("?") }
+        ?.let { Regex("[^.!?]+[?]$").find(it)?.value?.trim() }?.takeUnless { GREETS.containsMatchIn(it) }
+
+    private val GREETS = Regex("""\b(help (you )?with|do for you)\b""", RegexOption.IGNORE_CASE)
+
+    /** Whether two messages say the same, give or take a word, as Gemini seldom passes on her words quite the same way twice. */
+    fun sameMessage(one: String?, other: String?): Boolean {
+        val a = plain(one.orEmpty()).split(' ').filter { it.isNotEmpty() }.toSet()
+        val b = plain(other.orEmpty()).split(' ').filter { it.isNotEmpty() }.toSet()
+        return a.isNotEmpty() && b.isNotEmpty() && (a intersect b).size >= 0.8 * (a union b).size
+    }
+
+    /** Whether [words] are all in [label], one after another, whatever the capitals and full stops. */
+    fun hasWords(label: String, words: String): Boolean = plain(words).let { it.isNotEmpty() && " $it " in " ${plain(label)} " }
 
     private fun plain(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 

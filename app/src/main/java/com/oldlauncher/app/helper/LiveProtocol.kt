@@ -37,6 +37,9 @@ sealed interface LiveEvent {
  * mono PCM at [INPUT_RATE] and comes back at [OUTPUT_RATE].
  */
 object LiveProtocol {
+    /** How long she has to be quiet before it takes her to have finished. Only tests change it. */
+    @Volatile var quietMs = 1200
+
     const val URL =
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     /**
@@ -61,9 +64,10 @@ object LiveProtocol {
     /**
      * The order to try them in. [refusedAt] is when each was last refused, by its name. Those go last for a while, so
      * they don't slow every start, but only for a while: an allowance comes back, and so should the better model.
+     * [search] is for when it can't see the screen. Otherwise things are looked up on the proper website, for her to see.
      */
-    fun attempts(refusedAt: Map<String, Long>, now: Long): List<Attempt> =
-        MODELS.flatMap { listOf(Attempt(it, true), Attempt(it, false)) }
+    fun attempts(refusedAt: Map<String, Long>, now: Long, search: Boolean): List<Attempt> =
+        MODELS.flatMap { if (search) listOf(Attempt(it, true), Attempt(it, false)) else listOf(Attempt(it, false)) }
             .partition { now - (refusedAt[it.name] ?: Long.MIN_VALUE / 2) !in 0 until REFUSED_FOR_MS }.let { (fresh, refused) -> fresh + refused }
 
     private const val REFUSED_FOR_MS = 60 * 60 * 1000L
@@ -106,7 +110,7 @@ object LiveProtocol {
                 JSONObject().put("activityHandling", "NO_INTERRUPTION").put(
                     "automaticActivityDetection",
                     // Older people often pause mid-sentence, so it waits a little longer before answering.
-                    JSONObject().put("silenceDurationMs", 900).put("prefixPaddingMs", 300),
+                    JSONObject().put("silenceDurationMs", quietMs).put("prefixPaddingMs", 300),
                 ),
             )
             .put("inputAudioTranscription", JSONObject())

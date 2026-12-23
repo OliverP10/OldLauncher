@@ -9,6 +9,8 @@ enum class Trouble(val says: String) {
     STUCK("Got stuck and asked for advice"),
     NOT_TYPED("Said something was typed that wasn't, and was corrected"),
     NOT_SENT("Said a message had been sent that hadn't, and was corrected"),
+    NOT_CLEARED("Said a message had been deleted or changed that hadn't, and was corrected"),
+    ANSWERED("Answered what she wanted written, as if it was said to the helper, and was corrected"),
     NOT_DONE("Said it would do something and didn't, and was reminded"),
     GIVEN_UP("The job was given up"),
     DROPPED("Lost its connection for a moment"),

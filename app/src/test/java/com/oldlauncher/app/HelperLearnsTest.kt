@@ -87,10 +87,6 @@ class HelperLearnsTest {
         assertEquals(3, TroubleNote.added(notes, TroubleNote(Trouble.LOST, "email", 90_500L)).size)
     }
 
-    @Test fun thePlanSurvivesALostConnection() {
-        assertTrue(HelperPrompt.resume("", "", Goal("Set an alarm", "It shows", plan = "1. Open Clock")).contains("1. Open Clock"))
-    }
-
     @Test fun anAlarmForTomorrowRingsOnce() {
         // A Tuesday, at five past four in the afternoon.
         val now = java.util.Calendar.getInstance().apply { set(2026, java.util.Calendar.DECEMBER, 22, 16, 5) }

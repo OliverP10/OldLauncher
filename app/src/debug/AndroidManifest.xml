@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Debug builds only: lets the helper be tested on the emulator by typing instead of talking. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
     <application>
         <activity
             android:name=".FullScreenTestActivity"
@@ -12,14 +15,26 @@
             <intent-filter>
                 <action android:name="com.oldlauncher.app.HELPER_SAY" />
                 <action android:name="com.oldlauncher.app.HELPER_HEAR" />
+                <action android:name="com.oldlauncher.app.HELPER_PAUSE" />
                 <action android:name="com.oldlauncher.app.HELPER_START" />
                 <action android:name="com.oldlauncher.app.HELPER_STOP" />
                 <action android:name="com.oldlauncher.app.HELPER_MODELS" />
+                <action android:name="com.oldlauncher.app.HELPER_QUOTA" />
+                <action android:name="com.oldlauncher.app.HELPER_ASK" />
+                <action android:name="com.oldlauncher.app.HELPER_PAGE" />
                 <action android:name="com.oldlauncher.app.HELPER_LOOK" />
                 <action android:name="com.oldlauncher.app.HELPER_WEB" />
                 <action android:name="com.oldlauncher.app.HELPER_TOOL" />
                 <action android:name="com.oldlauncher.app.HELPER_WINDOWS" />
             </intent-filter>
         </receiver>
+        <!-- Stands in for Google Calendar, which needs an account that the emulator hasn't got. -->
+        <activity android:name=".PracticeCalendar" android:exported="true" android:label="Calendar" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.dir/event" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

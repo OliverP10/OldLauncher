@@ -2,17 +2,36 @@
 
 Things to add or change, not started unless they say so. Take one off when it is released.
 
+## Voice helper: what still goes wrong now and then
+
+From running every practice job on the emulator on 23 December 2026. Gemini never answers quite the same way twice, so
+each of these is something that happens sometimes.
+
+- **Chrome shows a page that the app can't read.** It waits up to 14 seconds, then says so and offers to load it again.
+  The `several` job shows it, when an email page is opened after two other pages. Opening the same pages by hand doesn't.
+- **A website that turns the app away,** as Boots does after a good many tries. It then looks in the browser, and as a
+  last resort says what Google shows and that it may not be right. That can take a minute.
+- **It answers in a pause, before she has finished,** and then has to change course. It waits 1.2 seconds, where Google
+  suggests 0.5 to 0.8. Longer would help some people and seem slow to others, so it could be a Carer setting.
+- **It takes the television for her.** Gemini can't tell voices apart, so it is only told what a television sounds like.
+  Try it with `--voice --tv`.
+- **Being guided through a text message.** The messages app hides its message box, so there is nothing to put the ring
+  on, and she is mostly guided in words. Emails and WhatsApps are guided one box at a time.
+- **Answering a text from someone who isn't in the contacts.** It should say that the number isn't saved, and ask if it
+  is really them. It sometimes asks her for the number instead, though it is on the screen (the `any_texts` job).
+- **Buses.** The timetable website shows another day's times first. It says that it couldn't find them, not a guess.
+- **What a noise was.** Android doesn't always tell the app that a message has come, above all when there is one from
+  the same person already. It then says it isn't sure, and offers to look.
+- **Being guided goes quiet.** Once she has pressed what the ring was round, it says nothing until she types, or a
+  minute has gone by. A few words, such as "That's it, now type", may help.
+
 ## Voice helper: more everyday jobs run by the app
 
-The app runs emails, WhatsApps, texts and alarms itself. Finding a photo or reading out the newest message could work
-the way `Errand.kt` does, going by the screen for what comes next. Pick them by what she really asks for, and by what
-the list of what has gone wrong in Carer settings shows.
+The app runs emails, WhatsApps, texts, alarms, timers, looking things up and playing music itself. Finding a photo or
+reading out the newest message could work the way `Errand.kt` does, going by the screen for what comes next. Pick them
+by what she really asks for, and by what the list of what has gone wrong in Carer settings shows.
 
 ## Voice helper: more tests with real sound
 
-`python tools/helper_jobs.py --voice` says her words in one clear Windows voice. It hears those well, but that can't
-show how it copes with an older voice, or takes the television for hers.
-
-- Try a few voices, some slow and with pauses, and with a television in the background.
-- When she stops between sentences it can start to answer, then stop as she goes on. Try longer and shorter pauses
-  before it answers. It waits 0.9 seconds now, and Google suggests 0.5 to 0.8.
+`python tools/helper_jobs.py --voice` says her words in one clear Windows voice, with `--slow`, `--tv` and `--pauses`
+to make it harder. Most jobs have only been run typed. Try a few voices, and a real older person's if one is willing.

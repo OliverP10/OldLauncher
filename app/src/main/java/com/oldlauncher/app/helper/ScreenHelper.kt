@@ -60,6 +60,9 @@ class Snapshot(
     val words get() = elements.values.filter { it.box == null }.map { it.label }
 }
 
+/** A web page as it can be read, with what each of its [lines] is on the screen. */
+class WebPage(val title: String, val address: String, val lines: List<Line>, val nodes: List<AccessibilityNodeInfo>)
+
 /**
  * The helper's eyes and hands: reads what is on screen, shows the glowing edge and the Stop button while the helper
  * is on, points at buttons, and presses them when Gemini has been asked to. The carer turns it on in Android's
@@ -123,7 +126,7 @@ class ScreenHelper : AccessibilityService() {
     /** Told about every change on screen only while the helper is on, as there can be a great many. */
     private fun watchChanges(on: Boolean) {
         val info = serviceInfo ?: return
-        val every = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        val every = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
         val wanted = if (on) info.eventTypes or every else info.eventTypes and every.inv()
         if (wanted == info.eventTypes) return
         info.eventTypes = wanted
@@ -131,6 +134,7 @@ class ScreenHelper : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return noteArrived(event)
         // Not the helper's own ring and Stop button coming and going.
         if (event.packageName != packageName || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             changedAt = android.os.SystemClock.elapsedRealtime()
@@ -224,6 +228,13 @@ class ScreenHelper : AccessibilityService() {
         // Half typed, it isn't the page being shown.
         if (bar != null && !bar.isFocused) bar.text?.toString()?.let { site = it }
         return site
+    }
+
+    /** Something new has come in, most often with a sound that she may ask about. Only which app it is goes any further. */
+    private fun noteArrived(event: AccessibilityEvent) {
+        val what = event.parcelableData as? android.app.Notification ?: return
+        if (!Helper.isOn || event.packageName == packageName || what.flags and (android.app.Notification.FLAG_ONGOING_EVENT or android.app.Notification.FLAG_GROUP_SUMMARY) != 0) return
+        Helper.arrived(appName(event.packageName?.toString().orEmpty()))
     }
 
     /** Reads the screen, leaving what [look] last saw as it is. */
@@ -497,6 +508,9 @@ class ScreenHelper : AccessibilityService() {
 
     /** The web page in front, if it is one that may hold what she wants to know. */
     fun pageOpen(): String? = site.takeIf { frontPackage() == siteIn && HelperRules.isOwnPage(it) }
+
+    /** The address of the last web page seen, though the browser may no longer be in front. */
+    fun lastPage(): String = site
 
     fun frontPackage(): String? = rootInActiveWindow?.packageName?.toString()
 
@@ -815,6 +829,9 @@ class ScreenHelper : AccessibilityService() {
     /** Whether something has a ring round it now. */
     val isPointing get() = overlay.highlighted != null
 
+    /** What the ring is round, or null if there is no ring. */
+    val pointedLabel: String? get() = overlay.highlighted?.label
+
     /** Takes the ring away, and stops following any text box it was round. */
     fun clearHighlight() {
         watchedBox = null
@@ -842,11 +859,16 @@ class ScreenHelper : AccessibilityService() {
     }
 
     /** With [hold], pressed for a moment longer, which opens a menu in some apps. */
+    /** When the helper last pressed anything for her. */
+    @Volatile var pressedAt = 0L
+        private set
+
     suspend fun press(id: Int, hold: Boolean = false): String? {
         val (element, problem) = find(id)
         if (element == null) return problem
         handsOff()?.let { return it }
         showFirst(element)
+        pressedAt = android.os.SystemClock.elapsedRealtime()
         if (hold) {
             if (element.node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return null
             return if (tap(element.bounds.exactCenterX(), element.bounds.exactCenterY(), HOLD_MS)) null else "It couldn't be held."
@@ -872,6 +894,7 @@ class ScreenHelper : AccessibilityService() {
         if (isHidden) return "Something is in front that only she can press. Tell her in words."
         handsOff()?.let { return it }
         val screen = screenSize()
+        pressedAt = android.os.SystemClock.elapsedRealtime()
         return if (tap(screen.width() * x / 1000f, screen.height() * y / 1000f)) null else "It couldn't be pressed."
     }
 
@@ -902,6 +925,7 @@ class ScreenHelper : AccessibilityService() {
         if (!node.isEditable) return "That isn't somewhere to type."
         showFirst(element)
         val before = read().words.toSet()
+        val old = boxOf(node).typed
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         // Some boxes say yes but ignore it until they have been touched, or only take what is pasted.
         repeat(3) { attempt ->
@@ -914,7 +938,7 @@ class ScreenHelper : AccessibilityService() {
             node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             if (attempt < 2) node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             else paste(node, text)
-            if (wentIn(node, text, before)) return null
+            if (wentIn(node, text, before, old)) return null
             Log.i(TAG, "Typing didn't go in (try ${attempt + 1})")
         }
         val there = if (node.refresh()) boxOf(node).typed else ""
@@ -936,11 +960,12 @@ class ScreenHelper : AccessibilityService() {
     }
 
     /** Whether [text] is really in the box and stays there, or has turned into a button, as an address does. */
-    private suspend fun wentIn(node: AccessibilityNodeInfo, text: String, before: Set<String>): Boolean {
+    private suspend fun wentIn(node: AccessibilityNodeInfo, text: String, before: Set<String>, old: String): Boolean {
         var seen = 0
         repeat(TYPED_CHECKS) {
             delay(TYPED_CHECK_MS)
-            val there = node.refresh() && HelperChecks.holds(text, boxOf(node).typed) ||
+            // The old words may have the new ones among them, so they have to have gone.
+            val there = node.refresh() && boxOf(node).typed.let { HelperChecks.holds(text, it) && !(it == old && HelperChecks.addedTo(old, text)) } ||
                 text.isNotBlank() && read().words.any { it !in before && HelperChecks.holds(text, it) }
             seen = if (there) seen + 1 else 0
             if (seen == 2) return true
@@ -1014,13 +1039,13 @@ class ScreenHelper : AccessibilityService() {
     /** The last thing pointed out to be looked at rather than pressed. */
     private var onlyShown: Element? = null
 
-    private fun pointOut(element: Element) {
+    private fun pointOut(element: Element, long: Long = SEEN_MS) {
         element.node.getBoundsInScreen(element.bounds)
         clearHighlight()
         main.removeCallbacks(watch)
         onlyShown = element
         overlay.highlight(element, "", inView())
-        main.postDelayed({ if (overlay.highlighted === element) ringOff("she has had time to see it") }, SEEN_MS)
+        main.postDelayed({ if (overlay.highlighted === element) ringOff("she has had time to see it") }, long)
     }
 
     /**
@@ -1051,6 +1076,84 @@ class ScreenHelper : AccessibilityService() {
         bringIn(node)?.let { return it }
         pointOut(Element(-1, node, "text", texts[at], Rect(), null))
         return null
+    }
+
+    /** All of the web page in front, however far down it goes, or null if there isn't one to be read. */
+    suspend fun wholePage(): WebPage? = withContext(Dispatchers.Default) {
+        lookAfresh()
+        // The window in front can be the keyboard, or not say what is in it for a moment while the browser comes up.
+        val root = (listOf(rootInActiveWindow) + windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.map { it.root })
+            .firstOrNull { it != null && it.packageName != packageName } ?: return@withContext null.also { Log.i(TAG, "No page: nothing in front can be read") }
+        val packageName = root.packageName?.toString().orEmpty()
+        val address = siteOf(root, packageName)
+        // Several can be there, with only one of them the page itself.
+        val webs = mutableListOf<AccessibilityNodeInfo>()
+        val until = android.os.SystemClock.elapsedRealtime() + SEARCH_MS
+        fun find(node: AccessibilityNodeInfo, depth: Int) {
+            if (node.className?.toString()?.endsWith("WebView") == true) webs += node
+            else if (depth < 40) for (i in 0 until node.childCount) node.getChild(i)?.let { find(it, depth + 1) }
+        }
+        find(root, 0)
+        val web = webs.filter { it.isVisibleToUser }.maxByOrNull { Rect().also(it::getBoundsInScreen).let { r -> r.width().toLong() * r.height() } }
+            ?: return@withContext null.also { Log.i(TAG, "No page: ${webs.size} hidden ones in $packageName") }
+        val money = HelperRules.handsOff(packageName, appName(packageName)) || HelperRules.handsOffSite(address)
+        var looked = 0
+        fun gather(node: AccessibilityNodeInfo): List<Piece<AccessibilityNodeInfo>> {
+            if (looked++ > MAX_SEARCHED || android.os.SystemClock.elapsedRealtime() > until) return emptyList()
+            val own = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
+            if (node.isEditable) return if (node.isPassword) emptyList() else listOf(Piece(Line(boxOf(node).name.ifBlank { "search" }, box = true), node))
+            val link = node.isClickable && !isWholePanel(node, screenSize())
+            // A search box is often inside something that can itself be pressed.
+            val words = if (node === web) "" else if (link && !hasBox(node)) own.ifEmpty { textsInside(node, MAX_LINK) } else own
+            val mine = if (words.isEmpty()) emptyList() else listOf(Piece(Line(if (money) HelperRules.withoutNumbers(words) else words, link, if (link) goesTo(node) else ""), node))
+            if (words.isNotEmpty() && (link && !hasBox(node) || node.childCount == 0)) return mine
+            val inside = (0 until node.childCount).mapNotNull { i -> node.getChild(i)?.let { it to gather(it) } }
+            // Browsers say the same words again in the parts of a line.
+            return mine + PageText.rows(inside).filterNot { it.line.words == words }
+        }
+        val pieces = PageText.entries(PageText.tidy(gather(web)))
+        WebPage(web.text?.toString() ?: web.contentDescription?.toString().orEmpty(), address, pieces.map { it.line }, pieces.map { it.at })
+    }
+
+    /** Where a link goes. What can be pressed is sometimes a whole panel, with the link itself somewhere inside. */
+    private fun goesTo(node: AccessibilityNodeInfo, depth: Int = 0): String =
+        node.extras?.getCharSequence(TARGET_URL)?.toString()?.takeIf { it.isNotEmpty() }
+            ?: if (depth > 12) "" else (0 until node.childCount).firstNotNullOfOrNull { i -> node.getChild(i)?.let { goesTo(it, depth + 1) }?.takeIf { it.isNotEmpty() } }.orEmpty()
+
+    private fun hasBox(node: AccessibilityNodeInfo, depth: Int = 0): Boolean =
+        node.isEditable || depth < 6 && (0 until node.childCount).any { i -> node.getChild(i)?.let { hasBox(it, depth + 1) } == true }
+
+    /** Types into a box on the page and presses Enter. */
+    suspend fun typeInPage(page: WebPage, line: Int, words: String): Boolean {
+        val node = page.nodes.getOrNull(line)?.takeIf { page.lines[line].box && handsOff() == null } ?: return false
+        bringToScreen(node)
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        delay(MOVED_MS)
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, words) })
+        delay(MOVED_MS * 2)
+        if (Build.VERSION.SDK_INT >= 30) node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        return set
+    }
+
+    /** Moves the page to one of its lines, with a ring round it for her to see. */
+    suspend fun showLine(page: WebPage, line: Int): Boolean {
+        val node = page.nodes.getOrNull(line) ?: return false
+        if (!bringToScreen(node)) return false
+        bringIn(node)
+        // She is told about it while it is there, which takes longer than finding it.
+        pointOut(Element(-1, node, "text", page.lines[line].words, Rect(), null), HEARD_MS)
+        return true
+    }
+
+    /** Presses a link or button on the page, wherever it is. */
+    suspend fun followLine(page: WebPage, line: Int): Boolean {
+        val node = page.nodes.getOrNull(line) ?: return false
+        bringToScreen(node)
+        /** What can be pressed may be inside it, or around it. */
+        fun inside(n: AccessibilityNodeInfo, depth: Int): AccessibilityNodeInfo? = if (n.isClickable) n else if (depth > 6) null else (0 until n.childCount).firstNotNullOfOrNull { i -> n.getChild(i)?.let { inside(it, depth + 1) } }
+        val pressed = inside(node, 0) ?: generateSequence(node.parent) { it.parent }.take(4).firstOrNull { it.isClickable } ?: node
+        return pressed.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     private suspend fun bringToScreen(node: AccessibilityNodeInfo): Boolean {
@@ -1171,6 +1274,9 @@ class ScreenHelper : AccessibilityService() {
         private const val MAX_ROWS = 2500
         /** How much of a page is searched for some words, and for how long. */
         private const val MAX_SEARCHED = 5000
+        private const val MAX_LINK = 160
+        /** Where Chrome says a link goes. */
+        private const val TARGET_URL = "AccessibilityNodeInfo.targetUrl"
         private const val SEARCH_MS = 5000L
         private const val MAX_SHOWN = 3
         private const val MAX_LABEL = 120
@@ -1197,6 +1303,7 @@ class ScreenHelper : AccessibilityService() {
         private const val HIDDEN = "(something private)"
         private const val SHOW_FIRST_MS = 1200L
         private const val SEEN_MS = 8000L
+        private const val HEARD_MS = 30_000L
         private const val TYPED_CHECK_MS = 250L
         private const val TYPED_CHECKS = 8
         /** Long enough for whatever else she pressed to be reported. The screen is waited for when it is read. */

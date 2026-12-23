@@ -35,6 +35,9 @@ sealed interface Step {
     /** The rest of what is being written is off the screen, most often because the keyboard has pushed it there. */
     data object Reveal : Step
 
+    /** It is still addressed to [to], who she no longer wants it to go to, with this [written] in the rest of it. */
+    data class Readdress(val to: String, val written: Map<Part, String>) : Step
+
     /** The way out of whatever is in front. */
     data object GoBack : Step
 
@@ -58,12 +61,20 @@ data class Errand(
     val message: String? = null,
     /** Send has been pressed. */
     val sending: Boolean = false,
+    /** The app that Send was last seen in. */
+    val sendIn: String? = null,
     /** Its chat has been opened, or the email it is being written in has been seen. */
     val opened: Boolean = false,
     /** Parts she wants left as they are, or says are done whatever the screen shows. */
     val settled: Set<Part> = emptySet(),
     /** Who the email was last seen to be going to, as that can be pushed off the screen while its empty box is still there. */
     val going: String? = null,
+    /** Who the email was addressed to before she said it was for someone else. */
+    val wrongly: String? = null,
+    /** What the app has put in each part. It is only put in again if she wants it changed, so that what she alters by hand is left. */
+    val wrote: Map<Part, String> = emptyMap(),
+    /** Parts she wants to be different from what was already said or written. */
+    val changed: Set<Part> = emptySet(),
 ) {
     enum class Kind(val called: String) { EMAIL("email"), CHAT("WhatsApp message"), TEXT("text message") }
 
@@ -73,12 +84,30 @@ data class Errand(
         Part.MESSAGE -> message
     }?.takeIf { it.isNotBlank() }
 
+    /** With [words] for [part], in place of any there were. [written] is what its box already has in it. */
+    fun saying(part: Part, words: String, written: String = ""): Errand {
+        val old = words(part)
+        if (words == old) return this
+        val job = if (part == Part.SUBJECT) copy(subject = words) else copy(message = words)
+        return if (old == null && written.isBlank()) job else job.copy(changed = changed + part, settled = settled - part)
+    }
+
+    /** With nothing for [part] any more, and what is there to be taken out. */
+    fun without(part: Part): Errand = (if (part == Part.SUBJECT) copy(subject = null) else copy(message = null))
+        .copy(changed = changed + part, settled = settled - part, wrote = wrote - part, sending = false)
+
+    /** With what is in the box for [part] as it should be, whether the app put it there or she did. */
+    fun done(part: Part, words: String? = null) = copy(changed = changed - part, wrote = if (words == null) wrote else wrote + (part to words))
+
+    /** Whether she has altered [part] by hand since the app wrote it, going by what is there [now]. */
+    fun alteredByHand(part: Part, now: String) = now.isNotBlank() && wrote[part]?.let { !HelperChecks.isSame(now, it) } == true
+
     /** With who it is [to] changed to, or filled in by, what she has said. */
     fun sendingTo(to: String): Errand {
         val given = if (kind == Kind.EMAIL) addressIn(to) else to.takeIf { it.none(Char::isLetter) }
         if (to == who || given != null && given == address) return this
         // An address she gives for someone already named is still theirs.
-        return copy(going = null, who = if (given != null) who ?: to else to, address = given, opened = false, sending = false, settled = settled - Part.TO)
+        return copy(going = null, wrongly = going ?: wrongly, who = if (given != null) who ?: to else to, address = given, opened = false, sending = false, settled = settled - Part.TO)
     }
 
     val missing: List<Part> get() = parts.filter { words(it) == null }
@@ -97,10 +126,27 @@ data class Errand(
     private fun goingTo(scene: Scene): String? =
         toBox(scene)?.typed?.ifBlank { null } ?: HelperChecks.recipients(scene.things.map { it.label })
 
-    fun next(scene: Scene): Step = when (kind) {
-        Kind.EMAIL -> nextInEmail(scene)
-        Kind.CHAT -> nextInChat(scene)
-        Kind.TEXT -> nextInText(scene)
+    /** The box for the subject or the message, if it is on the screen. */
+    fun boxFor(part: Part, scene: Scene): Seen? = when {
+        part == Part.SUBJECT -> scene.things.find { it.box != null && SUBJECT.containsMatchIn(it.name) }
+        kind == Kind.EMAIL -> messageBoxInEmail(scene)
+        else -> messageBoxInChat(scene)
+    }
+
+    // Its name goes once something is in it, so it is known by being the last that isn't anything else.
+    private fun messageBoxInEmail(scene: Scene) = scene.things.lastOrNull {
+        it.box != null && !SUBJECT.containsMatchIn(it.name) && !NOT_THE_MESSAGE.containsMatchIn(it.name) && !HelperChecks.isForAddress(it.name)
+    }
+
+    private fun messageBoxInChat(scene: Scene) =
+        scene.things.lastOrNull { it.box != null && CHAT_BOX.containsMatchIn(it.name) && !NOT_THE_MESSAGE.containsMatchIn(it.name) }
+
+    fun next(scene: Scene): Step = when {
+        // An alarm or a call has come up over it, so Send being out of sight doesn't mean that it was pressed.
+        sending && sendIn != null && scene.packageName != sendIn -> Step.Lost
+        kind == Kind.EMAIL -> nextInEmail(scene)
+        kind == Kind.CHAT -> nextInChat(scene)
+        else -> nextInText(scene)
     }
 
     /** Whether [step] would take her away from the screen she is on, as what she needs isn't there. A text always has to be opened. */
@@ -117,12 +163,15 @@ data class Errand(
             return Step.GoBack
         }
         val toBox = toBox(scene)
-        val going = goingTo(scene) ?: going
+        val shown = goingTo(scene)
+        // Another put in beside them would have it go to both.
+        if (wrongly != null && (shown == wrongly || shown == null && toBox == null || shown == null && !guiding && scene.packageName == GMAIL)) {
+            return Step.Readdress(wrongly, mapOf(Part.SUBJECT to subjectBox.typed, Part.MESSAGE to (messageBoxInEmail(scene)?.typed ?: message.orEmpty())))
+        }
+        val going = shown ?: going
         if (toBox != null && going == null && Part.TO !in settled) return toBox.fill(Part.TO)
         if (needs(Part.SUBJECT, subjectBox)) return subjectBox.fill(Part.SUBJECT)
-        // Its name goes once something is in it, so it is known by being the last that isn't anything else.
-        val messageBox = boxes.lastOrNull { it.id != subjectBox.id && !NOT_THE_MESSAGE.containsMatchIn(it.name) && !HelperChecks.isForAddress(it.name) }
-            ?: return Step.Reveal
+        val messageBox = messageBoxInEmail(scene) ?: return Step.Reveal
         if (needs(Part.MESSAGE, messageBox)) return messageBox.fill(Part.MESSAGE)
         val send = scene.button(SEND) ?: return Step.Reveal
         return Step.Send(send.id, send.label, send.where, buildMap {
@@ -134,7 +183,7 @@ data class Errand(
 
     private fun nextInChat(scene: Scene): Step {
         val name = who?.let(::plain).orEmpty()
-        val messageBox = scene.things.lastOrNull { it.box != null && CHAT_BOX.containsMatchIn(it.name) && !NOT_THE_MESSAGE.containsMatchIn(it.name) }
+        val messageBox = messageBoxInChat(scene)
         // On a tablet the chat is beside the list of them, so whose it is goes by the name along the top.
         val withThem = messageBox != null && (name.isEmpty() || (opened && !guiding) || scene.things.any { it.id != messageBox.id && it.box == null && "top" in it.where && isThem(it.label, name) })
         if (withThem) {
@@ -169,8 +218,12 @@ data class Errand(
     /** Whether there is something to be done about a box: nothing in it, or not what she wants when the app is writing it. */
     private fun needs(part: Part, box: Seen): Boolean {
         if (box.typed.isBlank()) return part !in settled
-        val want = words(part) ?: return false
-        return !guiding && !HelperChecks.holds(want, box.typed)
+        // With nothing wanted in its place, it is only to be emptied.
+        val want = words(part) ?: return part in changed
+        if (guiding) return part in changed && !HelperChecks.isSame(box.typed, want)
+        if (wrote[part] == want) return false
+        // Her new words may be some of the old ones, so finding them in there isn't enough.
+        return if (part in changed) box.typed.trim() != want.trim() else !HelperChecks.holds(want, box.typed)
     }
 
     /** With what she has [typed] in the box for [part]: whether it is what she had said, or null if she hadn't. */
@@ -231,6 +284,12 @@ data class Errand(
             // The first one named, as in "text Sue about the email".
             return KINDS.mapNotNull { (words, kind) -> words.find(job)?.let { it.range.first to kind } }.minByOrNull { it.first }?.second
         }
+
+        /** Whether [job] is answering a message, rather than reading one or finding an answer. */
+        fun isReply(job: String): Boolean = REPLY.containsMatchIn(job) && !READS.containsMatchIn(job)
+
+        private val REPLY = Regex("""\b(reply|replying|respond|(text|write|message) (\w+ )?back|answer (the|that|this|her|his|their|\w+'s) (text|message|whatsapp))\b""", RegexOption.IGNORE_CASE)
+        private val READS = Regex("""\b(read|find|look|check|delete|has|have|any|email|e-mail)\b""", RegexOption.IGNORE_CASE)
 
         private val KINDS = listOf(
             Regex("""\be-?mail""", RegexOption.IGNORE_CASE) to Kind.EMAIL,

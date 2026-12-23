@@ -46,6 +46,13 @@ class Consent {
         return true
     }
 
+    /** What she had just agreed to was stopped before it was done, so her yes still stands. [pressedAt] is when anything was last pressed. */
+    @Synchronized fun giveBack(pressedAt: Long) {
+        if (usedAt == 0L || pressedAt >= usedAt) return
+        usedTurn = -1
+        usedAt = 0L
+    }
+
     /**
      * Android and apps often ask "Are you sure?" straight after, which is the same thing she said yes to. But an OK to
      * something else isn't, and nor is the same button again: that would be a second message sent, or another one deleted.
@@ -81,7 +88,4 @@ class StuckWatch {
 data class Goal(
     val wanted: String,
     val finishedWhen: String,
-    /** The steps, from the model that thinks more carefully, and whether Gemini has been given them. */
-    val plan: String? = null,
-    val planGiven: Boolean = false,
 )
