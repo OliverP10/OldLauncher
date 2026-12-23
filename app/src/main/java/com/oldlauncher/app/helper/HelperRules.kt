@@ -209,7 +209,7 @@ object HelperRules {
     /** Whether it has asked her to press Send, which had better be there to press. */
     fun asksHerToSend(said: String): Boolean = Regex("[^.!?]+[.!?]?").findAll(said).any { asksHerToPress(it.value) && SEND_BUTTON.containsMatchIn(it.value) }
 
-    private val SEND_BUTTON = Regex("""\b(press|tap|touch|click|hit)\b[^.!?]{0,30}\bsend\b""", RegexOption.IGNORE_CASE)
+    private val SEND_BUTTON = Regex("""\b(press|tap|touch|click|hit)\b[^.!?,]{0,30}\bsend\b""", RegexOption.IGNORE_CASE)
 
     /** Whether it says there is a ring round something, as in "I have highlighted the subject box", so there had better be. */
     fun saysItIsRinged(said: String): Boolean = Regex("[^.!?]+[.!?]?").findAll(said.lowercase().replace('\u2019', '\'')).any {
