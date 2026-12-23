@@ -1160,7 +1160,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val row = screen?.let { withContext(Dispatchers.Main) { it.wordsNow() } }.orEmpty().filter { Regex("\\b${Regex.escape(name.trim())}\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) }
         val from = row.mapNotNull { HelperRules.numberIn(it) }.distinct().singleOrNull()
             // The chat that is open has only the number at the top of it.
-            ?: screen?.takeIf { messagesOpen()?.second == "text" }?.let { withContext(Dispatchers.Main) { it.wordsNow() } }.orEmpty().filter { it.none(Char::isLetter) }.mapNotNull(HelperRules::numberIn).distinct().singleOrNull()
+            ?: screen?.takeIf { messagesOpen()?.second == "text" }?.let { withContext(Dispatchers.Default) { it.numberOpen() } }
             ?: return null to ask
         return null to ok("The message from $name came from $from, a number that isn't saved on the tablet, so it can't be sure who it is. " +
             "Ask her: \"That number isn't saved on your tablet. Are you sure it's really $name?\" If she is sure, call write_message again with $from as to. If she isn't, tell her not to reply, and to check with family.")
@@ -1699,6 +1699,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val (one, two) = first.await() to second.await()
         if (one == null || two == null) return@coroutineScope (one ?: two)?.let { it to false }
         if (Doer.agree(one, two)) return@coroutineScope one to true
+        if (Doer.agree(two, one)) return@coroutineScope two to true
         Log.i(TAG, "Two readings of it differ: ${one.optString("why")} / ${two.optString("why")}")
         val third = host.decide(ask.copy(models = THIRD)) ?: return@coroutineScope one to false
         if (Doer.agree(third, one)) one to true else if (Doer.agree(third, two)) two to true else one to false
@@ -1834,7 +1835,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private suspend fun <T> inApp(app: String, leaving: String?, find: (Scene) -> T?): T? {
         val since = SystemClock.elapsedRealtime()
         while (SystemClock.elapsedRealtime() - since < PAGE_LOADS_MS) {
-            scene(leaving)?.takeIf { it.packageName == app }?.let(find)?.let { return it }
+            val scene = scene(leaving)?.takeIf { it.packageName == app }
+            scene?.let(find)?.let { return it }
+            // Such as an offer to update the app, which is in front of everything else.
+            scene?.things?.find { it.kind == "button" && NOT_NOW.matches(it.label.trim()) }?.let { screen?.press(it.id) }
             delay(SETTLE_MS / 4)
         }
         return null
@@ -2075,6 +2079,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val TYPED_MS = 8000L
         const val PHOTOS = "com.google.android.apps.photos"
         val NOT_SENT = Regex("""\b(not sent|couldn.t send|failed to send|not delivered)\b""", RegexOption.IGNORE_CASE)
+        val NOT_NOW = Regex("(not now|no thanks|skip)", RegexOption.IGNORE_CASE)
         val TAKEN = Regex("^(photo|video) taken on", RegexOption.IGNORE_CASE)
         /** How long WhatsApp may take to send something before it is said to be waiting. */
         const val CLOCK_MS = 5000L

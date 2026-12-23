@@ -54,7 +54,10 @@ class PageReaderTest {
 
     @Test fun aTimetableIsOnlyCertainWhenTwoReadingsAgree() {
         fun read(found: Boolean, vararg times: String) = org.json.JSONObject().put("found", found).put("times", org.json.JSONArray(times.toList()))
-        assertTrue(Doer.agree(read(true, "19:10", "20:25"), read(true, "1910")))
+        assertTrue(Doer.agree(read(true, "19:10"), read(true, "1910", "19:58")))
+        // Leaving at the same time isn't enough if it also says when it gets there.
+        assertFalse(Doer.agree(read(true, "19:10", "20:01"), read(true, "19:10", "19:58")))
+        assertFalse(Doer.agree(read(true, "19:10").put("answer", "It leaves at 19:10 and gets there at 20:01."), read(true, "19:10")))
         assertFalse(Doer.agree(read(true, "19:10"), read(true, "19:40")))
         assertFalse(Doer.agree(read(true, "19:10"), read(false)))
         assertTrue(Doer.agree(read(false), read(false)))

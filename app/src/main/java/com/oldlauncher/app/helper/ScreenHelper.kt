@@ -328,6 +328,14 @@ class ScreenHelper : AccessibilityService() {
             .append(HelperRules.where(at.left, at.top, at.right, at.bottom, to.screen.width(), to.screen.height())).append('\n')
     }
 
+    /** The number that the open chat is with, when it isn't in the contacts: it is beside the button to call it. */
+    fun numberOpen(): String? {
+        val all = read().elements.values
+        val call = all.find { it.kind == "button" && it.label.trim().equals("call", ignoreCase = true) } ?: return null
+        return all.filter { kotlin.math.abs(it.bounds.centerY() - call.bounds.centerY()) < call.bounds.height() && it.bounds.right <= call.bounds.left && it.label.none(Char::isLetter) }
+            .sortedByDescending { it.bounds.left }.firstNotNullOfOrNull { HelperRules.numberIn(it.label) }
+    }
+
     /** The message lowest down in the chat that is open, which is the newest. */
     fun newestInChat(): String? {
         val all = last?.elements?.values ?: return null
@@ -824,6 +832,8 @@ class ScreenHelper : AccessibilityService() {
         if (pointed.upTo != null) return followHidden(pointed)
         val there = stillThere(pointed)
         val at = Rect().also(pointed.node::getBoundsInScreen)
+        // Once it has gone, Send turns into something else in the very same place.
+        if (there && HelperChecks.isSend(pointed.label) && !HelperChecks.isSend((pointed.node.text ?: pointed.node.contentDescription)?.toString() ?: textsInside(pointed.node))) return pointedDone(pointed, pressed = true)
         if (there && at == pointed.bounds) return
         val listThere = pointedIn?.let { it.refresh() && it.isVisibleToUser } == true
         // Out of sight but still on the page: it has been scrolled away.
