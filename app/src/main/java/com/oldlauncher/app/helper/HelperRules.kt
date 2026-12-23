@@ -64,6 +64,10 @@ object HelperRules {
         return found
     }
 
+    /** Whether a line of YouTube's is a video to play, and not an advert or a channel. Its address can't always be had. */
+    fun isVideo(line: Line): Boolean = "Sponsored" !in line.words && "/aclk" !in line.to &&
+        ("/watch?v=" in line.to || line.link && Regex("""\d views\b.*\bago \d+ (second|minute|hour)""").containsMatchIn(line.words))
+
     /** The one telephone number in [words], as it is written there. */
     fun numberIn(words: String): String? = Regex("""(?<![\d.])\+?\d[\d ()-]{5,}\d""").findAll(words).map { it.value.trim() }.filter { n -> n.count(Char::isDigit) in 7..15 }.toList().singleOrNull()
 

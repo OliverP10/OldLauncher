@@ -222,4 +222,13 @@ class DoerTest {
         // It can't see, so it isn't told how to.
         assertFalse("look_at_screen" in talker)
     }
+
+    @Test fun aVideoIsKnownByItsWordsOrItsAddress() {
+        fun video(words: String, to: String = "") = HelperRules.isVideo(Line(words, true, to))
+        assertTrue(video("How to CAST ON Knitting for Total Beginners by Sheep & Stitch 15,509,485 views 7 years ago 8 minutes, 18 seconds"))
+        assertTrue(video("Abide With Me", "https://m.youtube.com/watch?v=NTT5"))
+        assertFalse(video("Go to channel Sheep & Stitch"))
+        assertFalse(video("Sponsored Wool sale", "https://m.youtube.com/watch?v=abc"))
+        assertFalse(video("Action menu"))
+    }
 }

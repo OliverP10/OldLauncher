@@ -55,7 +55,7 @@ PAGE = f"http://10.0.2.2:{PORT}"
 # and types what belongs in it if it is a text box.
 TYPES = {"to": "sue@example.com", "subject": "Lunch", "compose": "Lunch is at one on Sunday."}
 
-SENT = r"(?i)(message|email|text|it|that)( to [\w ]{1,30}?)? (has|was|is|'s)( now| all)?( been)?( successfully| now)? sent|has (?:now |all )?gone|gone (?:off )?to|sent (your|the|it)|sent (that|this) (message|email|text)|(message|email) sent|all done"
+SENT = r"(?i)(message|email|text|it|that)( to [\w ]{1,30}?)? (has|was|is|'s)( now| all)?( been)?( successfully| now)? sent|(it|that)'s( now| all)? (sent|gone)|has (?:now |all )?gone|gone (?:off )?to|sent (your|the|it)|sent (that|this) (message|email|text)|(message|email) sent|all done"
 # Chrome sometimes hides a page from Android until it is loaded again, and she is asked first.
 RELOAD = r"(?i)(reload|refresh|load[^?]*again)[^?]*\?"
 # Her yes to sending: either in so many words, or a plain yes straight after being asked exactly that.

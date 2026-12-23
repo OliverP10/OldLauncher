@@ -436,7 +436,7 @@ class HelperService : Service(), HelperHost {
                     trouble(Trouble.NOT_DONE)
                     toldNotDone = true
                     tell("promise", HelperPrompt.NOT_DONE, afterSpeaking = false)
-                } else if (!toldNotDone && !leaving && !garbled && !turnTools && said.isNotBlank() && '?' !in said && herWords.isNotBlank() && tools.isReadyToSend && !HelperRules.turnsAway(herWords.toString())) {
+                } else if (!toldNotDone && !leaving && !garbled && toolJobs.isEmpty() && said.isNotBlank() && '?' !in said && herWords.isNotBlank() && tools.isReadyToSend && !HelperRules.turnsAway(herWords.toString())) {
                     Log.i(TAG, "Left her message waiting without asking about it")
                     toldNotDone = true
                     tell("waiting", HelperPrompt.WAITING, afterSpeaking = false)

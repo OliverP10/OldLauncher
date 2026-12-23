@@ -18,7 +18,10 @@ class SitePage(val title: String, val address: String, val lines: List<Line>)
  * cookies are kept, and no page that has to do with money, or that is inside the home, is read.
  */
 object PageReader {
-    suspend fun read(address: String): SitePage? = withContext(Dispatchers.IO) { runCatching { fetch(address) }.getOrNull() }
+    suspend fun read(address: String): SitePage? = withContext(Dispatchers.IO) {
+        // Chrome leaves out the www. when it shows an address, and some websites aren't there without it.
+        listOf(address, address.replace(Regex("^https://(?!www\\.)"), "https://www.")).distinct().firstNotNullOfOrNull { runCatching { fetch(it) }.getOrNull() }
+    }
 
     private fun fetch(first: String): SitePage? {
         var address = first

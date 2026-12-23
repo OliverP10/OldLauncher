@@ -1229,8 +1229,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val began = SystemClock.elapsedRealtime()
         while (SystemClock.elapsedRealtime() - began < FIND_MS) {
             val page = readablePage(eyes) ?: continue
-            val video = page.lines.indexOfFirst { "/watch?v=" in it.to && "/aclk" !in it.to && "Sponsored" !in it.words }
+            val video = page.lines.indexOfFirst(HelperRules::isVideo)
             if (video < 0) {
+                Log.i(TAG, "No video among ${page.lines.size} lines")
                 delay(WAITS_MS)
                 continue
             }
@@ -1459,7 +1460,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     /** What came of reading a page through: [said] is the whole of it, and [lines] those the answer comes from. */
     private class Read(val said: JSONObject, val lines: List<Int>, val sure: Boolean) {
         val found get() = said.optBoolean("found")
-        val answer: String get() = said.optString("answer")
+        /** What she is to hear. It was checked as it was written, with its times in figures. */
+        val answer: String get() = Clock.aloud(said.optString("answer"))
     }
 
     /** Reads a page for the answer, and checks its times, prices, numbers and days against the lines it gives for them. */
@@ -1483,14 +1485,16 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             val second = host.decide(Doer.verify(question, answer, near.joinToString("\n") { i -> "${days[i]?.let { "(${Days.name(it)}) " }.orEmpty()}${Legs.plain(HelperRules.clip(HelperRules.withoutOrders(page[i].words), 600))}" }, around())) ?: return null
             return second.optString("problem").takeIf { !second.optBoolean("right", true) && it.isNotBlank() }?.let { "it was checked and found wrong: ${HelperRules.clip(it, 200)}" }
         }
-        val first = host.decide(ask) ?: return null
-        val wrong = wrong(first)
-        val mixed = amiss(first)
-        if (wrong.isEmpty() && mixed == null) return Read(first, lines(first), true)
-        Log.i(TAG, "Not borne out by the page, so asked again: ${first.optString("answer")}${mixed?.let { " ($it)" }.orEmpty()}")
-        val second = host.decide(Doer.again(ask, wrong, mixed), careful = true) ?: first
-        // Nothing it has made up, though it may still not have said which line it used.
-        return Read(second, lines(second), Doer.notBorneOut(second.optString("answer"), page.map { it.words }).isEmpty() && mixedUp(second) == null && Legs.wrongWay("$question ${host.lastSaid}", second.optString("answer"), lines(second).map { page[it].words }) == null)
+        var read = host.decide(ask) ?: return null
+        repeat(READS) { go ->
+            val wrong = wrong(read)
+            val mixed = amiss(read)
+            if (wrong.isEmpty() && mixed == null) return Read(read, lines(read), true)
+            Log.i(TAG, "Not borne out by the page: ${read.optString("answer")} (${(wrong + listOfNotNull(mixed)).joinToString()})")
+            if (go < READS - 1) read = host.decide(Doer.again(ask, wrong, mixed), careful = true) ?: return Read(read, lines(read), false)
+        }
+        // A time that is only somewhere else on the page is no better than one that was made up.
+        return Read(read, lines(read), false)
     }
 
     private fun answered(question: String, site: String, read: Read, where: String): JSONObject {
@@ -1838,6 +1842,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val MAX_HOPS = 7
         /** How many pages are read without opening them, and for how long, before looking another way. */
         const val SCOUTS = 5
+        /** How often a page is read before giving up on an answer that can be relied on. */
+        const val READS = 3
         const val RING_TRIES = 3
         const val QUIET_LOOK_MS = 9000L
         const val SCOUT_MS = 14_000L
