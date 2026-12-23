@@ -829,6 +829,9 @@ class ScreenHelper : AccessibilityService() {
     /** Whether something has a ring round it now. */
     val isPointing get() = overlay.highlighted != null
 
+    /** What the ring is round, or null if there is no ring. */
+    val pointedLabel: String? get() = overlay.highlighted?.label
+
     /** Takes the ring away, and stops following any text box it was round. */
     fun clearHighlight() {
         watchedBox = null

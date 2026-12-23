@@ -107,7 +107,8 @@ class HelperService : Service(), HelperHost {
 
     /** Whether something Android won't let it read, such as a question about allowing something, was last in front. */
     @Volatile private var unreadable = false
-    private val doing = ConcurrentHashMap.newKeySet<String>()
+    /** What is being done for Gemini now, with the id of the call that asked for it. */
+    private val doing = ConcurrentHashMap<String, String>()
 
     /** The same for two calls that would do the same thing. */
     private val LiveEvent.ToolCall.same get() = name + listOf("name", "text", "way", "kind", "to", "subject", "message", "clear", "she_agreed", "request", "question", "minutes").joinToString("|") { args.optString(it) }
@@ -422,6 +423,11 @@ class HelperService : Service(), HelperHost {
                 ) {
                     Log.i(TAG, "Asked her to press something without a ring")
                     tell("ring", HelperPrompt.NO_RING, afterSpeaking = false)
+                } else if (tools.way == true && !unreadable && !garbled && !toldNotDone && eyes?.pointedLabel?.let { !HelperChecks.isSend(it) } == true && HelperRules.asksHerToSend(said)) {
+                    // It has run on ahead of her, as when she is still to open the messages app.
+                    Log.i(TAG, "Asked her to press Send, with the ring round \"${eyes.pointedLabel}\"")
+                    toldNotDone = true
+                    tell("ahead", HelperPrompt.aheadOfHer(eyes.pointedLabel.orEmpty()), afterSpeaking = false)
                 } else if (!turnTools && !unreadable && !garbled && said.isNotBlank() && !said.trimEnd().endsWith("?") && eyes != null && !eyes.isPointing &&
                     eyes.frontPackage() != packageName && HelperRules.asksToSee(herWords.toString())
                 ) {
@@ -474,6 +480,8 @@ class HelperService : Service(), HelperHost {
                 runTools(event.calls)
             }
             is LiveEvent.ToolCancelled -> {
+                // Asked for again, it is done from the start, as nothing came of this one. The new one waits for this to stop.
+                doing.values.removeAll(event.ids.toSet())
                 val stopped = event.ids.mapNotNull { toolJobs.remove(it) }.onEach { it.cancel() }
                 // As when she says "Yes", stops for breath, and says "press Send" as well.
                 if (stopped.isNotEmpty()) scope.launch {
@@ -562,7 +570,7 @@ class HelperService : Service(), HelperHost {
         if (leaving) return
         lastWorkAt = SystemClock.elapsedRealtime()
         // It sometimes asks for the same thing again before the first has finished, which could send something twice.
-        val repeats = calls.filter { it.name in ONCE_AT_A_TIME && !doing.add(it.same) }
+        val repeats = calls.filter { it.name in ONCE_AT_A_TIME && doing.putIfAbsent(it.same, it.id) != null }
         val asker = session
         val job = scope.launch {
             val answers = oneAtATime.withLock {
@@ -617,7 +625,7 @@ class HelperService : Service(), HelperHost {
         calls.forEach { toolJobs[it.id] = job }
         job.invokeOnCompletion {
             calls.forEach { toolJobs.remove(it.id) }
-            (calls - repeats.toSet()).forEach { doing.remove(it.same) }
+            (calls - repeats.toSet()).forEach { doing.remove(it.same, it.id) }
         }
     }
 

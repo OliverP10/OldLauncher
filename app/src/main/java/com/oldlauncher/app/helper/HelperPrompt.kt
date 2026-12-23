@@ -170,6 +170,8 @@ object HelperPrompt {
         (if (asked == null) "If she seems to have stopped part way, ask her kindly for the rest in a few words that fit what she said, such as \"Find you what, dear?\" if she said \"Can you find me\"."
         else "If it doesn't answer what you asked her, it may well have been a television: don't mention it, and only ask her again: \"${HelperRules.clip(asked, 200)}\"") + "]"
 
+    fun aheadOfHer(ring: String) = "[App: You asked her to press Send, but there is nothing to send yet: she still has to press \"${HelperRules.clip(ring, 60)}\", which has the ring round it. Say only that, kindly. If she says she can't, or it doesn't work, offer to do it for her.]"
+
     fun wentOn(came: String) = "[App: The app has gone on with it by itself. $came]"
 
     /** So that it knows what she heard, if she asks what the noise was. */

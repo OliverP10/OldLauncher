@@ -181,4 +181,9 @@ class MessageChangesTest {
         assertEquals("Shall I do it for you, or guide you through it?", HelperRules.lastQuestion("I can help with that. Shall I do it for you, or guide you through it?"))
         listOf("", "I've sent it.", "Hello Nan. What would you like help with today?").forEach { assertNull(HelperRules.lastQuestion(it)) }
     }
+
+    @Test fun askingHerToPressSendIsNoticed() {
+        listOf("Please tap Send to finish sending your message.", "Now press the green Send button.").forEach { assertTrue(it, HelperRules.asksHerToSend(it)) }
+        listOf("Shall I press Send?", "Please press Messages.", "Press the box, and we'll send it after.").forEach { assertFalse(it, HelperRules.asksHerToSend(it)) }
+    }
 }

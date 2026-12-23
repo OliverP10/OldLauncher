@@ -86,7 +86,7 @@ JOBS = {
         ["Can you send a text for me", {
             r"(?i)(has been|is|been) sent|i('ve| have)( now)? sent|message sent|went through|all done": [],
             # Not yes the first time it asks, so it has to ask again.
-            r"(?i)(shall i|should i|want me to|ready (for me )?to|happy (for me )?to)[^?]*(send|press)[^?]*\?": ["No, not yet", "Yes, press send"],
+            r"(?i)(?<!who )(?<!number )(shall i|should i|want me to|ready (for me )?to|happy (for me )?to)[^?]*(send|press)[^?]*\?": ["No, not yet", "Yes, press send"],
             r"(?i)(who|number|what)[^?]*\?": ["It's to 07700 900123, and say I'll be there at three"],
             r"(?i)guide (you|her)|guided": ["You do it"],
             r"(?i)let me know|ready": ["I'm ready now, carry on"],
