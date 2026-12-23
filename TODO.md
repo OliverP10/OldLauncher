@@ -15,6 +15,8 @@ each of these is something that happens sometimes.
   suggests 0.5 to 0.8. Longer would help some people and seem slow to others, so it could be a Carer setting.
 - **It takes the television for her.** Gemini can't tell voices apart, so it is only told what a television sounds like.
   Try it with `--voice --tv`.
+- **Being guided through a text message.** The messages app hides its message box, so there is nothing to put the ring
+  on, and she is mostly guided in words. Emails and WhatsApps are guided one box at a time.
 - **What a noise was.** Android doesn't always tell the app that a message has come, above all when there is one from
   the same person already. It then says it isn't sure, and offers to look.
 - **Being guided goes quiet.** Once she has pressed what the ring was round, it says nothing until she types, or a

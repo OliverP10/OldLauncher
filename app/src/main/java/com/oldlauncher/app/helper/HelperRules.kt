@@ -315,8 +315,14 @@ object HelperRules {
 
     private val STRAY_TWO = Regex("""2(07\d{9})""")
 
-    /** Whether [to] is a whole phone number that can't be right, as nothing that long starts with anything but 0 here. */
-    fun misheardNumber(to: String): Boolean = isNumber(to) && '+' !in to && to.count { it.isDigit() } >= 10 && to.first { it.isDigit() } != '0'
+    /** Whether [to] is a phone number that can't be right: nothing that long starts with anything but 0 here, and a mobile number has 11 figures. */
+    fun misheardNumber(to: String): Boolean {
+        val digits = to.filter { it.isDigit() }
+        return isNumber(to) && '+' !in to && (digits.length >= 10 && digits[0] != '0' || digits.startsWith("07") && digits.length != 11)
+    }
+
+    /** Whether all she said was no, which is no to sending it yet, and not to what she has written. */
+    fun isOnlyNo(said: String): Boolean = Regex("""((no|nope|oh|not|dont|don t|do not|yet|now|just|wait|please|thank you|thanks|send|press|it|that|a|minute|moment|hang on|hold on) ?)+""").matches(plain(said))
 
     /** Whether [to] is a phone number rather than a name or an email address. */
     fun isNumber(to: String): Boolean = to.none { it.isLetter() || it == '@' } && to.count { it.isDigit() } >= 3

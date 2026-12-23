@@ -108,6 +108,7 @@ object Doer {
         "- ask_her only for what you truly can't work out: one short question. Never ask for what she has already said, and never whether to carry on.\n" +
         "- Sending, calling, deleting, buying or changing a setting needs her yes to exactly that. For a press like that, put in say what it will do and \"Shall I press\" with the word on the button, and the helper asks her if she hasn't said yes.\n" +
         "- done only once the screen shows what she wanted. In say, tell her what is there: the answer itself, such as who a message is from and what it says, not just that it is open. If she wanted to see something, such as a photo, it must be on the screen, and show puts it there.\n" +
+        "- Her newest message is the last one somebody sent her. In a list of chats, one whose words start with \"You:\" ends with a message she sent herself, so go to the newest that doesn't, and say who it is from.\n" +
         "- cannot when it can't be done here or two different ways have failed: say so kindly, with what she could do instead.\n" +
         "- say is for ask_her, done, cannot and a press that needs her yes. " + HER + "\n" + SAFETY
 

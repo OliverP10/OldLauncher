@@ -164,8 +164,8 @@ class MessageChangesTest {
     }
 
     @Test fun aMisheardNumberIsAskedForAgain() {
-        listOf("20770900123", "207-709-00123").forEach { assertTrue(it, HelperRules.misheardNumber(it)) }
-        listOf("07700 900123", "+447700900123", "01624 650000", "650000", "999", "5550123", "Sue", "sue1234567890@example.com").forEach { assertFalse(it, HelperRules.misheardNumber(it)) }
+        listOf("20770900123", "207-709-00123", "0770900123", "07700 9001234").forEach { assertTrue(it, HelperRules.misheardNumber(it)) }
+        listOf("07700 900123", "+447700900123", "01624 650000", "0800 1111", "650000", "999", "5550123", "Sue", "sue1234567890@example.com").forEach { assertFalse(it, HelperRules.misheardNumber(it)) }
         assertEquals("07700 900 123", HelperRules.inParts("07700-900123"))
         assertEquals("999", HelperRules.inParts("999"))
     }
@@ -185,5 +185,10 @@ class MessageChangesTest {
     @Test fun askingHerToPressSendIsNoticed() {
         listOf("Please tap Send to finish sending your message.", "Now press the green Send button.").forEach { assertTrue(it, HelperRules.asksHerToSend(it)) }
         listOf("Shall I press Send?", "Please press Messages.", "Press the box, and we'll send it after.").forEach { assertFalse(it, HelperRules.asksHerToSend(it)) }
+    }
+
+    @Test fun noToSendingIsNotNoToTheWords() {
+        listOf("No.", "No, not yet", "Not yet.", "No, don't send it yet", "Wait a minute").forEach { assertTrue(it, HelperRules.isOnlyNo(it)) }
+        listOf("No, delete it", "Take that out", "No, get rid of it", "No, make it two o'clock", "").forEach { assertFalse(it, HelperRules.isOnlyNo(it)) }
     }
 }

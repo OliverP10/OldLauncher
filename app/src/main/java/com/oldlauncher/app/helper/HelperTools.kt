@@ -795,6 +795,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "message" -> Part.MESSAGE
             else -> Part.MESSAGE.takeIf { nothingSaid && errand?.message != null && !args.optBoolean("she_agreed") }
         }?.takeIf { args.optString(it.name.lowercase()).isBlank() }
+        if (clear != null && readOut != null && HelperRules.isOnlyNo(host.lastSaid)) {
+            Log.i(TAG, "No to sending it, not to what it says")
+            return ok("NOT deleted: she only said no to sending it yet. It is still written and hasn't been sent. Ask her only: \"What would you like to change?\" Then wait for her answer. If she wants it deleted, she will say so.")
+        }
         if (clear != null && errand == null && gone) return ok("NOT deleted: the message has already been sent, so there is nothing left to take out. Tell her so kindly. Don't delete anything from the chat.")
         gone = false
         pressedSend = false
@@ -909,6 +913,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             if (scene == null) continue
             val job = errand?.seeing(scene)?.also { errand = it } ?: return null
             val step = job.next(scene)
+            if (step is Step.Send) errand = job.copy(sendIn = scene.packageName)
             if (scene.home || !job.leavesFor(step)) return step
             if (SystemClock.elapsedRealtime() - since > LOADING_MS) {
                 Log.i(TAG, "Nothing for it in ${scene.packageName}: ${scene.things.size} things, boxes ${scene.things.mapNotNull { it.box?.name }}, places ${scene.things.groupingBy { it.where }.eachCount()}")
@@ -1013,7 +1018,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                     eyes.back()
                     after("Pressed Back.")
                 }
-                is Step.Search, Step.Lost -> return lost()
+                is Step.Search, Step.Lost -> return if (job.sending) lost("Something else has come up over the message, so it can't be told whether it has gone. Don't say that it has.") else lost()
             }
         }
         return lost()
@@ -1653,6 +1658,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (screen == null) return fail(noScreen())
         if (HelperRules.isEmergency(host.lastSaid)) return ok("This is an emergency. Tell her only to hold down the red SOS button${if (showSos()) ", which has the ring round it," else ""} or ring 999, and to stay still. Ask her nothing else.")
         Errand.kindOf(request)?.takeIf { doing?.asked == null }?.let { return takeOver(it, how) }
+        // Answering what she has just been read. An email is answered with the Reply button on it, so not that.
+        if (Errand.isReply(request) && doing?.asked == null) KINDS.entries.find { it.value == messagesOpen()?.second && it.key != Errand.Kind.EMAIL }?.let { return takeOver(it.key, how) }
         when (how) {
             "guide_her" -> way = true
             "do_it_for_her" -> way = false

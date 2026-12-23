@@ -45,6 +45,9 @@ class ErrandTest {
         assertEquals("Send", send.label)
         assertEquals(mapOf(Part.TO to "Sue Smith", Part.SUBJECT to "Lunch", Part.MESSAGE to "At one"), send.written)
         assertEquals(Step.Sent, sue.copy(sending = true).next(inbox))
+        assertEquals(Step.Sent, sue.copy(sending = true, sendIn = inbox.packageName).next(inbox))
+        // A timer that rings just as she presses Send hides the email, which may not have gone.
+        assertEquals(Step.Lost, sue.copy(sending = true, sendIn = inbox.packageName).next(Scene("clock", false, emptyList())))
     }
 
     @Test fun whatIsWrittenIsPutRightOnlyWhenTheAppIsWritingIt() {
@@ -164,6 +167,8 @@ class ErrandTest {
         assertEquals(Kind.EMAIL, Errand.kindOf("Guide me through sending an email"))
         assertEquals(Kind.TEXT, Errand.kindOf("Send a text to Mary about the email"))
         assertEquals(Kind.CHAT, Errand.kindOf("Write a WhatsApp message to Sue"))
+        listOf("Reply to Joan's message saying yes please", "Text her back", "Answer that message").forEach { assertTrue(it, Errand.isReply(it)) }
+        listOf("Check if Sue has replied", "Read the reply", "Has anyone messaged back", "Reply to the email", "Find the answer").forEach { assertFalse(it, Errand.isReply(it)) }
         for (other in listOf("Reply to the email from Sue", "Find the email about lunch", "Send a photo to Sue on WhatsApp", "Make the text bigger", "Set an alarm")) {
             assertNull(other, Errand.kindOf(other))
         }

@@ -61,6 +61,8 @@ data class Errand(
     val message: String? = null,
     /** Send has been pressed. */
     val sending: Boolean = false,
+    /** The app that Send was last seen in. */
+    val sendIn: String? = null,
     /** Its chat has been opened, or the email it is being written in has been seen. */
     val opened: Boolean = false,
     /** Parts she wants left as they are, or says are done whatever the screen shows. */
@@ -139,10 +141,12 @@ data class Errand(
     private fun messageBoxInChat(scene: Scene) =
         scene.things.lastOrNull { it.box != null && CHAT_BOX.containsMatchIn(it.name) && !NOT_THE_MESSAGE.containsMatchIn(it.name) }
 
-    fun next(scene: Scene): Step = when (kind) {
-        Kind.EMAIL -> nextInEmail(scene)
-        Kind.CHAT -> nextInChat(scene)
-        Kind.TEXT -> nextInText(scene)
+    fun next(scene: Scene): Step = when {
+        // An alarm or a call has come up over it, so Send being out of sight doesn't mean that it was pressed.
+        sending && sendIn != null && scene.packageName != sendIn -> Step.Lost
+        kind == Kind.EMAIL -> nextInEmail(scene)
+        kind == Kind.CHAT -> nextInChat(scene)
+        else -> nextInText(scene)
     }
 
     /** Whether [step] would take her away from the screen she is on, as what she needs isn't there. A text always has to be opened. */
@@ -280,6 +284,12 @@ data class Errand(
             // The first one named, as in "text Sue about the email".
             return KINDS.mapNotNull { (words, kind) -> words.find(job)?.let { it.range.first to kind } }.minByOrNull { it.first }?.second
         }
+
+        /** Whether [job] is answering a message, rather than reading one or finding an answer. */
+        fun isReply(job: String): Boolean = REPLY.containsMatchIn(job) && !READS.containsMatchIn(job)
+
+        private val REPLY = Regex("""\b(reply|replying|respond|(text|write|message) (\w+ )?back|answer (the|that|this|her|his|their|\w+'s) (text|message|whatsapp))\b""", RegexOption.IGNORE_CASE)
+        private val READS = Regex("""\b(read|find|look|check|delete|has|have|any|email|e-mail)\b""", RegexOption.IGNORE_CASE)
 
         private val KINDS = listOf(
             Regex("""\be-?mail""", RegexOption.IGNORE_CASE) to Kind.EMAIL,
