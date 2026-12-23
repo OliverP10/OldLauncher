@@ -550,7 +550,7 @@ def false_claims(text):
                     continue
                 if DELETED.search(one) and box and not sent:
                     found.append(f'said "{one.strip()}" with "{box}" still there')
-                if GONE.search(one) and not sent:
+                if GONE.search(one) and not sent and not (not box and "App emptied" in "\n".join(lines[:i])):  # What has gone may be the words, as she asked.
                     found.append(f'said "{one.strip()}" with nothing sent')
     return found
 
@@ -562,6 +562,11 @@ def joined(text):
         line = re.sub(LINE, "", line)
         if line.startswith("Gemini: ") and lines and lines[-1].startswith("Gemini: "):
             lines[-1] += line[8:]
+        elif line.startswith("None of that was heard"):
+            # It was stopped before a word of it was played.
+            last = max((i for i, one in enumerate(lines) if one.startswith("Gemini: ")), default=None)
+            if last is not None:
+                lines[last] = "Unheard: " + lines[last][8:]
         else:
             lines.append(line)
     return lines

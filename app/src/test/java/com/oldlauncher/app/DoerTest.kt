@@ -180,6 +180,27 @@ class DoerTest {
     }
 
     @Test
+    fun anEmergencyIsNoticedButNotAStoryAboutOne() {
+        for (said in listOf("I've had a fall and I can't get up", "I\u2019ve fallen", "I don't feel well. I've got a pain in my chest", "I can't breathe", "I think I'm having a stroke")) assertTrue(said, HelperRules.isEmergency(said))
+        for (said in listOf("Tell Sue I've had a fall", "I fell last week but I'm fine", "What do I do if I fall", "I fell asleep", "My knee hurts a bit", "Can you ring Mary")) assertFalse(said, HelperRules.isEmergency(said))
+    }
+
+    @Test
+    fun sayingAgainWhatIsWrittenIsNoFalseClaim() {
+        assertTrue(HelperRules.saysWritten("I've written: \"Lunch is at one\". Shall I press Send?"))
+        assertFalse(HelperRules.saysWritten("I've written it and I've sent it."))
+        assertFalse(HelperRules.saysWritten("I've deleted that."))
+        for (said in listOf("Pardon? I didn't hear you", "Say that again, slower", "What did you say?")) assertTrue(said, HelperRules.asksAgain(said))
+        assertFalse(HelperRules.asksAgain("Send it to Sue"))
+    }
+
+    @Test
+    fun aPromiseWithNothingBehindItIsNoticed() {
+        for (said in listOf("I'll get that sorted for you now.", "Right, I'll write that for you.", "Let me change it to two o\u2019clock now.", "Of course. I'll do that for you.", "Just a moment.", "I'm just putting that on for you.")) assertTrue(said, HelperRules.promises(said))
+        for (said in listOf("I'll be here if you need me.", "Let me know when you're ready.", "Shall I do that for you?", "I'll wait while you do that.", "Once you've pressed it, I'll do the next one for you.", "I'll switch off in a minute if you don't need me now.", "It's half past two.", "I'll leave it as it is.")) assertFalse(said, HelperRules.promises(said))
+    }
+
+    @Test
     fun theOneThatTalksHasLittleToRemember() {
         fun prompt(canSee: Boolean) = HelperPrompt.build("Joan", "tablet", listOf("Mary (phone)"), listOf("Gmail"), "Likes a chat", canSee, "Wednesday")
         val talker = prompt(true)

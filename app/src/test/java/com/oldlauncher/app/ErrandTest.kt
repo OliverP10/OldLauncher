@@ -81,6 +81,19 @@ class ErrandTest {
         assertNull(seen.sendingTo("Mary").going)
     }
 
+    @Test fun anEmailGoesOnlyToTheOneSheChangedItTo() {
+        val sue = Errand(Kind.EMAIL, guiding = false, subject = "Lunch", message = "At one", opened = true).sendingTo("sue@example.com")
+        val written = email(subject = "Lunch", message = "At one", chip = "Sue Smith")
+        assertEquals("Sue Smith", (sue.seeing(written).next(written) as Step.Send).written[Part.TO])
+        val ann = sue.seeing(written).sendingTo("ann@example.com")
+        val step = ann.next(written) as Step.Readdress
+        assertEquals("Sue Smith", step.to)
+        assertEquals("At one", step.written[Part.MESSAGE])
+        // The names can be out of sight, and a second one mustn't be put in beside the first.
+        assertTrue(ann.next(email(subject = "Lunch", message = "At one")) is Step.Readdress)
+        assertEquals("Ann", (ann.next(email(subject = "Lunch", message = "At one", chip = "Ann")) as Step.Send).written[Part.TO])
+    }
+
     private val list = listOf(button(1, "New chat", "top left"), button(2, "Sue Smith picture, 14:36, Sue Smith, see you soon", "left side"), button(3, "Mary picture, 13:00, Mary, hello", "left side"))
     private fun chat(name: String, typed: String = "") = list + listOfNotNull(
         button(4, name, "top"), box(5, if (typed.isEmpty()) "Message" else "Message", typed, "bottom"), if (typed.isEmpty()) null else button(6, "Send", "bottom right"),

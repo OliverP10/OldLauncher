@@ -35,6 +35,9 @@ sealed interface Step {
     /** The rest of what is being written is off the screen, most often because the keyboard has pushed it there. */
     data object Reveal : Step
 
+    /** It is still addressed to [to], who she no longer wants it to go to, with this [written] in the rest of it. */
+    data class Readdress(val to: String, val written: Map<Part, String>) : Step
+
     /** The way out of whatever is in front. */
     data object GoBack : Step
 
@@ -64,6 +67,8 @@ data class Errand(
     val settled: Set<Part> = emptySet(),
     /** Who the email was last seen to be going to, as that can be pushed off the screen while its empty box is still there. */
     val going: String? = null,
+    /** Who the email was addressed to before she said it was for someone else. */
+    val wrongly: String? = null,
     /** What the app has put in each part. It is only put in again if she wants it changed, so that what she alters by hand is left. */
     val wrote: Map<Part, String> = emptyMap(),
     /** Parts she wants to be different from what was already said or written. */
@@ -100,7 +105,7 @@ data class Errand(
         val given = if (kind == Kind.EMAIL) addressIn(to) else to.takeIf { it.none(Char::isLetter) }
         if (to == who || given != null && given == address) return this
         // An address she gives for someone already named is still theirs.
-        return copy(going = null, who = if (given != null) who ?: to else to, address = given, opened = false, sending = false, settled = settled - Part.TO)
+        return copy(going = null, wrongly = going ?: wrongly, who = if (given != null) who ?: to else to, address = given, opened = false, sending = false, settled = settled - Part.TO)
     }
 
     val missing: List<Part> get() = parts.filter { words(it) == null }
@@ -154,7 +159,12 @@ data class Errand(
             return Step.GoBack
         }
         val toBox = toBox(scene)
-        val going = goingTo(scene) ?: going
+        val shown = goingTo(scene)
+        // Another put in beside them would have it go to both.
+        if (wrongly != null && (shown == wrongly || shown == null && toBox == null || shown == null && !guiding && scene.packageName == GMAIL)) {
+            return Step.Readdress(wrongly, mapOf(Part.SUBJECT to subjectBox.typed, Part.MESSAGE to (messageBoxInEmail(scene)?.typed ?: message.orEmpty())))
+        }
+        val going = shown ?: going
         if (toBox != null && going == null && Part.TO !in settled) return toBox.fill(Part.TO)
         if (needs(Part.SUBJECT, subjectBox)) return subjectBox.fill(Part.SUBJECT)
         val messageBox = messageBoxInEmail(scene) ?: return Step.Reveal

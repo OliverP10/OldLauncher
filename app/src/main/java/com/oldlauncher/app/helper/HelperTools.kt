@@ -960,6 +960,16 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 // The messages app shows whether it went, but not in a way the app can be sure of.
                 Step.Sent -> return if (job.kind == Errand.Kind.TEXT) look(true).also { sent() }.put("result", "Send has been pressed. If the message is there in the chat, and doesn't say it wasn't sent, tell her it has gone, once, in one short sentence, and ask \"Anything else I can help with?\"")
                 else ok(sent())
+                is Step.Readdress -> {
+                    if (job.kind != Errand.Kind.EMAIL || eyes.frontPackage() != Errand.GMAIL) return fail("NOT changed: it is still addressed to ${step.to}, and has NOT been sent. Tell her so, and that to take them off she can press their name beside To, and then Remove. Never say it is to anyone else until this tells you so.")
+                    val to = job.address?.let { it to null } ?: addressOf(job.who.orEmpty())
+                    val address = to.first ?: return to.second!!
+                    // The only sure way is a new one with the same words in it. The old one stays in Drafts.
+                    val written = Part.entries.filter { it != Part.TO }.associateWith { part -> if (part in job.changed) job.words(part).orEmpty() else step.written[part].orEmpty().ifBlank { job.words(part).orEmpty() } }
+                    writeEmail(address, written[Part.SUBJECT].orEmpty(), written[Part.MESSAGE].orEmpty()).takeIf { it.has("error") }?.let { return it }
+                    Log.i(TAG, "Started again, as it was addressed to someone else")
+                    errand = job.copy(address = address, wrongly = null, going = null, opened = true, changed = emptySet(), wrote = written.filterValues { it.isNotBlank() })
+                }
                 Step.Reveal -> if (!reveal(same)) return lost()
                 Step.GoBack -> {
                     if (++backs > 2) return lost()
@@ -1114,6 +1124,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             is Step.Ask -> "Ask her only: \"Who would you like to send it to?\" Then call write_message with the name."
             Step.Sent -> sent()
             Step.GoBack -> "Ask her to press the Back button at the bottom of the screen, so she can get to where she needs to be."
+            is Step.Readdress -> "It is still addressed to ${step.to}. In one or two short sentences, ask her to press that name beside To, and then Remove, so that it can go to ${errand?.who ?: "the right person"} instead."
             Step.OpenChat, Step.Reveal, Step.Lost -> null
         }
     }
@@ -1446,6 +1457,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
 
     private suspend fun doJob(request: String, how: String): JSONObject {
         if (screen == null) return fail(noScreen())
+        if (HelperRules.isEmergency(host.lastSaid)) return ok("This is an emergency. Tell her only to hold down the red SOS button${if (showSos()) ", which has the ring round it," else ""} or ring 999, and to stay still. Ask her nothing else.")
         Errand.kindOf(request)?.takeIf { doing?.asked == null }?.let { return takeOver(it, how) }
         when (how) {
             "guide_her" -> way = true
@@ -1501,7 +1513,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 }
             }
             when (move.action) {
-                "done" -> return over(job, "Tell her this, in these words, and nothing more: \"${move.say}\"")
+                "done" -> return over(job, "Tell her this, in these words, and nothing more: \"${move.say}\"").apply {
+                    // Otherwise she would be asked what kind of message to answer it with, having just been read it.
+                    messagesOpen()?.let { put("if_she_answers_it", "It is ${it.first}. If she wants to reply, call write_message with kind ${it.second} and who it is from, without asking her which kind.") }
+                }
                 "cannot" -> return over(job, "Tell her this, in these words: \"${move.say}\"", failed = true)
             }
             if (move.action == "wait") {
@@ -1545,6 +1560,27 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 return result
             }
         }
+    }
+
+    /** For when she has fallen or is ill: the button that gets help, with a ring round it. False if there isn't one. */
+    suspend fun showSos(): Boolean {
+        val eyes = screen ?: return false
+        goHome()
+        repeat(6) {
+            delay(SETTLE_MS / 2)
+            val button = withContext(Dispatchers.Main) { eyes.look() }.elements.values.firstOrNull { it.label.startsWith("SOS") && it.kind != "text" }
+            if (button != null) return withContext(Dispatchers.Main) { eyes.highlight(button.id, "Hold this down") } == null
+        }
+        return false
+    }
+
+    /** What sort of messages the app in front is for, and what write_message calls them. */
+    private fun messagesOpen(): Pair<String, String>? = when (screen?.frontPackage()) {
+        null -> null
+        Telephony.Sms.getDefaultSmsPackage(context) -> "a text message" to "text"
+        "com.whatsapp" -> "a WhatsApp message" to "whatsapp"
+        "com.google.android.gm" -> "an email" to "email"
+        else -> null
     }
 
     private fun over(job: DoerJob, tell: String, failed: Boolean = false): JSONObject {
@@ -1660,7 +1696,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val WORK_MS = 25_000L
         const val WAITS_MS = 2500L
         const val FIND_MS = 30_000L
-        const val PLAYS_TRIES = 7
+        const val PLAYS_TRIES = 10
         /** What does something, rather than only looking or opening. */
         val CHANGES = setOf("press", "hold", "type", "press_enter")
         val LOOKS_UP = setOf("look_up", "search_web", "open_web_page", "open_app")

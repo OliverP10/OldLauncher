@@ -354,6 +354,9 @@ object HelperRules {
     /** Whether it says that it has itself just done something on the tablet, or looked something up. */
     fun saysItDidIt(said: String): Boolean = sentences(said).any { DID_IT.containsMatchIn(it) && it.last() in ".!" && !NOT_SENT.containsMatchIn(it) }
 
+    /** Whether all it says it has done is to write something. */
+    fun saysWritten(said: String): Boolean = sentences(said).flatMap { DID_IT.findAll(it) }.map { it.value }.let { all -> all.any() && all.all { Regex("""(typed|written|put)$""").containsMatchIn(it) } }
+
     /** Whether she is only asking about what has been done already, so that saying it has been is a fair answer. */
     fun asksIfDone(her: String): Boolean = Regex("""\b(did|have|has|was|were|is) (you|it|that|(the|my) \w+|they)\b(?! (able|please))""", RegexOption.IGNORE_CASE).containsMatchIn(her)
 
@@ -381,6 +384,16 @@ object HelperRules {
         return WILL_DO.containsMatchIn(last) && !last.endsWith("?") && !NOT_YET.containsMatchIn(last)
     }
 
+    /** Whether it says that it is about to do anything at all. Said at the end of a turn in which it did nothing, nothing would come of it. */
+    fun promises(said: String): Boolean {
+        val last = Regex("[^.!?]+[.!?]*\\s*$").find(said.lowercase().replace('\u2019', '\''))?.value?.trim() ?: return false
+        return PROMISE.containsMatchIn(last) && !last.endsWith("?") && !NOT_YET.containsMatchIn(last)
+    }
+
+    private val PROMISE = Regex(
+        """\b(i'll|i will|let me|i'm going to|i am going to|i'm just|i can) (just |now |quickly |also |gladly |happily |certainly )*(?!be\b|wait\b|stay\b|know\b|say\b|tell\b|leave\b|always\b|never\b|not\b|switch\b|stop\b|go now\b|let you\b|here\b|help\b|hear\b|understand\b|see (why|how|that)\b|imagine\b|only\b)\w+[^.!?]*\b(for you|now|sorted|done|that|it|this|right away|straight away|on)\b|\b(just a|one) (moment|second|minute|sec)\b|\bbear with me\b""",
+    )
+
     private val WILL_DO = Regex("""\b(i'll|i will|let me|let's|i'm going to|i am going to) (just |now |quickly |also )*(scroll|look|check|search|find|open|go|try|see|have a|take a)\b""")
     private val NOT_YET = Regex("""\b(when|once|if|after|until|unless|as soon as|whenever)\b""")
 
@@ -403,6 +416,21 @@ object HelperRules {
     private const val STEPS = "press|tap|click|push|type|write|put|close|open|clear|get rid|send|enter|fill|search|go|take|delete|remove|do"
     private val STEP = Regex("""\b(can|could|will|would) you\b( \w+){0,2}? ($STEPS)\b|^(please |just |ok |okay |no |yes |and )*($STEPS)\b|\byou ($STEPS)\b""")
     private val ONLY_TELL = Regex("""\b(show|guide|teach|tell|explain|help) me\b|\bhighlight\b""")
+
+    /** Whether she is hurt, ill or in danger now, by what she says of herself. */
+    fun isEmergency(said: String): Boolean {
+        val words = said.lowercase().replace('\u2019', '\'')
+        return EMERGENCY.containsMatchIn(words) && !NOT_NOW.containsMatchIn(words)
+    }
+
+    private val EMERGENCY = Regex(
+        """\bi('ve| have)( just)? (had a (bad |nasty )?fall|fallen)\b|\bi (just )?fell\b|\b(can't|cannot|can not) (get up|breathe|move my)\b|\bi('ve| have)( got)? (a |an |some )?(\w+ )?(pain|pains|tightness) in my chest\b|\bpains? in my chest\b|\bchest pains?\b""" +
+            """|\b(i'm|i am|i think i'm|i think i am) having a (stroke|heart attack)\b|\b(there's|there is) a fire\b|\b(i'm|i am) bleeding\b|\bi need an ambulance\b|\b(there's|there is) (someone|somebody|a man) (in|breaking into) (the|my) house\b""",
+    )
+    private val NOT_NOW = Regex("""\b(last|years?|months?|weeks?) (ago|week|month|year)\b|\bago\b|\byesterday\b|\bwhat (do|should|would)\b|\bif i\b|\bwhen i was\b|\bused to\b|\bfell (asleep|out|for)\b|\b(tell|write|text|message|say to|email)\b""")
+
+    /** Whether she wants to hear again what it said. */
+    fun asksAgain(said: String): Boolean = Regex("""\b(pardon|say (that|it) again|repeat (that|it)|what did you say|(didn't|did not|couldn't|can't) (quite )?(hear|catch)|come again|once more)\b""").containsMatchIn(said.lowercase().replace('\u2019', '\''))
 
     /** Whether she says she has done what she was asked to, which is to be believed over what the screen seems to say. */
     fun saysDone(said: String): Boolean {
