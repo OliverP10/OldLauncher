@@ -310,6 +310,27 @@ object HelperRules {
 
     private val STRAY_TWO = Regex("""2(07\d{9})""")
 
+    /** Whether [to] is a whole phone number that can't be right, as nothing that long starts with anything but 0 here. */
+    fun misheardNumber(to: String): Boolean = isNumber(to) && '+' !in to && to.count { it.isDigit() } >= 10 && to.first { it.isDigit() } != '0'
+
+    /** Whether [to] is a phone number rather than a name or an email address. */
+    fun isNumber(to: String): Boolean = to.none { it.isLetter() || it == '@' } && to.count { it.isDigit() } >= 3
+
+    /** A number a few figures at a time, so that she can follow it as it is read out: "07700 900 123". */
+    fun inParts(number: String): String {
+        val digits = number.filter { it.isDigit() || it == '+' }
+        return if (digits.length < 7) digits else (listOf(digits.dropLast(6)) + digits.takeLast(6).chunked(3)).joinToString(" ")
+    }
+
+    /**
+     * Whether [words] were her answer to the helper, such as "You do it" said a moment late, and not what she wants
+     * written. Not if she said to write it. A plain yes or no may well be all she wants to say to someone.
+     */
+    fun isAnswerToIt(words: String, said: String): Boolean = ANSWER_TO_IT.matches(plain(words)) && !TO_WRITE.containsMatchIn(said)
+
+    private val ANSWER_TO_IT = Regex("""((yes|no|ok|okay|oh|please) )*(you do it|you do that|do it|do it for me|you do it for me|guide me|not yet|not now|carry on|go on|go ahead|press send|send it|that s right carry on)( for me)?( please| dear| now)*""")
+    private val TO_WRITE = Regex("""\b(say|says|saying|tell|write|put|type)\b""", RegexOption.IGNORE_CASE)
+
     /** Whether it said that a message has gone, rather than that it hasn't yet, or asking about it. */
     fun saysSent(said: String): Boolean = Regex("[^.!?]+[.!?]*").findAll(said.lowercase().replace('\u2019', '\'')).map { it.value }
         .any { SENT.containsMatchIn(it) && !it.trimEnd().endsWith("?") && !NOT_SENT.containsMatchIn(it) }

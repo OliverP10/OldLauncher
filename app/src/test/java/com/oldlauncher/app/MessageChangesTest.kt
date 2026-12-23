@@ -162,4 +162,18 @@ class MessageChangesTest {
         assertFalse(HelperRules.sameMessage(null, "Good morning"))
         assertFalse(HelperRules.sameMessage("", ""))
     }
+
+    @Test fun aMisheardNumberIsAskedForAgain() {
+        listOf("20770900123", "207-709-00123").forEach { assertTrue(it, HelperRules.misheardNumber(it)) }
+        listOf("07700 900123", "+447700900123", "01624 650000", "650000", "999", "5550123", "Sue", "sue1234567890@example.com").forEach { assertFalse(it, HelperRules.misheardNumber(it)) }
+        assertEquals("07700 900 123", HelperRules.inParts("07700-900123"))
+        assertEquals("999", HelperRules.inParts("999"))
+    }
+
+    @Test fun anAnswerToTheHelperIsNotWritten() {
+        listOf("You do it.", "Not yet.", "No, not yet", "Carry on.", "Press Send.", "Yes, press send", "Do it for me please").forEach { assertTrue(it, HelperRules.isAnswerToIt(it, it)) }
+        listOf("How are you?", "Yes", "No", "Go on your own", "You do it so well", "Not yet, but soon").forEach { assertFalse(it, HelperRules.isAnswerToIt(it, it)) }
+        assertFalse(HelperRules.isAnswerToIt("Not yet", "Tell her not yet"))
+        assertFalse(HelperRules.isAnswerToIt("Carry on", "Say carry on"))
+    }
 }

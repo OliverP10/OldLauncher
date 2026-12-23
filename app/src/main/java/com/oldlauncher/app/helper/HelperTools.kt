@@ -807,12 +807,19 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (old == null) stuck.clear()
         var job = old ?: Errand(kind, guiding)
         fun given(name: String) = args.optString(name).trim().takeIf { it.isNotEmpty() }
-        given("to")?.let { job = job.sendingTo(HelperRules.heardNumber(it)) }
+        val to = given("to")?.let(HelperRules::heardNumber)
+        if (to != null && HelperRules.misheardNumber(to)) {
+            Log.i(TAG, "That can't be a phone number")
+            return fail("NOT done: $to can't be a phone number, so it was misheard. Ask her only: \"Could you say the number again for me, a few figures at a time?\" Then call this again with it as to.").put("asks", true)
+        }
+        to?.let { job = job.sendingTo(it) }
         if (clear != null) return empty(job.copy(guiding = guiding), clear)
         val now = scene()
         fun written(part: Part) = now?.let { job.boxFor(part, it) }?.box?.typed.orEmpty()
         given("subject")?.let { job = job.saying(Part.SUBJECT, it, written(Part.SUBJECT)) }
-        given("message")?.let { if (it != job.message) job = job.saying(Part.MESSAGE, it, written(Part.MESSAGE)).copy(opened = job.opened && kind != Errand.Kind.TEXT, sending = false) }
+        val answered = given("message")?.let { HelperRules.isAnswerToIt(it, host.lastSaid) } == true
+        if (answered) Log.i(TAG, "That was her answer, not her message")
+        given("message")?.takeUnless { answered }?.let { if (it != job.message) job = job.saying(Part.MESSAGE, it, written(Part.MESSAGE)).copy(opened = job.opened && kind != Errand.Kind.TEXT, sending = false) }
         given("leave")?.let { job = job.copy(settled = job.settled + Part.valueOf(it.uppercase())) }
         val chosen = way
         // With a chat already open and Gemini not saying who, it is whoever's chat that is. She hears who before it is sent.
@@ -1046,6 +1053,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private fun readBack(written: Map<Part, String>): JSONObject = ok("It is all written, and has NOT been sent. Read it back to her once, from here, then ask \"Shall I press Send?\" If she says yes, call write_message with she_agreed true. If she wants something changed, call it with all of it as it should be now, or with clear if she wants it deleted.").apply {
         readOut = written
         written.forEach { (part, words) -> put(part.name.lowercase(), HelperRules.clip(words, 600)) }
+        // A number is easily misheard, and nothing on the screen says whose it is.
+        errand?.who?.takeIf(HelperRules::isNumber)?.let {
+            put("first", "It is going to a number she said out loud, so begin with: \"It's going to ${HelperRules.inParts(it)}.\" Say every figure of it.")
+        }
     }
 
     /** Opens the chat, or the messages app with the text ready written. Returns what stopped it, or null. */
