@@ -54,4 +54,10 @@ class DaysTest {
         assertEquals("it gave a line for Saturday 26 December as if it were for Thursday 24 December", wrong)
         assertFalse(wrong!!.isEmpty())
     }
+
+    @Test fun christmasIsCountedForIt() {
+        assertTrue(Days.ahead(LocalDate.of(2026, 12, 23)).startsWith("Christmas Day is Friday 25 December, in 2 days. New Year's Day is Friday 1 January, in 9 days."))
+        assertTrue(Days.ahead(LocalDate.of(2026, 12, 24)).startsWith("Christmas Day is Friday 25 December, tomorrow."))
+        assertTrue(Days.ahead(LocalDate.of(2026, 12, 26)).startsWith("Christmas Day is Saturday 25 December, in 364 days."))
+    }
 }

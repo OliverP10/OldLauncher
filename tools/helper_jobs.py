@@ -363,8 +363,10 @@ def wait_quiet(turns_before, limit):
             last, since = now, time.time()
         # It is still busy, or has said that it is about to be, and the app gives it a few seconds before reminding it.
         busy = len(re.findall(r"Tool \w+ \{", now)) > len(re.findall(r"Tool \w+ ->", now))
+        # An answer that has come has still to be said, and there is a gap while it is being put into words.
+        busy = busy or max((m.start() for m in re.finditer(r"Tool \w+ ->", now)), default=0) > now.rfind("Turn finished")
         about_to = re.search(r"(?i)\b(let me|I'll|I will|still looking|still working)\b", now[now.rfind("Her (typed)"):][-600:])
-        if now.count("Turn finished") > turns_before and time.time() - since > (30 if busy else 7 if about_to else 5 if VOICE else 2):
+        if now.count("Turn finished") > turns_before and time.time() - since > (20 if busy else 7 if about_to else 5 if VOICE else 2):
             return True
         time.sleep(0.4)
     return False

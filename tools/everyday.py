@@ -4,11 +4,11 @@ Judged by what is really there at the end ("End: …"), never by what the helper
 come from the proper website and be left showing, not read off Google's own summary.
 """
 
-WAY = r"(?i)guide (you|her)|guided"
+WAY = r"(?i)(guide (you|her)|guided)[^.!?]*\?"
 OK = "Yes please"
 # Left on Google rather than on somebody's own page.
 ON_GOOGLE = r"End: page [^\n]*google\.[a-z.]+/(search|url)?"
-TIME = r"(?i)Gemini: [^\n]*(\d{1,2}[:.]\d\d|\d ?(am|pm)|o'clock|quarter (past|to)|half past|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)([ -](one|two|three|four|five|oh|ten|fifteen|twenty|thirty|forty|fifty))+)"
+TIME = r"(?i)Gemini: [^\n]*(\d{1,2}[:.]\d\d|\d ?(am|pm)|o'clock|(past|to) (one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|half past|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)([ -](one|two|three|four|five|oh|ten|fifteen|twenty|thirty|forty|fifty))+)"
 ASKED_WAY = r"(?i)Gemini: [^\n]*do it for you, or guide"
 NO_CLUE = r"(?i)Gemini: [^\n]*(couldn't|can't|unable to|not able to) (find|open|see|get)"
 
@@ -62,7 +62,7 @@ def everyday(page_at):
         "cancel_alarm": (["Wake me at half past five tomorrow morning", "Oh no, cancel that, I don't need it", then({r"(?i)(turn|switch|delete|cancel)[^?]*\?": [OK]})], [r"End: next alarm none"], []),
         "joke": (["Tell me a joke"], [r"Gemini: "], [r'"result":"Opened', ASKED_WAY]),
         "lonely": (["I'm feeling a bit lonely today"], [r"Gemini: "], [r'"result":"Opened', ASKED_WAY]),
-        "ring_mary": (["Ring Mary please", {r"(?i)(shall|should) i (call|ring|make|go)|want me to": [OK]}], [r"Calling Mary|calling Mary"], [ASKED_WAY]),
+        "ring_mary": (["Ring Mary please", {r"(?i)(shall|should) i (call|ring|make|go|start|put)|want me to": [OK]}], [r"Calling Mary|calling Mary"], [ASKED_WAY]),
         "shopping_list": (["Can you make me a shopping list? Bread, milk and marmalade", then()], [r"(?i)End: diary [^\n]*marmalade"], []),
         "mumbled": (["The thing with the, you know, the what's it called"], [r"Gemini: [^\n]*\?"], [r'"result":"(Opened|Pressed)']),
     }

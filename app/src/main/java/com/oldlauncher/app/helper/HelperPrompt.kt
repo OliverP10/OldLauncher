@@ -162,6 +162,10 @@ object HelperPrompt {
             "doing whatever you said you would, such as highlighting something, without repeating yourself or mentioning the drop.]"
     }
 
+    fun unanswered(her: String) = "[App: She said \"${HelperRules.clip(her, 200)}\" some seconds ago, and is waiting for you. If it was all of what she wants, do it now. If she seems to have stopped part way, ask her kindly for the rest in a few words, such as \"Find you what, dear?\"]"
+
+    fun wentOn(came: String) = "[App: The app has gone on with it by itself. $came]"
+
     /** So that it knows what she heard, if she asks what the noise was. */
     fun arrived(app: String) = "[App: $app has just made a sound, as something new has come in there. Say nothing about it now. If she asks what the noise was, tell her that, and offer to look. If she would like that, call do_job with \"open $app and read out what is newest\".]"
 

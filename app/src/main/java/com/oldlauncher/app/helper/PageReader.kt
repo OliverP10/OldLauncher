@@ -84,8 +84,10 @@ object PageReader {
         val to = if (tag.normalName() == "a") tag.absUrl("href") else ""
         if (tag.normalName() == "a" || tag.normalName() == "button") {
             val words = wordsOf(tag).ifBlank { tag.attr("aria-label").ifBlank { tag.attr("title") } }
+            // Otherwise nothing says which day of a row of them the rest of the page is about.
+            val chosen = listOfNotNull(tag, tag.parent()).any { it.attr("aria-selected") == "true" || it.attr("aria-current").let { c -> c.isNotEmpty() && c != "false" } || CHOSEN.containsMatchIn(it.className()) }
             val number = to.takeIf { it.startsWith("tel:") }?.removePrefix("tel:")?.takeIf { n -> n.filter(Char::isDigit).takeLast(6) !in words.filter(Char::isDigit) }
-            return if (words.isBlank()) emptyList() else listOf(Piece(Line(words + number?.let { " $it" }.orEmpty(), true, to), tag))
+            return if (words.isBlank()) emptyList() else listOf(Piece(Line(words + number?.let { " $it" }.orEmpty() + if (chosen) " (the one showing now)" else "", true, to), tag))
         }
         // Words run together on one line are read together, with any links in them after.
         if (tag.children().none { isBlock(it) }) {
@@ -153,6 +155,7 @@ object PageReader {
     /** The parts of a time, or of a price, are often set out each on its own. */
     private val APART = Regex("""(?<=\d) ?([:.]) ?(?=\d\d\b)|(?<=£) (?=\d)""")
     private val SPACES = Regex("[\\s\\u00a0\\u200b]+")
+    private val CHOSEN = Regex("""(^|[ _-])(active|selected|current)( |$)""")
     private val HIDDEN = Regex("display: *none|visibility: *hidden")
     private val UNSEEN = setOf("script", "style", "noscript", "template", "svg", "iframe", "head", "select", "video", "audio", "canvas", "object")
     private val WITHIN_A_WORD = setOf("b", "i", "em", "strong", "u", "sup", "sub", "mark", "font", "small", "wbr")

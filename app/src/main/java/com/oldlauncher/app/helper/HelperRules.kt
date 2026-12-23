@@ -280,7 +280,7 @@ object HelperRules {
     private val NOT_PRESSED = setOf("text", "picture", "scrolling list")
     /** Words that only mean a text box when they are called one. */
     private val NEEDS_BOX = setOf("name", "email", "message", "number")
-    private val TOO_VAGUE = setOf("name", "number", "button", "text", "box", "text box", "the", "here", "it", "this", "that", "screen", "press", "type")
+    private val TOO_VAGUE = setOf("name", "number", "button", "text", "box", "text box", "the", "here", "it", "this", "that", "screen", "press", "type", "you", "your", "me", "now", "again", "please", "helper")
 
     /** Whether it has asked her what to write, so that whatever she says next, even a question, is what to put. */
     fun asksWhatToWrite(said: String): Boolean {

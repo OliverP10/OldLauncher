@@ -135,7 +135,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private fun talking(): JSONArray = JSONArray().apply {
         val all = allDeclarations(true).let { a -> List(a.length()) { a.getJSONObject(it) } }.associateBy { it.getString("name") }
         put(all["write_message"])
-        put(LiveProtocol.function("look_up", "Finds the answer to a question on the proper website, and leaves it showing. For anything about today, or that changes, or that you aren't sure of: boat, bus and train times, the weather, the news, what's on television, opening times, telephone numbers of businesses, prices, events. Also when she asks to see such a thing. Takes a few seconds, so say a few words first, such as \"I'll have a look for you\".",
+        put(LiveProtocol.function("look_up", "Finds the answer to a question on the proper website, and leaves it showing. For anything about today, or that changes, or that you aren't sure of: boat, bus and train times, the weather, the news, what's on television, opening times, telephone numbers of businesses, prices, events. Also when she asks to see such a thing. Not for what you can work out, such as a sum, a spelling or how many days it is until a date. Takes a few seconds, so say a few words first, such as \"I'll have a look for you\".",
             listOf(Param("question", "STRING", "All of what she wants to know, as a full question that makes sense by itself, with any place, day or name she has given now or earlier."))))
         put(LiveProtocol.function("do_job", "Does anything else on the tablet, from start to finish, such as finding a photo, reading her a message or what is on the screen, moving something in the calendar, changing or turning off an alarm, showing her where something is, or getting her out of a muddle. It can see the screen and you can't. It tells you what to say or ask. Call it again with each thing she answers. Takes a few seconds, so say a few words first, such as \"Let me see\".",
             listOf(Param("request", "STRING", "What she wants, with every detail she has given, or what she has just answered."),
@@ -200,6 +200,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     suspend fun run(name: String, args: JSONObject): JSONObject = try {
         // The ring would be left pointing at the wrong thing.
         if (name in MOVES_ON) screen?.clearHighlight()
+        unfinished = null
         if (guiding && !stepAsked && name in HERS_WHEN_GUIDED) ringInstead(name, args)
         else hersToOpen(name, args) ?: hersToWrite(name, args)?.let(::fail) ?: when (name) {
             "write_message" -> writeMessage(args)
@@ -358,6 +359,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     /** She has [said] something new. Once a job has been checked, how she wanted it done says nothing about the next one. */
     fun sheSpoke(said: String) {
         if (checked) forgetJob()
+        unfinished = null
         stepAsked = HelperRules.asksForStep(said)
         saidDone = HelperRules.saysDone(said)
         saidRight = HelperRules.saysRight(said)
@@ -1225,10 +1227,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val eyes = screen ?: return fail(noScreen())
         openPage("https://www.youtube.com/results?search_query=" + Uri.encode(what))
         val began = SystemClock.elapsedRealtime()
-        var seen = false
         while (SystemClock.elapsedRealtime() - began < FIND_MS) {
             val page = readablePage(eyes) ?: continue
-            seen = true
             val video = page.lines.indexOfFirst { "/watch?v=" in it.to && "/aclk" !in it.to && "Sponsored" !in it.words }
             if (video < 0) {
                 delay(WAITS_MS)
@@ -1246,8 +1246,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             }
             return ok("\"$called\" is open on the screen but isn't playing yet. Ask her to press the picture in the middle to start it.")
         }
-        if (!seen) return ok("Videos of \"$what\" are on the screen, but none could be started for her. Ask her to press the picture of the one she would like.")
-        return fail("Nothing could be found to play for \"$what\". Tell her so, and ask if she would like something else.")
+        return ok("YouTube is open at \"$what\", but it is slow to come up, so nothing has been started. Tell her that the videos will come up in a moment, and to press the picture of the one she would like.")
     }
 
     /** Whether anything but the helper's own voice is making a sound. */
@@ -1317,7 +1316,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     /** What the model that thinks is told of the day, the tablet and her. */
     private fun around(): String {
         val config = context.app.store.config.value
-        return "It is ${android.text.format.DateFormat.format("EEEE d MMMM yyyy, H:mm", System.currentTimeMillis())}.\n" +
+        return "It is ${android.text.format.DateFormat.format("EEEE d MMMM yyyy, H:mm", System.currentTimeMillis())}. ${Days.ahead(java.time.LocalDate.now())}\n" +
             "Apps on the tablet: ${context.app.apps.all.value.joinToString(", ") { it.label }}\n" +
             "People on her home screen: ${config.people.joinToString(", ") { it.name }}" +
             (if (arrived.isEmpty()) "" else "\nSomething new has come in: $arrived") +
@@ -1353,8 +1352,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val sites = choice?.optJSONArray("sites")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty().filterNot { Doer.isResults(it) || Doer.isFinder(it) }.mapNotNull(::cleanUrl)
         Log.i(TAG, "To look in: ${if (choice?.optBoolean("stay") == true) "the page open, " else ""}$sites, or search")
         val hunt = Hunt(question.trim(), search).also { hunt = it }
-        // What is open is read first when it is about this, as she may be looking at it.
-        if (here == null || choice?.optBoolean("stay") != true) {
+        // What is open comes first when it is about this. Only one that can't be had from the website itself is read off the screen, as less of it may be there.
+        val stay = here != null && choice?.optBoolean("stay") == true
+        if (stay) scout(hunt, listOf("https://" + here.orEmpty().substringAfter("://")), said, 1)?.let { return present(hunt, eyes, it) }
+        if (!stay) {
             hunt.toSearch = true
             val began = SystemClock.elapsedRealtime()
             scout(hunt, sites, said)?.let { return present(hunt, eyes, it) }
@@ -1365,12 +1366,25 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         return follow(hunt, eyes, said)
     }
 
-    private fun stillLooking() = ok("Not found yet, but there is more to look at. Say only \"I'm still looking\", and call look_up again at once with the same question.")
+    /** What is only part done, for the app to go on with if Gemini says that it is still at it and then leaves it there. */
+    @Volatile private var unfinished: (suspend () -> JSONObject)? = null
+    val isUnfinished get() = unfinished != null
+
+    /** Goes on with what was part done. Returns what to tell her, or null if there is nothing to go on with. */
+    suspend fun goOn(): String? {
+        val rest = unfinished ?: return null
+        unfinished = null
+        val o = rest()
+        return o.optString("error").ifEmpty { o.optString("result") }.ifEmpty { null }
+    }
+
+    private fun stillLooking() = ok("Not found yet, but there is more to look at. Say only \"I'm still looking\", and call look_up again at once with the same question.").also { hunt?.let { h -> unfinished = { lookUp(h.question) } } }
 
     /** Search pages are only read as she would see them, so that is opened, and then what it leads to is read. */
     private suspend fun searchFor(hunt: Hunt, eyes: ScreenHelper, said: String): JSONObject {
         hunt.toSearch = false
         hunt.searches++
+        val from = SystemClock.elapsedRealtime()
         val before = eyes.lastPage()
         openPage(hunt.search)
         val results = readablePage(eyes, before)?.takeIf { Doer.isResults(it.address) } ?: return follow(hunt, eyes, said)
@@ -1384,7 +1398,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             if (to.startsWith("http")) openPage(to) else eyes.followLine(results, at)
             hunt.leaving = results.address
         }
-        return if (SystemClock.elapsedRealtime() - hunt.began > QUIET_LOOK_MS) stillLooking() else follow(hunt, eyes, said)
+        return if (SystemClock.elapsedRealtime() - from > WORK_MS / 2) stillLooking() else follow(hunt, eyes, said)
     }
 
     /** Goes from page to page until it is found. */
@@ -1456,14 +1470,27 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         fun lines(read: JSONObject) = read.optJSONArray("lines")?.let { a -> List(a.length()) { a.optInt(it) - 1 } }.orEmpty().filter { it in page.indices }
         fun wrong(read: JSONObject) = if (!read.optBoolean("found")) emptyList() else Doer.notBorneOut(read.optString("answer"), lines(read).flatMap { i -> page.subList(maxOf(0, i - 1), minOf(page.size, i + 3)).filter { it === page[i] || it.words.length > 100 } }.map { it.words })
         fun mixedUp(read: JSONObject) = if (!read.optBoolean("found")) null else Days.mixedUp("$question ${host.lastSaid}", read.optString("answer"), lines(read).mapNotNull { days[it] }, today)
+        /** The first thing found to be amiss with it, other than what isn't there at all. */
+        suspend fun amiss(read: JSONObject): String? {
+            if (!read.optBoolean("found")) return null
+            val answer = read.optString("answer")
+            val from = lines(read)
+            mixedUp(read)?.let { return it }
+            Legs.wrongWay("$question ${host.lastSaid}", answer, from.map { page[it].words })?.let { return it }
+            Days.denies(question, answer, days.filterIndexed { i, _ -> page[i].words.any(Char::isDigit) && Days.heading(page[i].words, today) == null }, today)?.let { return it }
+            if (answer.none(Char::isDigit) && HelperRules.timesSaid(answer).isEmpty()) return null
+            val near = from.flatMap { maxOf(0, it - 2)..minOf(page.size - 1, it + 1) }.distinct().sorted()
+            val second = host.decide(Doer.verify(question, answer, near.joinToString("\n") { i -> "${days[i]?.let { "(${Days.name(it)}) " }.orEmpty()}${Legs.plain(HelperRules.clip(HelperRules.withoutOrders(page[i].words), 600))}" }, around())) ?: return null
+            return second.optString("problem").takeIf { !second.optBoolean("right", true) && it.isNotBlank() }?.let { "it was checked and found wrong: ${HelperRules.clip(it, 200)}" }
+        }
         val first = host.decide(ask) ?: return null
         val wrong = wrong(first)
-        val mixed = mixedUp(first)
+        val mixed = amiss(first)
         if (wrong.isEmpty() && mixed == null) return Read(first, lines(first), true)
         Log.i(TAG, "Not borne out by the page, so asked again: ${first.optString("answer")}${mixed?.let { " ($it)" }.orEmpty()}")
         val second = host.decide(Doer.again(ask, wrong, mixed), careful = true) ?: first
         // Nothing it has made up, though it may still not have said which line it used.
-        return Read(second, lines(second), Doer.notBorneOut(second.optString("answer"), page.map { it.words }).isEmpty() && mixedUp(second) == null)
+        return Read(second, lines(second), Doer.notBorneOut(second.optString("answer"), page.map { it.words }).isEmpty() && mixedUp(second) == null && Legs.wrongWay("$question ${host.lastSaid}", second.optString("answer"), lines(second).map { page[it].words }) == null)
     }
 
     private fun answered(question: String, site: String, read: Read, where: String): JSONObject {
@@ -1476,12 +1503,12 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
      * Reads the pages at [addresses], and those they lead to, without opening any of them. That takes about a second
      * each, where opening them one after another on the screen can take her patience.
      */
-    private suspend fun scout(hunt: Hunt, addresses: List<String>, said: String): Pair<SitePage, Read>? = coroutineScope {
+    private suspend fun scout(hunt: Hunt, addresses: List<String>, said: String, most: Int = SCOUTS): Pair<SitePage, Read>? = coroutineScope {
         val began = SystemClock.elapsedRealtime()
         val waiting = ArrayDeque(addresses.distinct().filter { hunt.scouted.add(plainAddress(it)) }.map { async { PageReader.read(it) } })
         var read = 0
         var unsure: Pair<SitePage, Read>? = null
-        while (waiting.isNotEmpty() && read < SCOUTS && SystemClock.elapsedRealtime() - began < SCOUT_MS) {
+        while (waiting.isNotEmpty() && read < most && SystemClock.elapsedRealtime() - began < SCOUT_MS) {
             val page = waiting.removeFirst().await()?.takeIf { p -> p.lines.sumOf { it.words.length } > LITTLE } ?: continue
             hunt.scouted += plainAddress(page.address)
             read++
@@ -1507,13 +1534,21 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val (page, read) = found
         val before = eyes.lastPage()
         this.hunt = null
-        withContext(Dispatchers.Main) { openWebPage(context, page.address) }
+        val open = withContext(Dispatchers.Main) { eyes.pageOpen() }.orEmpty()
+        if (!Doer.samePage(open, page.address)) withContext(Dispatchers.Main) { openWebPage(context, page.address) }
         val words = read.lines.firstOrNull()?.let { page.lines[it].words }
         if (words != null && read.sure) host.meanwhile {
-            val there = readablePage(eyes, if (Doer.samePage(before, page.address)) "" else before) ?: return@meanwhile
-            val line = PageReader.sameLine(words, there.lines.map { it.words })
-            Log.i(TAG, if (line < 0) "The line it came from isn't on the page as shown" else "Ring round line ${line + 1} of the page")
-            if (line >= 0) eyes.showLine(there, line)
+            // It can be there before all of it is.
+            repeat(RING_TRIES) {
+                val there = readablePage(eyes, if (Doer.samePage(before, page.address)) "" else before)
+                val line = there?.let { PageReader.sameLine(words, it.lines.map { l -> l.words }) } ?: -1
+                Log.i(TAG, if (line < 0) "The line it came from isn't on the page as shown" else "Ring round line ${line + 1} of the page")
+                if (line >= 0) {
+                    eyes.showLine(there!!, line)
+                    return@meanwhile
+                }
+                delay(WAITS_MS)
+            }
         }
         val site = page.address.substringAfter("://").removePrefix("www.").substringBefore('/')
         return answered(hunt.question, site, read, " The page is coming up on the screen, if she would like to see.")
@@ -1583,7 +1618,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             if (job.turns > 1 && !guiding && SystemClock.elapsedRealtime() - began > WORK_MS) {
                 job.paused = true
                 job.saidWhenPaused = host.lastSaid
-                return ok("Not finished yet, but it is getting there: the last step was \"${HelperRules.clip(job.steps.lastOrNull().orEmpty(), 120)}\". Say only \"I'm still working on it\", and call do_job again at once with the same request.")
+                return ok("Not finished yet, but it is getting there: the last step was \"${HelperRules.clip(job.steps.lastOrNull().orEmpty(), 120)}\". Say only \"I'm still working on it\", and call do_job again at once with the same request.").also { unfinished = { doJob(job.wanted, "") } }
             }
             var snapshot = settled(eyes)
             // Otherwise it goes by what is still there from before, and reads her an older message as the newest.
@@ -1803,6 +1838,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val MAX_HOPS = 7
         /** How many pages are read without opening them, and for how long, before looking another way. */
         const val SCOUTS = 5
+        const val RING_TRIES = 3
         const val QUIET_LOOK_MS = 9000L
         const val SCOUT_MS = 14_000L
         const val MAX_SEARCHES = 2

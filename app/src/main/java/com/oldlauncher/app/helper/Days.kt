@@ -74,6 +74,29 @@ object Days {
         return "it gave a line for ${other.joinToString(" and ", transform = ::name)} as if it were for ${told.sorted().joinToString(" and ", transform = ::name)}"
     }
 
+    private val NONE = Regex("""\b(none|nothing|no (more |other |further )?(boats?|sailings?|ferries|ferry|flights?|buses|trains?|times?|services?|matches|games?|programmes?|\w+ (listed|scheduled|shown))|(isn't|aren't|not) (any|listed|shown|scheduled))\b""")
+
+    /** What is wrong with being told that there is nothing for a day when [there] shows that the page has something for it. */
+    fun denies(question: String, answer: String, there: List<LocalDate?>, today: LocalDate): String? {
+        if (!NONE.containsMatchIn(answer.lowercase().replace('\u2019', '\''))) return null
+        val day = saidIn(answer, today).ifEmpty { saidIn(question, today) }.singleOrNull() ?: return null
+        val many = there.count { it == day }
+        return if (many == 0) null else "it said there is nothing for ${name(day)}, and $many lines are marked with that day. Go through each of those, and say there is nothing only if none of them is what she asked about"
+    }
+
+    /** The days people ask about without needing a website, as Gemini gets them wrong when it has to count. */
+    fun ahead(today: LocalDate): String {
+        fun away(day: LocalDate) = when (val days = java.time.temporal.ChronoUnit.DAYS.between(today, day)) {
+            0L -> "today"
+            1L -> "tomorrow"
+            else -> "in $days days"
+        }
+        val christmas = LocalDate.of(today.year, 12, 25).let { if (it.isBefore(today)) it.plusYears(1) else it }
+        val newYear = LocalDate.of(today.year + 1, 1, 1)
+        val week = (1L..7L).joinToString(", ") { name(today.plusDays(it)) }
+        return "Christmas Day is ${name(christmas)}, ${away(christmas)}. New Year's Day is ${name(newYear)}, ${away(newYear)}. The next seven days are $week."
+    }
+
     fun name(day: LocalDate): String =
         "${day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.UK)} ${day.dayOfMonth} ${day.month.getDisplayName(TextStyle.FULL, Locale.UK)}"
 

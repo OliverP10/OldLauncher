@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.joinAll
@@ -31,17 +32,24 @@ import java.util.concurrent.TimeUnit
 class HelperThinker(private val key: String) {
     /** An answer in the shape asked for, or null if none came. */
     suspend fun decide(ask: Ask, jpeg: ByteArray? = null, careful: Boolean = false): JSONObject? =
-        answer(ask, jpeg, if (careful) MODELS else QUICK)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        answer(ask, jpeg, ask.models ?: if (careful) MODELS else QUICK)?.let { runCatching { JSONObject(it) }.getOrNull() }
 
     /** The same from one model alone, for trying them against each other. */
     suspend fun decideWith(model: String, ask: Ask, level: String): JSONObject? = withContext(Dispatchers.IO) { runCatching { ask(model, ask.question, null, ask.role, ask.shape, level)?.let(::JSONObject) }.getOrNull() }
 
     private suspend fun answer(ask: Ask, jpeg: ByteArray?, from: List<String>): String? = withContext(Dispatchers.IO) {
-        val now = SystemClock.elapsedRealtime()
-        val models = from.filter { now >= (restsUntil[it] ?: 0L) }.ifEmpty { from }
-        firstAnswer(models, DECIDE_MS, if (from === QUICK) QUICK_START_MS else HEAD_START_MS) { model ->
-            runCatching { ask(model, ask.question, jpeg, ask.role, ask.shape) }.onFailure { Log.w(TAG, "$model: ${it.message}") }.getOrNull()
-        }.also { if (it == null) Log.w(TAG, "No answer") }
+        val until = SystemClock.elapsedRealtime() + DECIDE_MS
+        // They can all be busy for a moment, and be free the next.
+        repeat(GOES) { go ->
+            if (go > 0) delay(BUSY_MS)
+            val now = SystemClock.elapsedRealtime()
+            val models = from.filter { now >= (restsUntil[it] ?: 0L) }.ifEmpty { from }
+            if (until - now > BUSY_MS) firstAnswer(models, until - now, if (from !== MODELS) QUICK_START_MS else HEAD_START_MS) { model ->
+                runCatching { ask(model, ask.question, jpeg, ask.role, ask.shape) }.onFailure { Log.w(TAG, "$model: ${it.message}") }.getOrNull()
+            }?.let { return@withContext it }
+        }
+        Log.w(TAG, "No answer")
+        null
     }
 
     private suspend fun ask(model: String, question: String, jpeg: ByteArray?, role: String, shape: JSONObject?, level: String = "low"): String? {
@@ -82,12 +90,14 @@ class HelperThinker(private val key: String) {
         private const val DECIDE_MS = 15_000L
         /** How long each model has to answer before the next is asked as well. */
         private const val HEAD_START_MS = 4000L
+        private const val GOES = 3
+        private const val BUSY_MS = 1200L
         private const val REST_MS = 10 * 60_000L
         private const val MINUTE_MS = 30_000L
         private const val QUICK_START_MS = 2500L
         private val restsUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
         /** For what is asked often, with somebody waiting: these answer in about a second. What they say is checked where it can be. */
-        val QUICK = listOf("gemini-3.1-flash-lite", "gemini-4-hydrogen", "gemini-3.5-flash-lite")
+        val QUICK = listOf("gemini-3.1-flash-lite", "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.6-flash")
 
         /**
          * The first answer any of [models] gives. The next is asked as soon as one fails, or if it is slow, so that a

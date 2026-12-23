@@ -5,7 +5,7 @@ really in the box ("Really: box â€¦") and what was really sent ("Really: sent â€
 helper says it has done. Each is (what she says, what the log must show, what it must not), as in helper_jobs.py.
 """
 
-WAY = r"(?i)guide (you|her)|guided"
+WAY = r"(?i)(guide (you|her)|guided)[^.!?]*\?"
 SEND = r"(?i)(shall (i|we)|should (i|we)|want me to|like me to|ready|happy)[^?]*(send|press)[^?]*\?"
 WHAT = r"(?i)\b(say|write|put|message|instead|send|subject)\b[^?]*\?"
 RELOAD = r"(?i)(reload|refresh|load[^?]*again)[^?]*\?"

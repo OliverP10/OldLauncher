@@ -101,6 +101,7 @@ class HelperService : Service(), HelperHost {
     @Volatile private var wordsWhenAsked = emptySet<String>()
     /** When it was last given something to answer, until it starts to. Interrupted then, it would answer nothing. */
     @Volatile private var owesReplySince = 0L
+    @Volatile private var nudged = false
     private val toolJobs = ConcurrentHashMap<String, Job>()
     private val oneAtATime = Mutex()
 
@@ -191,7 +192,7 @@ class HelperService : Service(), HelperHost {
             apps = app.apps.all.value.map { it.label }.distinct(),
             notes = config.helperNotes,
             canSee = canSee,
-            today = DateFormat.format("EEEE d MMMM yyyy, h:mm a", Date()).toString(),
+            today = DateFormat.format("EEEE d MMMM yyyy, h:mm a", Date()).toString() + ". " + Days.ahead(java.time.LocalDate.now()).trimEnd('.'),
             bigButtons = config.bigNavBar && BigNavBar.isThreeButton(this),
             jobs = config.helperJobs,
         )
@@ -339,6 +340,7 @@ class HelperService : Service(), HelperHost {
                 claimsCut = 0
                 clearChecked = false
                 toolsSinceHer = false
+                nudged = false
                 holdAgain()
                 answersCut = false
                 offersCut = 0
@@ -412,7 +414,10 @@ class HelperService : Service(), HelperHost {
                 val said = turnWords.toString()
                 // The SOS button is hers to find, and is pointed out as soon as she says what has happened.
                 val asks = HelperRules.asksHerToPress(said) && !Regex("""\bSOS\b|\b999\b""").containsMatchIn(said)
-                if ((!turnTools || tools.way == true || HelperRules.saysItIsRinged(said)) && !unreadable && !garbled && !ringThisTurn && tools.way != false &&
+                if (tools.isUnfinished && toolJobs.isEmpty() && !leaving && !garbled) {
+                    Log.i(TAG, "Said it was still at it, and left it there")
+                    tell("rest", afterSpeaking = false) { tools.goOn()?.let(HelperPrompt::wentOn) }
+                } else if ((!turnTools || tools.way == true || HelperRules.saysItIsRinged(said)) && !unreadable && !garbled && !ringThisTurn && tools.way != false &&
                     eyes != null && !eyes.isPointing && !eyes.isTyping && asks
                 ) {
                     Log.i(TAG, "Asked her to press something without a ring")
@@ -643,6 +648,13 @@ class HelperService : Service(), HelperHost {
             lookAgain(now, speaking)
             if (goodbyeAt > 0 && now - goodbyeAt > GOODBYE_MS && !speaking) return finish("nobody was talking")
 
+            // Half a sentence can leave Gemini waiting for the rest of it, and her waiting for Gemini.
+            if (ready && !speaking && !nudged && toolJobs.isEmpty() && !turnTools && herWords.isNotBlank() && itsWords.isBlank() && now - lastHerAt in NUDGE_MS..REMINDER_MS && telling?.isActive != true) {
+                nudged = true
+                Log.i(TAG, "No answer to her yet: nudged")
+                session?.send(LiveProtocol.note(HelperPrompt.unanswered(herWords.toString().trim()), reply = true))
+            }
+
             // Quiet counts from when she last spoke or touched something, not from Gemini's own reminders.
             val quiet = now - maxOf(lastHerAt, if (reminders == 0) lastWorkAt else 0L)
             val due = (quiet / REMINDER_MS).toInt()
@@ -854,6 +866,7 @@ class HelperService : Service(), HelperHost {
         claimsCut = 0
         clearChecked = false
         toolsSinceHer = false
+        nudged = false
         holdAgain()
         answersCut = false
         offersCut = 0
@@ -1129,6 +1142,7 @@ class HelperService : Service(), HelperHost {
         val SILENT = setOf("ring", "show")
         /** The longest it is waited for to start answering before being told something else. */
         const val REPLY_WAIT_MS = 5000L
+        const val NUDGE_MS = 8000L
         const val TAG = "Helper"
         val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "set_alarm", "set_timer", "add_to_calendar", "play", "do_job", "look_up")
         /** Nothing is opened, pressed or pointed at until she has said whether she wants it done or to be guided. */
