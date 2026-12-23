@@ -22,6 +22,8 @@ class DoerJob(val wanted: String) {
     var changes: Boolean? = null
     /** How often each step has been taken from the very same screen. */
     val tries = StuckWatch()
+    /** It has already looked twice before saying that something isn't there. */
+    var doubted = false
     /** It stopped only to let her know that it is still going. */
     var paused = false
 
@@ -96,7 +98,6 @@ object Doer {
         "- Get past whatever is in the way: cookies (Reject, Decline, Necessary only), offers, sign-in, backing up, updates and permissions (Skip, Not now, No thanks, Don't allow). A box with none of those closes with back or by pressing \"touch outside\". If back left the app, open it again and close the box the other way. Never sign in, turn anything on or agree to anything she didn't ask for.\n" +
         "- For somebody's telephone number or email address, use find_contact.\n" +
         "- For anything about today or that needs the web, such as times, weather, news, telephone numbers and opening times, use look_up with the whole question, never a guess.\n" +
-        "- To play a song, a singer or a programme, unless she names another app: open_web_page https://www.youtube.com/results?search_query= with what she wants on the end, joined by +, then press the first video that fits and isn't an advert. done as soon as its page is open.\n" +
         "- If what she needs may be further down or up, scroll before deciding it isn't there. Don't repeat a step that changed nothing: try another way.\n" +
         "- A blank page, an empty list or something half there has usually not finished loading: wait, and look again, before you say that anything is missing or try another way. Never tell her about loading.\n" +
         "- ask_her only for what you truly can't work out: one short question. Never ask for what she has already said, and never whether to carry on.\n" +
@@ -149,7 +150,8 @@ object Doer {
     /** Pages that are known to have what they say, so that they needn't be hunted for. */
     private const val KNOWN = "Some that are known to work, for when they fit:\n" +
         "https://www.steam-packet.com/sailing-status - boats to and from the Isle of Man, today and the next few days, and whether they are running\n" +
-        "https://www.gov.im/weather/ - weather on the Isle of Man for five days\n" +
+        "https://www.gov.im/weather/ - weather for the whole Isle of Man for five days, but wind only for today\n" +
+        "https://www.bbc.co.uk/weather/3042237 - weather for Douglas on the Isle of Man, hour by hour with the wind and rain. With /day1 after it for tomorrow, /day2 for the day after, and so on\n" +
         "https://www.bbc.co.uk/weather - weather anywhere else, with a box to type the place in\n" +
         "https://www.bbc.co.uk/news/world/europe/isle_of_man - news on the Isle of Man\n" +
         "https://www.bbc.co.uk/news - the main news\n" +
@@ -183,7 +185,8 @@ object Doer {
         "- Give her the short answer in one or two short sentences, as it is said aloud: what matters most to her first, at most two or three things from a list, and that there are more on the screen. For something to buy, the first two or three that would do, with their prices, are the answer, even if the page doesn't say whether they come in her size: tell her to check that. Say times as people do, such as \"quarter past seven this evening\".\n" +
         "- lines are those the answer comes from, with the one she should be looking at while she hears it first: the entry itself, not a heading above it. Every time or price you say must be on one of them.\n" +
         "- If it lists things by day, and has other days but nothing for the day she means, that is the answer: found is true, and there are none listed for that day.\n" +
-        "- If the page doesn't answer it, found is false. Give next as the one link that most likely leads there, or box if it has to be searched for. If the page is an error or about something else, elsewhere is true.\n"
+        "- If the page is about a wider place than she said, such as the whole island for a town on it, that will do: answer, and say what it is for.\n" +
+        "- If the page doesn't answer it, found is false, and also if it is about the same thing but hasn't got the very thing she asked. A day or a heading on the page may open the rest when it is pressed. Give next as the one link that most likely leads there, or box if it has to be searched for. If the page is an error or about something else, elsewhere is true.\n"
 
     val PICK = shape("why" to words("In a few words, whose website it is."), "link" to number("The number of the link to open."), required = listOf("why", "link"))
 
@@ -213,6 +216,9 @@ object Doer {
     /** Whether [address] is a page of search results, rather than anybody's own. */
     fun isResults(address: String): Boolean = Regex("""^(https?://)?(www\.)?(google\.[a-z.]+/(search|url)|bing\.com/search|duckduckgo\.com)""").containsMatchIn(address.lowercase())
 
+    /** Whether it goes to a page about something, or is one of those known to help. The front page of a big site is a longer way round than a search. */
+    fun isExact(address: String) = Regex("""^(https?://)?[^/]+/[^/?#].*""").containsMatchIn(address) || KNOWN.contains(address.trimEnd('/'))
+
     /** A shop's page for finding its branches, which wants typing in and seldom helps. Searching the web gets to the branch itself. */
     fun isFinder(address: String): Boolean = Regex("""(store|branch|shop|location)s?[-_/]?(locator|finder|lookup|search)|find[-_]?(a|your|my)?[-_]?(store|branch|shop)""", RegexOption.IGNORE_CASE).containsMatchIn(address)
 
@@ -220,7 +226,7 @@ object Doer {
     fun refusesCookies(labels: List<String>): Int? = NO_COOKIES.firstNotNullOfOrNull { no -> labels.indexOfFirst { no.matches(it.trim()) }.takeIf { it >= 0 } }
 
     private val NO_COOKIES = listOf(
-        """(no,? )?(reject|decline|refuse|deny)( all| non-?essential| optional| additional| analytics)*( cookies)?( and close)?""", """(reject|decline|refuse) (all |the use of )?cookies.*""", """(use |allow |accept )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?""",
+        """(no,? )?(reject|decline|refuse|deny)( all| non-?essential| optional| additional| analytics| advertising| marketing| tracking| third.party| unnecessary)*( cookies)?( and close)?""", """(reject|decline|refuse) (all |the use of )?cookies.*""", """(use |allow |accept )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?""",
         """(continue|proceed) without (accepting|agreeing|consent).*""", """(i )?(do not|don't) (accept|agree|consent)""", """no,? thanks?( you)?""",
     ).map { Regex(it, RegexOption.IGNORE_CASE) }
 }
@@ -257,8 +263,9 @@ object PageText {
         return parts.flatMap { (at, pieces) ->
             if (!isRow(pieces)) return@flatMap pieces
             val short = pieces.filter { it.line.words.length <= SHORT }
-            val link = short.firstOrNull { it.line.link }?.line
-            listOf(Piece(Line(short.map { it.line.words }.distinctUntilNew().joinToString(BETWEEN), link != null && short.size - 1 <= 6, link?.to.orEmpty()), at)) + pieces.filter { it.line.words.length > SHORT }
+            val pressed = short.firstOrNull { it.line.link }
+            val link = pressed?.line
+            listOf(Piece(Line(short.map { it.line.words }.distinctUntilNew().joinToString(BETWEEN), link != null && short.size - 1 <= 6, link?.to.orEmpty()), pressed?.at ?: at)) + pieces.filter { it.line.words.length > SHORT }
         }
     }
 

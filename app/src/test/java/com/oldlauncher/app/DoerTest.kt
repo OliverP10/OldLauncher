@@ -19,6 +19,19 @@ import org.junit.Test
 /** Working through a job a step at a time, and looking things up on the proper website. */
 class DoerTest {
     @Test
+    fun frontPagesAndShopFindersArePassedOver() {
+        assertTrue(Doer.isExact("https://www.steam-packet.com/sailing-status"))
+        assertTrue(Doer.isExact("https://www.iombusandrail.im/"))
+        assertFalse(Doer.isExact("https://www.boots.com"))
+        assertFalse(Doer.isExact("https://www.boots.com/"))
+        assertTrue(Doer.isFinder("https://www.boots.com/store-locator"))
+        assertTrue(Doer.isFinder("https://www.tesco.com/store-finder/"))
+        assertFalse(Doer.isFinder("https://www.boots.com/stores/1153-isle-of-man-douglas-im1-2ee"))
+        assertEquals(1, Doer.refusesCookies(listOf("Accept Cookies", "Decline Advertising Cookies", "Cookie settings")))
+        assertEquals(0, Doer.refusesCookies(listOf("Reject the use of cookies and other data for the purposes described", "Accept the use of cookies")))
+    }
+
+    @Test
     fun everyActionIsAToolOrSomethingToSay() {
         for (action in Move.ACTIONS) {
             val move = Move(action, 3, "Photos", "some words", "Hello")

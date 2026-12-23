@@ -1050,7 +1050,7 @@ class HelperService : Service(), HelperHost {
         /** The longest it is waited for to start answering before being told something else. */
         const val REPLY_WAIT_MS = 5000L
         const val TAG = "Helper"
-        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "do_step_for_her", "set_alarm", "set_timer", "add_to_calendar", "do_job", "look_up")
+        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "do_step_for_her", "set_alarm", "set_timer", "add_to_calendar", "play", "do_job", "look_up")
         /** Nothing is opened, pressed or pointed at until she has said whether she wants it done or to be guided. */
         val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job", "write_text", "write_message", "do_step_for_her", "do_job", "set_alarm")
         const val WORDS_TRIES = 8

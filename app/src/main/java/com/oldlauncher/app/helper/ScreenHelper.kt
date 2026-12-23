@@ -1125,7 +1125,10 @@ class ScreenHelper : AccessibilityService() {
     suspend fun followLine(page: WebPage, line: Int): Boolean {
         val node = page.nodes.getOrNull(line) ?: return false
         bringToScreen(node)
-        return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        /** What can be pressed may be inside it, or around it. */
+        fun inside(n: AccessibilityNodeInfo, depth: Int): AccessibilityNodeInfo? = if (n.isClickable) n else if (depth > 6) null else (0 until n.childCount).firstNotNullOfOrNull { i -> n.getChild(i)?.let { inside(it, depth + 1) } }
+        val pressed = inside(node, 0) ?: generateSequence(node.parent) { it.parent }.take(4).firstOrNull { it.isClickable } ?: node
+        return pressed.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     private suspend fun bringToScreen(node: AccessibilityNodeInfo): Boolean {

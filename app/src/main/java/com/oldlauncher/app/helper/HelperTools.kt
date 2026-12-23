@@ -135,12 +135,14 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         put(all["write_message"])
         put(LiveProtocol.function("look_up", "Finds the answer to a question on the proper website, and leaves it showing. For anything about today, or that changes, or that you aren't sure of: boat, bus and train times, the weather, the news, what's on television, opening times, telephone numbers of businesses, prices, events. Also when she asks to see such a thing. Takes a few seconds, so say a few words first, such as \"I'll have a look for you\".",
             listOf(Param("question", "STRING", "All of what she wants to know, as a full question that makes sense by itself, with any place, day or name she has given now or earlier."))))
-        put(LiveProtocol.function("do_job", "Does anything else on the tablet, from start to finish, such as finding a photo, reading her a message or what is on the screen, putting something in the calendar, playing music, changing or turning off an alarm, showing her where something is, or getting her out of a muddle. It can see the screen and you can't. It tells you what to say or ask. Call it again with each thing she answers. Takes a few seconds, so say a few words first, such as \"Let me see\".",
+        put(LiveProtocol.function("do_job", "Does anything else on the tablet, from start to finish, such as finding a photo, reading her a message or what is on the screen, moving something in the calendar, changing or turning off an alarm, showing her where something is, or getting her out of a muddle. It can see the screen and you can't. It tells you what to say or ask. Call it again with each thing she answers. Takes a few seconds, so say a few words first, such as \"Let me see\".",
             listOf(Param("request", "STRING", "What she wants, with every detail she has given, or what she has just answered."),
                 Param("way", "STRING", "Only if she has said: whether to do it for her, or guide her through doing it herself.", required = false, choices = listOf("guide_her", "do_it_for_her")))))
         put(all["set_alarm"])
         put(LiveProtocol.function("set_timer", "Starts a timer counting down, such as for eggs. The app does it all. Never ask whether to guide her for this.",
             listOf(Param("minutes", "INTEGER", "How many minutes."), Param("what_for", "STRING", "What it is for, in a word or two.", required = false))))
+        put(LiveProtocol.function("play", "Plays music, a song, a singer, a hymn or a video for her, by finding it on YouTube. The app does it all, so never ask whether to guide her. You go once it is playing, so that you don't talk over it: tell her first that you are putting it on, and to press Help again if she needs you.",
+            listOf(Param("what", "STRING", "What to look for, such as \"Vera Lynn We'll Meet Again\"."))))
         put(LiveProtocol.function("add_to_calendar", "Puts something in her calendar, such as an appointment, a visit or a birthday. The app does it all, so never ask whether to guide her, unless she has asked to be shown how: then use do_job. Call it once you know what it is and the day. If it is at a time and she hasn't said when, ask her.",
             listOf(Param("what", "STRING", "What it is, in a few words, with who or where if she said, such as \"Doctor's\" or \"Lunch with Sue\"."),
                 Param("date", "STRING", "The day it is on, as year-month-day, such as 2026-12-29, worked out from today's date."),
@@ -241,6 +243,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "set_timer" -> setTimer(args.optInt("minutes"), args.optString("what_for"))
             "set_alarm" -> setAlarm(args)
             "add_to_calendar" -> addToCalendar(args)
+            "play" -> play(args.optString("what").ifBlank { host.lastSaid })
             "do_step_for_her" -> run(if (args.optString("text").isEmpty()) "press" else "type_text", args)
             "start_job" -> Errand.kindOf(args.optString("job")).takeIf { screen != null }?.let { kind ->
                 // Which the app does itself, whatever Gemini calls it.
@@ -1322,6 +1325,30 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         )
     }
 
+    /** The first video there is of it, in the browser, as that needs no account. */
+    private suspend fun play(what: String): JSONObject {
+        val eyes = screen ?: return fail(noScreen())
+        openPage("https://www.youtube.com/results?search_query=" + Uri.encode(what))
+        val began = SystemClock.elapsedRealtime()
+        while (SystemClock.elapsedRealtime() - began < FIND_MS) {
+            val page = readablePage(eyes) ?: continue
+            val video = page.lines.indexOfFirst { "/watch?v=" in it.to && "/aclk" !in it.to && "Sponsored" !in it.words }
+            if (video < 0) {
+                delay(WAITS_MS)
+                continue
+            }
+            val called = HelperRules.clip(page.lines[video].words, 100)
+            Log.i(TAG, "Playing: $called")
+            noteStep("Played \"$called\"")
+            // Pressed rather than opened, as browsers only start the sound of what has been pressed.
+            eyes.followLine(page, video)
+            // Once it starts, it takes the sound and the helper goes, so this is as far as it gets.
+            delay(PLAYS_MS)
+            return ok("\"$called\" is open on the screen but isn't playing yet. Ask her to press the picture in the middle to start it.")
+        }
+        return fail("Nothing could be found to play for \"$what\". Tell her so, and ask if she would like something else.")
+    }
+
     /** The calendar's own page for something new, with it all filled in, and then its Save button. */
     private suspend fun addToCalendar(args: JSONObject): JSONObject {
         val what = args.optString("what").trim()
@@ -1389,11 +1416,12 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     }
 
     /** Something being looked up that is taking a while, so that it carries on from where it was. */
-    private class Hunt(val question: String, var search: String) {
+    private class Hunt(val question: String, val search: String) {
         val been = mutableListOf<String>()
         val seen = mutableSetOf<String>()
         val began = SystemClock.elapsedRealtime()
         var missed = 0
+        var searches = 0
     }
     private var hunt: Hunt? = null
 
@@ -1406,10 +1434,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val here = withContext(Dispatchers.Main) { eyes.pageOpen() }
         hunt?.takeIf { it.question.equals(question.trim(), ignoreCase = true) && SystemClock.elapsedRealtime() - it.began < LOOK_UP_MS }?.let { return follow(it, eyes, said) }
         val choice = host.decide(Doer.choose(question, said, here?.let { "$it (${withContext(Dispatchers.Main) { eyes.wordsNow() }.take(25).joinToString("; ").take(700)})" }.orEmpty(), around()))
-        var search = "https://www.google.com/search?hl=en-GB&q=" + Uri.encode(choice?.optString("search")?.ifBlank { null } ?: question)
+        val search = "https://www.google.com/search?hl=en-GB&q=" + Uri.encode(choice?.optString("search")?.ifBlank { null } ?: question)
         val sites = choice?.optJSONArray("sites")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty().filterNot { Doer.isResults(it) || Doer.isFinder(it) }.mapNotNull(::cleanUrl)
         Log.i(TAG, "To look in: ${if (choice?.optBoolean("stay") == true) "the page open, " else ""}$sites, or search")
-        if (here == null || choice?.optBoolean("stay") != true) openPage(thatExist(sites).firstOrNull() ?: search.also { search = "" })
+        if (here == null || choice?.optBoolean("stay") != true) openPage(thatExist(sites.filter(Doer::isExact)).firstOrNull() ?: search)
         return follow(Hunt(question.trim(), search).also { hunt = it }, eyes, said)
     }
 
@@ -1468,9 +1496,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             }
             if (went) continue
             // Nowhere to go from here, so the web is searched for a better one, once.
-            if (hunt.search.isEmpty()) break
+            if (hunt.searches++ >= MAX_SEARCHES) break
             openPage(hunt.search)
-            hunt.search = ""
         }
         return fail("It wasn't found, after looking on ${been.joinToString(", ").ifEmpty { "the web" }}. Tell her so kindly in one sentence, never guess it, and offer to look for it another way.")
     }
@@ -1494,7 +1521,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             }
             delay(SETTLE_MS)
         }
-        return page
+        // Nothing much there is one that hasn't come yet, as she may see a page some time before it can be read.
+        return page?.takeIf { it.lines.size >= FEW }
     }
 
     /** Those of [addresses] that answer, in the same order, as it can be sure of one that has since moved. */
@@ -1564,6 +1592,16 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                     job.asked = move.say
                     return ok("Ask her this, once, and wait: \"${move.say}\" Then call do_job with what she answers.")
                 }
+                "done", "cannot" -> if (!job.doubted && !guiding && HelperRules.saysNotThere(move.say)) {
+                    // Most often it only hasn't come up yet, and she would be told that nobody has written to her.
+                    job.doubted = true
+                    job.note("Looked again before telling her that, as it may not have finished loading")
+                    delay(WAITS_MS)
+                    withContext(Dispatchers.Main) { eyes.lookAfresh() }
+                    continue
+                }
+            }
+            when (move.action) {
                 "done" -> return over(job, "Tell her this, in these words, and nothing more: \"${move.say}\"")
                 "cannot" -> return over(job, "Tell her this, in these words: \"${move.say}\"", failed = true)
             }
@@ -1710,15 +1748,19 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val TEXT_SIZES = listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f, 1.8f, 2f)
         const val MAX_TIMER = 24 * 60
         const val MAX_HOPS = 7
+        const val MAX_SEARCHES = 2
         const val LOOK_UP_MS = 75_000L
         const val PAGE_LOADS_MS = 14_000L
         /** Fewer letters than this and the page hasn't come yet. */
         const val LITTLE = 250
+        const val FEW = 6
         const val EXISTS_MS = 4000
         const val MAX_MOVES = 30
         /** The longest she is left without a word while a job is done. */
         const val WORK_MS = 25_000L
         const val WAITS_MS = 2500L
+        const val FIND_MS = 30_000L
+        const val PLAYS_MS = 9000L
         /** What does something, rather than only looking or opening. */
         val CHANGES = setOf("press", "hold", "type", "press_enter")
         val LOOKS_UP = setOf("look_up", "search_web", "open_web_page", "open_app")

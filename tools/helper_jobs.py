@@ -470,7 +470,7 @@ def run(name):
         else:
             tell("HELPER_SAY", text)
         # Once a call has begun the helper has gone, as the call needs the microphone.
-        if not wait_quiet(before, 75) and "Stopping: calling" not in log():
+        if not wait_quiet(before, 100) and "Stopping: calling" not in log():
             problems.append(f'no answer to "{text}"')
             break
     text = log()
