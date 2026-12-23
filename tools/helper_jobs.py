@@ -240,7 +240,10 @@ def is_well():
     try:
         since = time.time()
         adb("shell", "dumpsys activity activities | head -5", timeout=20)
-        return "1" in adb("shell", "getprop sys.boot_completed", timeout=20) and time.time() - since < 12
+        well = "1" in adb("shell", "getprop sys.boot_completed", timeout=20) and time.time() - since < 12
+        # An app that has stopped answering is behind a box about it, and nothing can be done until that has gone.
+        stuck = "Application Not Responding" in adb("shell", "dumpsys window windows | grep 'Window #'", timeout=20)
+        return well and not stuck and "bytes from" in adb("shell", "ping -c 2 -W 4 www.bbc.co.uk", timeout=20)
     except subprocess.TimeoutExpired:
         return False
 
@@ -254,7 +257,7 @@ def restart():
         pass
     time.sleep(15)
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL}
-    subprocess.Popen([f"{SDK}/emulator/emulator", "-avd", "OldLauncher_Tablet", "-gpu", "host", "-no-boot-anim", "-no-snapshot-save", "-no-snapshot-load", "-allow-host-audio"],
+    subprocess.Popen([f"{SDK}/emulator/emulator", "-avd", "OldLauncher_Tablet", "-gpu", "host", "-no-boot-anim", "-no-snapshot-save", "-no-snapshot-load", "-allow-host-audio", "-memory", "3072"],
                      creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0), **quiet)
     for _ in range(60):
         time.sleep(5)
@@ -264,7 +267,8 @@ def restart():
         except subprocess.TimeoutExpired:
             pass
     time.sleep(40)
-    adb("shell", "svc power stayon true")
+    # Drawn with fewer dots, but laid out just the same, as it is the drawing that is slow.
+    adb("shell", "svc power stayon true; wm size 1600x1000; wm density 200")
     adb("shell", "input keyevent KEYCODE_HOME")
     time.sleep(10)
 
@@ -401,7 +405,7 @@ def act(what):
             time.sleep(1)
         return what
     if what.startswith("!open "):
-        adb("shell", f"am start -a android.intent.action.VIEW -d {what[6:]} com.android.chrome")
+        adb("shell", f"am start -a android.intent.action.VIEW -d {what[6:]} --es com.android.browser.application_id practice com.android.chrome")
         time.sleep(7)
         return what[1:]
     # Only one put there since she last pressed one.
@@ -486,7 +490,7 @@ def ending():
     time.sleep(1.5)
     seen = adb("logcat", "-d", "-v", "raw", "-s", "HelperLook")
     state = adb("shell", """dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'; echo @; settings get system next_alarm_formatted; echo @
-        dumpsys media_session | grep -c 'state=PLAYING\\|state=3\\|PLAYING(3)'; echo @; dumpsys alarm | grep -c 'TIMER_EXPIRED\\|android.deskclock.action.TIMER'; echo @
+        dumpsys media_session | grep -cE 'state=PLAYING|state=3|PLAYING\\(3\\)'; echo @; dumpsys alarm | grep -c 'tag=.walarm.:com.android.deskclock.action.TIMER_EXPIRED$'; echo @
         content query --uri content://com.android.calendar/events --projection title:dtstart""").split("@")
     page = re.search(r'(?m)"Search or type URL" has in it "([^"\n]*)', seen)
     lines = [f"End: app {state[0].strip()[-90:]}", f"End: next alarm {alarm_as_24h(state[1].strip())}"]

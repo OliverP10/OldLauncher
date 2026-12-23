@@ -136,7 +136,7 @@ object Doer {
 
     private const val CHOOSE_ROLE = "An older woman has asked something that needs looking up. Choose the website it should come from: the official one of whoever runs it (the ferry company's own sailings page, the shop's own page, " +
         "gov.uk, nhs.uk), or failing that a well-known British one. Never a search engine, and never a page that sells or asks to sign in when a plain one will do.\n" +
-        "Give full addresses you are confident exist, the exact page first and the site's front page as the last, as pages move. If you don't know the site, leave sites empty and give good search words, with the place. " +
+        "Give full addresses you are confident exist, the exact page first and the site's front page as the last, as pages move. If you don't know the site, or it is about one branch of a shop or surgery, whose page you can't know the address of, leave sites empty and give good search words, with the place. " +
         "stay is true only when a page is open that is about this very thing."
 
     /** Pages that are known to have what they say, so that they needn't be hunted for. */
@@ -145,7 +145,14 @@ object Doer {
         "https://www.gov.im/weather/ - weather on the Isle of Man for five days\n" +
         "https://www.bbc.co.uk/weather - weather anywhere else, with a box to type the place in\n" +
         "https://www.bbc.co.uk/news/world/europe/isle_of_man - news on the Isle of Man\n" +
-        "https://www.bbc.co.uk/news - the main news\n"
+        "https://www.bbc.co.uk/news - the main news\n" +
+        "https://www.bbc.co.uk/iplayer/guide/bbcone - what is on BBC One (or bbctwo), and with /20261231 after it, on that date\n" +
+        "https://www.radiotimes.com/tv/tv-listings/ - what is on all the other channels\n" +
+        "https://www.airport.im/live-flight-information/ - flights to and from the Isle of Man today\n" +
+        "https://www.iombusandrail.im/ - buses and trains on the Isle of Man\n" +
+        "https://www.gov.im/categories/home-and-neighbourhood/bank-holidays/ - bank holidays on the Isle of Man\n" +
+        "https://www.nhs.uk/conditions/ and https://www.nhs.uk/medicines/ - health, with the name after it, as in https://www.nhs.uk/conditions/shingles/\n" +
+        "https://www.bbc.co.uk/sport/football/scores-fixtures - football\n"
 
     fun choose(question: String, said: String, open: String, around: String) = Ask(
         "$CHOOSE_ROLE\n$KNOWN", "She asked: $question\nLately she said: ${HelperRules.clip(said, 500)}\n$around\n" + (if (open.isBlank()) "No web page is open." else "Open now: $open"), CHOOSE,
@@ -166,7 +173,7 @@ object Doer {
     private const val READ_ROLE = "You read a web page for an older woman and answer what she asked from it. The page is given as numbered lines, in order. A line with an arrow is a link or button.\n" +
         "- Answer only from the page, never from what you remember. Parts of one entry are on one line with | between them: take every detail of the answer from the same line. With times, prices or sailings, check which place it leaves from and goes to, the day, and that it is the one she means, before you say it.\n" +
         "- Go by the date and time now. If she asks for the next one, leave out those already gone. If one is cancelled, delayed or at risk, say that first. Say the day if it isn't today.\n" +
-        "- Give her the short answer, or the main two or three if there are many, and say there are more. Say times as people do, such as \"quarter past seven this evening\".\n" +
+        "- Give her the short answer in one or two short sentences, as it is said aloud: what matters most to her first, at most two or three things from a list, and that there are more on the screen. Say times as people do, such as \"quarter past seven this evening\".\n" +
         "- lines are those the answer comes from, with the one she should be looking at while she hears it first: the entry itself, not a heading above it. Every time or price you say must be on one of them.\n" +
         "- If it lists things by day, and has other days but nothing for the day she means, that is the answer: found is true, and there are none listed for that day.\n" +
         "- If the page doesn't answer it, found is false. Give next as the one link that most likely leads there, or box if it has to be searched for. If the page is an error or about something else, elsewhere is true.\n"
@@ -180,13 +187,13 @@ object Doer {
         PICK_ROLE, "She asked: $question\n$around\n" + (if (been.isEmpty()) "" else "Already been to: ${been.joinToString()}\n") + "The links:\n$links", PICK,
     )
 
-    /** Whether every time of day in [answer] is somewhere in the [lines] it is said to come from. */
-    fun isBorneOut(answer: String, lines: List<String>): Boolean {
+    /** The times of day in [answer] that are nowhere in the [lines] it is said to come from. */
+    fun notBorneOut(answer: String, lines: List<String>): List<String> {
         val there = lines.flatMap { HelperRules.timesSaid(it) }.toSet()
-        return HelperRules.timesSaid(answer).all { it in there }
+        return HelperRules.timesSaid(answer).filter { it !in there }.map { (if (it < 60) 12 else it / 60).toString() + ":" + (it % 60).toString().padStart(2, '0') }
     }
 
-    fun again(ask: Ask) = ask.copy(question = ask.question + "\nAn answer to this has already been turned down, as it had a time in it that isn't on the lines it gave. Look at each line again, and give the number of every line you use.")
+    fun again(ask: Ask, wrong: List<String>) = ask.copy(question = ask.question + "\nAn answer to this has already been turned down, as it said ${wrong.joinToString(" and ")}, which isn't on the lines it gave. Look at those lines again. Give the number of every line you use, and leave out any time that isn't what she asked for.")
 
     fun read(question: String, said: String, page: String, title: String, around: String, been: List<String>) = Ask(
         READ_ROLE + HER + SAFETY,

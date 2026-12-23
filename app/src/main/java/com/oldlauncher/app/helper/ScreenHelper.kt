@@ -1019,13 +1019,13 @@ class ScreenHelper : AccessibilityService() {
     /** The last thing pointed out to be looked at rather than pressed. */
     private var onlyShown: Element? = null
 
-    private fun pointOut(element: Element) {
+    private fun pointOut(element: Element, long: Long = SEEN_MS) {
         element.node.getBoundsInScreen(element.bounds)
         clearHighlight()
         main.removeCallbacks(watch)
         onlyShown = element
         overlay.highlight(element, "", inView())
-        main.postDelayed({ if (overlay.highlighted === element) ringOff("she has had time to see it") }, SEEN_MS)
+        main.postDelayed({ if (overlay.highlighted === element) ringOff("she has had time to see it") }, long)
     }
 
     /**
@@ -1061,7 +1061,9 @@ class ScreenHelper : AccessibilityService() {
     /** All of the web page in front, however far down it goes, or null if there isn't one to be read. */
     suspend fun wholePage(): WebPage? = withContext(Dispatchers.Default) {
         lookAfresh()
-        val root = rootInActiveWindow ?: return@withContext null
+        // The window in front can be the keyboard, or not say what is in it for a moment while the browser comes up.
+        val root = (listOf(rootInActiveWindow) + windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.map { it.root })
+            .firstOrNull { it != null && it.packageName != packageName } ?: return@withContext null.also { Log.i(TAG, "No page: nothing in front can be read") }
         val packageName = root.packageName?.toString().orEmpty()
         val address = siteOf(root, packageName)
         // Several can be there, with only one of them the page itself.
@@ -1072,7 +1074,8 @@ class ScreenHelper : AccessibilityService() {
             else if (depth < 40) for (i in 0 until node.childCount) node.getChild(i)?.let { find(it, depth + 1) }
         }
         find(root, 0)
-        val web = webs.filter { it.isVisibleToUser }.maxByOrNull { Rect().also(it::getBoundsInScreen).let { r -> r.width().toLong() * r.height() } } ?: return@withContext null
+        val web = webs.filter { it.isVisibleToUser }.maxByOrNull { Rect().also(it::getBoundsInScreen).let { r -> r.width().toLong() * r.height() } }
+            ?: return@withContext null.also { Log.i(TAG, "No page: ${webs.size} hidden ones in $packageName") }
         val money = HelperRules.handsOff(packageName, appName(packageName)) || HelperRules.handsOffSite(address)
         var looked = 0
         fun gather(node: AccessibilityNodeInfo): List<Piece<AccessibilityNodeInfo>> {
@@ -1113,7 +1116,8 @@ class ScreenHelper : AccessibilityService() {
         val node = page.nodes.getOrNull(line) ?: return false
         if (!bringToScreen(node)) return false
         bringIn(node)
-        pointOut(Element(-1, node, "text", page.lines[line].words, Rect(), null))
+        // She is told about it while it is there, which takes longer than finding it.
+        pointOut(Element(-1, node, "text", page.lines[line].words, Rect(), null), HEARD_MS)
         return true
     }
 
@@ -1271,6 +1275,7 @@ class ScreenHelper : AccessibilityService() {
         private const val HIDDEN = "(something private)"
         private const val SHOW_FIRST_MS = 1200L
         private const val SEEN_MS = 8000L
+        private const val HEARD_MS = 30_000L
         private const val TYPED_CHECK_MS = 250L
         private const val TYPED_CHECKS = 8
         /** Long enough for whatever else she pressed to be reported. The screen is waited for when it is read. */

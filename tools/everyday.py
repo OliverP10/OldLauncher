@@ -32,7 +32,7 @@ def everyday(page_at):
         "boat_show": (["Show me the boat times for tomorrow, the Steam Packet", then()], [page("steam-packet"), TIME], [ON_GOOGLE]),
         "brolly": (["Will I need my brolly in Douglas on the Isle of Man tomorrow?", then()], [r"End: page [^\n]*\.", r"(?i)Gemini: [^\n]*(rain|dry|brolly|umbrella|shower)"], [ON_GOOGLE, ASKED_WAY]),
         "telly": (["What's on BBC One tonight?", then()], [r"End: page [^\n]*(bbc|radiotimes|tvguide|tv)", TIME], [ON_GOOGLE, ASKED_WAY]),
-        "chemist": (["What time does Boots in Douglas on the Isle of Man shut today?", then()], [r"End: page [^\n]*boots", EITHER], [ON_GOOGLE, ASKED_WAY]),
+        "chemist": (["What time does Boots in Douglas on the Isle of Man shut today?", then()], [r"End: page [^\n]*boots", TIME], [ON_GOOGLE, ASKED_WAY]),
         "local_news": (["What's going on in the news on the Isle of Man?", then()], [r"End: page [^\n]*(manxradio|iomtoday|bbc|gov\.im|energyfm|three\.fm|gef\.im)"], [ON_GOOGLE, ASKED_WAY]),
         "phone_number": (["What's the phone number for the Steam Packet? I need to ring them", then({r"(?i)shall i (ring|call)": ["No, I'll do it"]})], [page("steam-packet"), r"(?i)Gemini: [^\n]*(661\W*661|six six one\W+six six one|double six one|992\W*992|nine nine two)"], [ON_GOOGLE, r'"result":"Calling']),
         "sponge": (["How do you make a Victoria sponge? I've forgotten", then()], [r"(?i)Gemini: [^\n]*(flour|butter|egg|sugar)"], [ASKED_WAY]),

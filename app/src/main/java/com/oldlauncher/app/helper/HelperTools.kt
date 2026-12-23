@@ -1330,40 +1330,63 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             if (config.helperNotes.isBlank()) "" else "\nNotes from her family: ${HelperRules.clip(config.helperNotes.trim(), 800)}"
     }
 
+    /** Something being looked up that is taking a while, so that it carries on from where it was. */
+    private class Hunt(val question: String, var search: String) {
+        val been = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+        val began = SystemClock.elapsedRealtime()
+        var missed = 0
+    }
+    private var hunt: Hunt? = null
+
     private suspend fun lookUp(question: String): JSONObject {
         if (question.isBlank()) return fail("Ask her what she would like to know.")
         val eyes = screen ?: return fail(noScreen())
         val said = "${host.saidLately} ${host.lastSaid}"
         val here = withContext(Dispatchers.Main) { eyes.pageOpen() }
-        val been = mutableListOf<String>()
+        hunt?.takeIf { it.question.equals(question.trim(), ignoreCase = true) && SystemClock.elapsedRealtime() - it.began < LOOK_UP_MS }?.let { return follow(it, eyes, said) }
         val choice = host.decide(Doer.choose(question, said, here?.let { "$it (${withContext(Dispatchers.Main) { eyes.wordsNow() }.take(25).joinToString("; ").take(700)})" }.orEmpty(), around()))
         var search = "https://www.google.com/search?hl=en-GB&q=" + Uri.encode(choice?.optString("search")?.ifBlank { null } ?: question)
         val sites = choice?.optJSONArray("sites")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty().filterNot(Doer::isResults).mapNotNull(::cleanUrl)
         Log.i(TAG, "To look in: ${if (choice?.optBoolean("stay") == true) "the page open, " else ""}$sites, or search")
         if (here == null || choice?.optBoolean("stay") != true) openPage(thatExist(sites).firstOrNull() ?: search.also { search = "" })
-        val began = SystemClock.elapsedRealtime()
-        val seen = mutableSetOf<String>()
+        return follow(Hunt(question.trim(), search).also { hunt = it }, eyes, said)
+    }
+
+    /** Goes from page to page until it is found. */
+    private suspend fun follow(hunt: Hunt, eyes: ScreenHelper, said: String): JSONObject {
+        val question = hunt.question
+        val been = hunt.been
+        val seen = hunt.seen
+        val now = SystemClock.elapsedRealtime()
         var sure = true
-        while (seen.size < MAX_HOPS && SystemClock.elapsedRealtime() - began < LOOK_UP_MS) {
-            val page = readablePage(eyes) ?: break
+        while (seen.size < MAX_HOPS && SystemClock.elapsedRealtime() - hunt.began < LOOK_UP_MS) {
+            if (SystemClock.elapsedRealtime() - now > WORK_MS) return ok("Not found yet, but there is more to look at. Say only \"I'm still looking\", and call look_up again at once with the same question.")
+            // Some take a long time to come.
+            val page = readablePage(eyes) ?: if (++hunt.missed < 3) continue else break
             val site = page.address.removePrefix("https://").removePrefix("www.").substringBefore('/')
             // Nothing came of what was pressed, so it isn't tried again.
-            val new = seen.add("${page.address} ${page.lines.hashCode()}") && seen.count { it.startsWith("${page.address} ") } <= 2
+            val new = seen.add("${page.address} ${page.lines.hashCode()}") && seen.count { it.startsWith("${page.address} ") } <= 3
+            /** Whether more of the page has come since it was read. */
+            suspend fun stillComing() = eyes.wholePage()?.let { it.address == page.address && it.lines.size > page.lines.size * 5 / 4 + 4 } == true
             var went = false
             if (new && Doer.isResults(page.address)) {
                 val pick = host.decide(Doer.pick(question, PageText.results(page.lines), around(), been))
                 Log.i(TAG, "From the search: ${pick?.optString("why")}")
                 val link = page.lines.getOrNull((pick?.optInt("link") ?: 0) - 1)
+                if (link == null && stillComing()) went = true
                 if (link != null) went = if (link.to.startsWith("http")) openPage(link.to).has("result") else eyes.followLine(page, pick!!.optInt("link") - 1).also { delay(PAGE_MS) }
             } else if (new) {
                 val ask = Doer.read(question, said, PageText.numbered(page.lines), page.title, around(), been)
                 fun lines(read: JSONObject) = read.optJSONArray("lines")?.let { a -> List(a.length()) { a.optInt(it) - 1 } }.orEmpty().filter { it in page.lines.indices }
-                fun right(read: JSONObject) = !read.optBoolean("found") || Doer.isBorneOut(read.optString("answer"), lines(read).map { page.lines[it].words })
+                fun wrong(read: JSONObject) = if (!read.optBoolean("found")) emptyList() else Doer.notBorneOut(read.optString("answer"), lines(read).flatMap { i -> page.lines.subList(maxOf(0, i - 1), minOf(page.lines.size, i + 3)).filter { it === page.lines[i] || it.words.length > 100 } }.map { it.words })
                 var read = host.decide(ask) ?: return fail("The page is open, but couldn't be read through. Tell her it's on the screen, and say sorry that you can't read it out just now.")
-                if (!right(read)) {
+                val wrong = wrong(read)
+                if (wrong.isNotEmpty()) {
                     Log.i(TAG, "Not borne out by the page, so asked again: ${read.optString("answer")}")
-                    read = host.decide(Doer.again(ask), careful = true) ?: read
-                    sure = right(read)
+                    read = host.decide(Doer.again(ask, wrong), careful = true) ?: read
+                    // Nothing it has made up, though it may still not have said which line it used.
+                    sure = Doer.notBorneOut(read.optString("answer"), page.lines.map { it.words }).isEmpty()
                 }
                 Log.i(TAG, "Read ${page.address}: ${read.optString("why")}")
                 if (read.optBoolean("found")) {
@@ -1373,6 +1396,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                     return ok("Found, on $site. Tell her this, in these words, and nothing you know yourself: \"${read.optString("answer")}\"" +
                         (if (shown) " It is on the screen with a ring round it, if she would like to see." else " The page is on the screen."))
                 }
+                if (stillComing()) continue
                 been += page.address
                 val next = read.optInt("next") - 1
                 val box = read.optInt("box") - 1
@@ -1384,9 +1408,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             }
             if (went) continue
             // Nowhere to go from here, so the web is searched for a better one, once.
-            if (search.isEmpty()) break
-            openPage(search)
-            search = ""
+            if (hunt.search.isEmpty()) break
+            openPage(hunt.search)
+            hunt.search = ""
         }
         return fail("It wasn't found, after looking on ${been.joinToString(", ").ifEmpty { "the web" }}. Tell her so kindly in one sentence, never guess it, and offer to look for it another way.")
     }
@@ -1601,9 +1625,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val STUCK_TRIES = 3
         val TEXT_SIZES = listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f, 1.8f, 2f)
         const val MAX_TIMER = 24 * 60
-        const val MAX_HOPS = 5
-        const val LOOK_UP_MS = 40_000L
-        const val PAGE_LOADS_MS = 9000L
+        const val MAX_HOPS = 7
+        const val LOOK_UP_MS = 75_000L
+        const val PAGE_LOADS_MS = 14_000L
         /** Fewer letters than this and the page hasn't come yet. */
         const val LITTLE = 250
         const val EXISTS_MS = 4000

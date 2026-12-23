@@ -111,11 +111,11 @@ class DoerTest {
     @Test
     fun aTimeThatIsNotOnTheLinesIsNotBelieved() {
         val lines = listOf("DEPARTURE | 08:00 | Douglas | ARRIVAL | 11:45 | Heysham", "DEPARTURE | 19:15 | Douglas")
-        assertTrue(Doer.isBorneOut("It leaves at eight o'clock and gets in at quarter to twelve.", lines))
-        assertTrue(Doer.isBorneOut("The next is at quarter past seven this evening.", lines))
-        assertTrue(Doer.isBorneOut("There are no boats on Christmas Day.", lines))
-        assertFalse(Doer.isBorneOut("The last boat is at quarter to two.", lines))
-        assertFalse(Doer.isBorneOut("It left at 9:15.", lines))
+        assertEquals(emptyList<String>(), Doer.notBorneOut("It leaves at eight o'clock and gets in at quarter to twelve.", lines))
+        assertEquals(emptyList<String>(), Doer.notBorneOut("The next is at quarter past seven this evening.", lines))
+        assertEquals(emptyList<String>(), Doer.notBorneOut("There are no boats on Christmas Day.", lines))
+        assertEquals(listOf("1:45"), Doer.notBorneOut("The last boat is at quarter to two.", lines))
+        assertEquals(listOf("9:15"), Doer.notBorneOut("It left at 9:15.", lines))
     }
 
     @Test
