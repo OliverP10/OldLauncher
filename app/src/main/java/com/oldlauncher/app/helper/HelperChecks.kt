@@ -121,6 +121,9 @@ object HelperChecks {
         return digits.length >= 5 && want.none(Char::isLetter) && has.filter(Char::isDigit) == digits
     }
 
+    /** Whether [now] is all of [before] and more besides. */
+    fun addedTo(now: String, before: String): Boolean = plain(now).let { it != plain(before) && it.contains(plain(before)) }
+
     fun isSend(label: String): Boolean = SEND.containsMatchIn(label)
 
     /**
@@ -257,6 +260,9 @@ sealed interface BoxNews {
     /** She has typed this and paused. [accepted] when the app has taken it, as Gmail does with an address, and shows it beside the box instead. */
     data class Typed(val text: String, val accepted: Boolean = false) : BoxNews
 
+    /** She has taken out all that was in it, as she wanted to. */
+    data object Emptied : BoxNews
+
     /** She has gone on to [other] and left it empty. */
     data class LeftEmpty(val other: String) : BoxNews
 
@@ -278,7 +284,7 @@ class BoxWatch(val name: String, private val before: String, focusBefore: String
         private set
     private var accepted = false
     private var text = before
-    /** What she said she would type, if she has. Once it is all there she has finished. */
+    /** What she said she would type, if she has. Once it is all there she has finished. Nothing at all ("") when it is to be emptied. */
     var expected: String? = null
     private var changedAt = 0L
     private var told = before
@@ -323,7 +329,14 @@ class BoxWatch(val name: String, private val before: String, focusBefore: String
             if (text.isNotBlank()) typedByHer = text
         }
         if (text != told) {
-            if (text.isBlank()) told = text
+            if (text.isBlank()) {
+                if (expected == "") {
+                    if (now - changedAt < SHORT_PAUSE_MS) return null
+                    told = text
+                    return BoxNews.Emptied
+                }
+                told = text
+            }
             // Going on to another box means she has finished with this one.
             else if (now - changedAt >= (if (expected?.let { HelperChecks.isSame(text, it) } == true) SHORT_PAUSE_MS else if (LOOKS_DONE.containsMatchIn(text.trim())) SHORTER_PAUSE_MS else PAUSE_MS) || (focus != null && focus != name && now - changedAt >= SHORT_PAUSE_MS)) {
                 told = text

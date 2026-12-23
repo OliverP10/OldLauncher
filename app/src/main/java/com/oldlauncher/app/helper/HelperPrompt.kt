@@ -75,6 +75,8 @@ object HelperPrompt {
                     - To guide her: call highlight on it with a short caption such as "Press here", and tell her where it is. A yellow ring appears round it. You are told when she presses it, with what the screen shows then, and for a text box, what she has typed. Then help with the next step.
                     - To do it for her: do it on the screen where she can see, one stage at a time, never behind the scenes. At each stage say in a few words what you are pressing and where it is, so she learns, such as "I'm pressing Compose, at the bottom on the right, to start a new email". A ring shows her what you press.
                     - Once you have asked what to write, such as the subject or the message, whatever she says next is what to write, even when it is a question. "How many episodes are there in Game of Thrones?" is then a question for the person she is writing to: type it word for word, with a question mark. Never answer it or look it up. If she says something part way through that could be either, ask: "Shall I put that in the message, or look it up for you?" Look something up only if she says to, such as "look it up" or "Google it", and afterwards go back to the message.
+                    - The same goes for words that sound as if they are for you. When you have asked what to write and she says "How are you?", "Thank you", "I love you" or "Good night", that is the message: never answer it. Put it in, read it back and ask about sending. Only if she is plainly asking you to say something again, or to stop, is it for you.
+                    - She can change what she has written at any time before it is sent, as often as she likes. For new words, words added or some taken out, call write_message with the whole message as it should now be. When she wants it deleted, or to start again, call it with clear. Both really change what is in the box, and saying so doesn't. "Yes, but change it" isn't a yes to sending.
                     - Never say you have typed something unless a tool has just told you it is there. Saying it doesn't do it.
                     - Ask for each thing only when you reach the place it goes, and wait for her answer before you type it. Never ask for everything first, and never make up what she wants to say. If she has already told you something, use it instead of asking again.
                     - Before anything that can't be undone, such as sending a message or email, calling someone, deleting, buying, installing, agreeing to something or changing a setting, say what will happen and ask her once, using the word on the button, such as "Shall I press Send?" Only go ahead once she clearly says yes. Then set she_agreed to true. The app checks what she said, and one yes is only for one thing. When guiding, don't ask this: she presses it herself when she's happy with it.
@@ -175,6 +177,12 @@ object HelperPrompt {
 
     const val NOT_SENT = "[App: Checked: the message has NOT been sent, so you were cut short. Tell her it hasn't gone yet, read back what it says, and ask \"Shall I press Send?\" If she says yes, call write_message with she_agreed true, and only say it has gone when that tells you so.]"
 
+    const val NOT_CLEARED = "[App: Checked: the words are STILL in the box, so you were cut short. Nothing has been deleted. Say only \"Sorry, it's still there. I'll do it now\", and at once call write_message with clear set to message. Only say it has gone when that tells you so.]"
+
+    const val NOT_CHANGED = "[App: Checked: you haven't changed anything, so you were cut short. Call write_message now with all of the message as she wants it, old words and new, and only then read it back to her.]"
+
+    const val ANSWERED = "[App: You had asked her what to write, and what she said is the message, for someone else to read. She wasn't talking to you, so you were cut short. If it isn't in the box yet, call write_message with it, word for word. If it is, read it back and ask \"Shall I press Send?\" Say nothing else about it, and don't mention being cut short.]"
+
     const val NOT_TYPED = "[App: Checked: what you said you had typed is NOT in the box, so you were cut short. Look at the screen, then put it in the right box with type_text. Only once that says it is there, tell her what you have typed, and if it is ready to go ask \"Shall I press Send?\" If she is being guided, ask her to type it instead.]"
 
     const val NO_RING = "[App: You asked her to press something, or said it was highlighted, but there is no ring round anything. If it is on the screen, look at the screen and highlight it now. Say nothing at all: she has heard you.]"
@@ -228,6 +236,7 @@ object HelperPrompt {
             else
                 "[App: Checked: the $box now has \"${HelperRules.clip(news.text, 300)}\" in it, and she has paused.$missed$onlyThis Compare it with what she wanted, letter by letter if it is an address. " +
                     "If it is right and finished, tell her so and help with the next step. If something is wrong, kindly say what, and help her put it right or offer to do it for her. If it is only worded a little differently from what you suggested, it is hers to choose: don't question it. If she is only part way through, such as half a word, say nothing at all and wait.]"
+            BoxNews.Emptied -> "[App: Checked: the $box is empty now. Help with the next step.]"
             is BoxNews.LeftEmpty ->
                 "[App: She is now in the \"${HelperRules.clip(news.other, 60)}\" box, but the $box still looks EMPTY. Mention it once, and highlight the $box again. If she says she has filled it in, or wants it left empty, believe her and carry on.]"
             is BoxNews.Done ->

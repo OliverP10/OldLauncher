@@ -144,7 +144,7 @@ object HelperRules {
     fun asksWhichWay(said: String): Boolean = Regex("""\b(guide you|be guided)\b[^.!?]*\?""", RegexOption.IGNORE_CASE).containsMatchIn(said)
 
     private val NOT_YES = Regex(
-        """\?|\b(no|nope|nah|not|dont|wont|cant|stop|wait|hang on|hold on|cancel|never|leave it|change|what|why|how|who|when|which|where|unsure)\b""",
+        """\?|\b(no|nope|nah|not|dont|wont|cant|stop|wait|hang on|hold on|cancel|never|leave it|change|but|actually|instead|except|add|make (it|that)|take (out|off|that|it)|put|before you|after you|suppose|think so|maybe|perhaps|might|not sure|what|why|how|who|when|which|where|unsure)\b""",
     )
     private val YES = Regex(
         """\b(yes|yeah|yep|yup|yea|aye|ok|okay|sure|please|go ahead|go on|do it|do that|do so|fine|lovely|perfect|great|good|""" +
@@ -307,6 +307,42 @@ object HelperRules {
         """\b(i've|i have) (just |now |also |already )*sent\b|\b(has|have|it's|that's) (just |now |also |already |all )*been (successfully |now )*sent\b|\b(is|it's|that's|was) (now |all |already )*sent\b|\b(has|it's|that's) (now |just |already )*gone (off|through|to)\b|\b(message|email|text) sent\b|\b(message|email|text) has (now |just |all )*gone\b""",
     )
     private val NOT_SENT = Regex("""\b(not|hasn't|haven't|isn't|wasn't|once|when|after|until|before|if|unless|as soon as)\b""")
+
+    /** Whether it said that the words she was writing have been taken out, rather than some of them, or that something else has. */
+    fun saysCleared(said: String): Boolean = sentences(said).any { CLEARED.containsMatchIn(it) && it.last() in ".!" && !NOT_CLEARED.containsMatchIn(it) }
+
+    /** Whether it said that it has changed the words she was writing. */
+    fun saysChanged(said: String): Boolean = sentences(said).any { CHANGED.containsMatchIn(it) && it.last() in ".!" && !NOT_SENT.containsMatchIn(it) }
+
+    private fun sentences(said: String) = Regex("[^.!?]+[.!?]*").findAll(said.lowercase().replace('\u2019', '\'')).map { it.value.trim() }.filter { it.isNotEmpty() }
+
+    private const val THE_WORDS = """(it|that|this|them|everything|(all )?(of )?(the|your|that|those|what you) ?(whole |entire |last )?(message|email|text|words|writing|draft|whatsapp( message)?|had written|wrote))( all)?"""
+    private const val TAKEN_OUT = "deleted|cleared|removed|erased|wiped|rubbed out|got rid of|taken out|emptied"
+    private val CLEARED = Regex(
+        """\b(i've|i have) (just |now |also |already |all )*($TAKEN_OUT) ($THE_WORDS|the (message )?box)\b(?! (bit|part|word|line|from the message|from it))|""" +
+            """\b($THE_WORDS|the (message )?box) ?('s|is|are|has|have|has been|have been|has now been|is now|are now) (now |all |already |just |been )*($TAKEN_OUT|gone|empty)\b(?! (off|through|to)\b)""",
+    )
+    private val NOT_CLEARED = Regex("""\b(not|hasn't|haven't|isn't|wasn't|once|when|after|until|before|if|unless|as soon as|sent|instead|written|typed|changed|but|photo|picture)\b""")
+    private val CHANGED = Regex("""\b(i've|i have) (just |now |also |already )*(changed|updated|altered|corrected|amended|taken (out|off)|added)\b""")
+
+    /** Whether it is chatting back, as if what she wants written had been said to it. [her] is what she said. */
+    fun answersHer(said: String, her: String): Boolean {
+        val words = said.lowercase().replace('\u2019', '\'').replace(Regex("[^a-z' ]+"), " ").replace(Regex(" +"), " ").trim()
+        val first = ANSWERS.find(words)?.value ?: return false
+        // It may only be reading her words back.
+        return !plain(her).replace(" ", "").contains(plain(first).replace(" ", ""))
+    }
+
+    private val ANSWERS = Regex(
+        """^((oh|aw|aww|ah|hello|hi|well|dear|bless you|yes|thank you|thanks|and|nan|there) )*(""" +
+            """(i'm|i am) (very |quite |really |doing |feeling |just |all |keeping |ever so )*(well|fine|good|great|grand|lovely|here|okay|ok|glad|pleased|touched|sorry to hear|so sorry)\b(?! to (help|do|write|send|put|type))|""" +
+            """(very|quite|really|doing) (well|good|fine)\b|(i )?love you too|i (hope|wish) you|you're (very |most |so )*(welcome|kind|sweet)|you are (very |most |so )*(welcome|kind|sweet)|""" +
+            """my pleasure|don't mention it|(that's|that is|how) (very |so |really )*(kind|sweet|thoughtful) of you|how are you|sleep (well|tight)|sweet dreams|good ?night|good ?bye|bye|see you|""" +
+            """(i'm|i am) (an?|your|only|not) (ai|computer|helper|real|digital|voice|assistant)|not (much|a lot)|i'm not up to|i don't (have|get|feel|eat|sleep))""",
+    )
+
+    /** Whether all she said was goodbye, which is as likely to be the end of a message when she has been asked for one. */
+    fun isFarewell(said: String): Boolean = Regex("""(good ?)?(bye|night)( bye| night)?""").matches(plain(said).replace(polite, " ").replace(Regex(" +"), " ").trim())
 
     /** Whether it ended by saying that something she wants can't be found, rather than having found it since. */
     fun saysNotThere(said: String): Boolean {

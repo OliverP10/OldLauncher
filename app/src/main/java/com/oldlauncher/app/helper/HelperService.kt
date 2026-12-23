@@ -87,6 +87,9 @@ class HelperService : Service(), HelperHost {
     /** How often it has said it had typed something that wasn't there since she last spoke, and how much of this turn has been checked for it. */
     @Volatile private var claimsCut = 0
     @Volatile private var claimChecked = false
+    @Volatile private var clearChecked = false
+    /** Whether it has used any tools since she last spoke. */
+    @Volatile private var toolsSinceHer = false
     /** Its last reply was cut off by something else happening. */
     private var cutOff = false
     /** What it has said lately, to tell its own words from hers. */
@@ -106,7 +109,7 @@ class HelperService : Service(), HelperHost {
     private val doing = ConcurrentHashMap.newKeySet<String>()
 
     /** The same for two calls that would do the same thing. */
-    private val LiveEvent.ToolCall.same get() = name + listOf("name", "text", "way", "kind", "to", "subject", "message", "she_agreed").joinToString("|") { args.optString(it) }
+    private val LiveEvent.ToolCall.same get() = name + listOf("name", "text", "way", "kind", "to", "subject", "message", "clear", "she_agreed").joinToString("|") { args.optString(it) }
     @Volatile private var finishing = false
     /** She has asked to stop, or it has said goodbye: it finishes speaking, listens to nothing more, and ends. */
     @Volatile private var leaving = false
@@ -333,6 +336,9 @@ class HelperService : Service(), HelperHost {
                 muted = false
                 toldNotDone = false
                 claimsCut = 0
+                clearChecked = false
+                toolsSinceHer = false
+                answersCut = false
                 offersCut = 0
                 ringThisTurn = false
                 askedAt = 0L
@@ -381,6 +387,8 @@ class HelperService : Service(), HelperHost {
                         ringWhatItSays()
                         checkItIsTyped()
                         checkItIsSent()
+                        checkItIsChanged()
+                        checkItIsForHer()
                     }
                 }
             }
@@ -427,6 +435,7 @@ class HelperService : Service(), HelperHost {
                 muted = false
                 ringThisTurn = false
                 claimChecked = false
+                clearChecked = false
                 if (turnWords.isNotBlank()) {
                     lastTurn = turnWords.toString()
                     remember("You", lastTurn)
@@ -443,6 +452,7 @@ class HelperService : Service(), HelperHost {
                 garbled = false
                 muted = false
                 claimChecked = false
+                clearChecked = false
                 owesReplySince = 0L
                 runTools(event.calls)
             }
@@ -512,6 +522,7 @@ class HelperService : Service(), HelperHost {
             return
         }
         turnTools = true
+        toolsSinceHer = true
         var said = turnWords.toString().trim()
         val alreadySaid = said.isNotEmpty()
         var alreadyAsked = false
@@ -540,7 +551,7 @@ class HelperService : Service(), HelperHost {
                         else if (alreadySaid && said.last() !in ".!?") result.put("result", "The ring is showing. You were part way through telling her, and she heard: \"…${said.takeLast(80)}\". Say only the rest of that sentence, never any of it again, then wait.")
                     } else if (alreadySaid && result.optBoolean("asks") && wholeSentence().also { said = it }.endsWith("?")) {
                         // She has just been asked, and would hear the same question twice.
-                        result.put("result", "${result.optString("result").substringBefore('.')}. You have already asked her, so say nothing more and wait for her answer. Then call write_message with it, word for word, even if it is a question.")
+                        result.put("result", "${result.optString("result").substringBefore('.')}. You have already asked her, so say nothing more and wait for her answer. Then call write_message with it, word for word, even if it is a question or sounds as if she is talking to you. Never answer it.")
                         alreadyAsked = true
                     } else if (alreadySaid) {
                         result.put("already_said", "She has just heard you say: \"${HelperRules.clip(said, 200)}\". Don't say any of that again: only what is new, or nothing.")
@@ -677,7 +688,8 @@ class HelperService : Service(), HelperHost {
         }
     }
 
-    fun expectedIn(name: String): String? = tools.errand?.let { job -> job.partFor(name)?.let(job::words) }
+    /** What should go in the box called [name], "" if it is to be emptied, or null if that isn't known. */
+    fun expectedIn(name: String): String? = tools.errand?.let { job -> job.partFor(name)?.let { job.words(it) ?: "".takeIf { _ -> it in job.changed } } }
 
     /** Once she has asked for something, so that pressing Home before that doesn't set it talking. */
     fun navPressed(button: String) {
@@ -770,6 +782,9 @@ class HelperService : Service(), HelperHost {
         muted = false
         toldNotDone = false
         claimsCut = 0
+        clearChecked = false
+        toolsSinceHer = false
+        answersCut = false
         offersCut = 0
         ringThisTurn = false
         askedAt = 0L
@@ -809,6 +824,35 @@ class HelperService : Service(), HelperHost {
         cutReplyShort(HelperPrompt.NOT_SENT)
     }
 
+    /** The same for saying that the words have been deleted or changed, when they are still there. */
+    private fun checkItIsChanged() {
+        if (clearChecked || claimsCut >= MAX_CLAIMS_CUT || garbled || leaving || toolJobs.isNotEmpty() || tools.errand == null) return
+        val said = turnWords.toString()
+        val cleared = HelperRules.saysCleared(said)
+        // Asked whether it has been, it may only be saying so.
+        val changed = !cleared && !toolsSinceHer && tools.isUnsent && HelperRules.saysChanged(said) && !herWords.contains('?')
+        if (!cleared && !changed) return
+        clearChecked = true
+        scope.launch {
+            if (cleared && tools.stillWritten().isNullOrBlank() || toolJobs.isNotEmpty() || leaving) return@launch
+            Log.i(TAG, "Said it had ${if (cleared) "deleted" else "changed"} words that are still there: cut short")
+            trouble(Trouble.NOT_CLEARED, tools.errand?.kind?.called)
+            claimsCut++
+            val note = if (cleared) HelperPrompt.NOT_CLEARED else HelperPrompt.NOT_CHANGED
+            if (turnWords.isEmpty()) tell("cleared", note, afterSpeaking = false) else cutReplyShort(note)
+        }
+    }
+
+    /** What she says when asked what to write is for someone else, so she mustn't be answered as if she had said it to the helper. */
+    private fun checkItIsForHer() {
+        if (answersCut || garbled || leaving || !HelperRules.asksWhatToWrite(lastAsked) || !HelperRules.answersHer(turnWords.toString(), herWords.toString())) return
+        Log.i(TAG, "Answered what she wants to write: cut short")
+        trouble(Trouble.ANSWERED, tools.errand?.kind?.called)
+        answersCut = true
+        cutReplyShort(HelperPrompt.ANSWERED)
+    }
+    @Volatile private var answersCut = false
+
     override fun sendPicture(jpeg: ByteArray) {
         session?.send(LiveProtocol.image(jpeg))
     }
@@ -837,13 +881,14 @@ class HelperService : Service(), HelperHost {
     /** Acts on what she has just said once it is all in. Stops as soon as she asks, whatever Gemini makes of it: a stray sound could have it chatting on instead. */
     private fun heardHer() {
         val said = herWords.toString()
-        if (!leaving && HelperRules.asksToStop(said)) leave("she asked it to stop")
+        val writing = HelperRules.asksWhatToWrite(lastAsked)
+        if (!leaving && HelperRules.asksToStop(said) && !(writing && HelperRules.isFarewell(said))) leave("she asked it to stop")
         if (said == choiceHeard) return
         choiceHeard = said
         tools.sheSpoke(said)
         remember("She", said)
         // What she says counts even if Gemini doesn't pass it on.
-        HelperRules.wantsGuiding(said)?.let {
+        HelperRules.wantsGuiding(said)?.takeUnless { writing && !HelperRules.asksWhichWay(lastAsked) }?.let {
             tools.way = it
             Log.i(TAG, if (it) "She wants to be guided" else "She wants it done for her")
         }

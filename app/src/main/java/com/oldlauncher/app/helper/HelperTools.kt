@@ -127,13 +127,14 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (canSee) {
             put(LiveProtocol.function("look_at_screen", "Lists what is on the screen now, numbered, with where each thing is.",
                 listOf(Param("picture", "BOOLEAN", "Also send a picture of the screen. Use when the list isn't enough.", required = false))))
-            put(LiveProtocol.function("write_message", "Writes an email, a WhatsApp or a text message from start to finish. The app goes through every stage itself: it does them for her or, when she is being guided, puts the ring on each thing in turn. Each answer tells you what to ask or say. Call it as soon as she wants to write to someone, whatever is on the screen, and again whenever she gives you more of the words, changes them, agrees to send it, or says she has done something. No need for start_job, look_at_screen or highlight.",
+            put(LiveProtocol.function("write_message", "Writes an email, a WhatsApp or a text message from start to finish. The app goes through every stage itself: it does them for her or, when she is being guided, puts the ring on each thing in turn. Each answer tells you what to ask or say. Call it as soon as she wants to write to someone, whatever is on the screen, and again whenever she gives you more of the words, changes them, wants them deleted, agrees to send it, or says she has done something. No need for start_job, look_at_screen or highlight.",
                 listOf(Param("kind", "STRING", "What it is. A chat already open on the screen counts as whatsapp.", choices = listOf("email", "whatsapp", "text")),
                     Param("way", "STRING", "What she chose, if she has said.", required = false, choices = listOf("guide_her", "do_it_for_her")),
                     Param("to", "STRING", "Who it is to: the name, email address or number, if she has said it at any point.", required = false),
                     Param("subject", "STRING", "The subject of an email, if she has said it.", required = false),
-                    Param("message", "STRING", "What it is to say, in her own words, if she has said it. Never make it up.", required = false),
+                    Param("message", "STRING", "What it is to say, in her own words, if she has said it. All of it, as it should be now, if she is changing it. Never make it up.", required = false),
                     Param("leave", "STRING", "A part she has said she wants left as it is.", required = false, choices = listOf("to", "subject", "message")),
+                    Param("clear", "STRING", "A part she wants deleted, or to start again, when she hasn't said what to put instead. It takes the words out of the box. Only for what hasn't been sent yet, never a message already in the chat.", required = false, choices = listOf("subject", "message")),
                     agreed)))
             put(LiveProtocol.function("set_alarm", "Sets an alarm, such as to wake her or remind her of something. The app does it all. Once she has said how she wants it done and what time, call this straight away. No need for start_job.",
                 listOf(Param("time", "STRING", "On the 24 hour clock, such as 07:30. If it could be morning or evening, ask her which."),
@@ -861,6 +862,13 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             else -> Errand.Kind.CHAT
         }
         if (screen == null) return fail(noScreen())
+        val nothingSaid = args.has("message") && args.optString("message").isBlank()
+        val clear = when (args.optString("clear")) {
+            "subject" -> Part.SUBJECT
+            "message" -> Part.MESSAGE
+            else -> Part.MESSAGE.takeIf { nothingSaid && errand?.message != null && !args.optBoolean("she_agreed") }
+        }?.takeIf { args.optString(it.name.lowercase()).isBlank() }
+        if (clear != null && errand == null && gone) return ok("NOT deleted: the message has already been sent, so there is nothing left to take out. Tell her so kindly. Don't delete anything from the chat.")
         gone = false
         pressedSend = false
         when (args.optString("way")) {
@@ -873,8 +881,11 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         var job = old ?: Errand(kind, guiding)
         fun given(name: String) = args.optString(name).trim().takeIf { it.isNotEmpty() }
         given("to")?.let { job = job.sendingTo(HelperRules.heardNumber(it)) }
-        given("subject")?.let { job = job.copy(subject = it) }
-        given("message")?.let { if (it != job.message) job = job.copy(message = it, opened = job.opened && kind != Errand.Kind.TEXT, sending = false) }
+        if (clear != null) return empty(job.copy(guiding = guiding), clear)
+        val now = scene()
+        fun written(part: Part) = now?.let { job.boxFor(part, it) }?.box?.typed.orEmpty()
+        given("subject")?.let { job = job.saying(Part.SUBJECT, it, written(Part.SUBJECT)) }
+        given("message")?.let { if (it != job.message) job = job.saying(Part.MESSAGE, it, written(Part.MESSAGE)).copy(opened = job.opened && kind != Errand.Kind.TEXT, sending = false) }
         given("leave")?.let { job = job.copy(settled = job.settled + Part.valueOf(it.uppercase())) }
         val chosen = way
         // With a chat already open and Gemini not saying who, it is whoever's chat that is. She hears who before it is sent.
@@ -893,6 +904,42 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (saidDone) believe()
         return guideOn()?.let(::ok) ?: lost()
     }
+
+    /** Takes out what is written for [part], or has her do it, and says so only once it has gone. */
+    private suspend fun empty(job: Errand, part: Part): JSONObject {
+        val eyes = screen ?: return fail(noScreen())
+        errand = job
+        readOut = null
+        var box = scene()?.let { job.boxFor(part, it) }
+        if (box == null && job.kind == Errand.Kind.EMAIL && reveal(0)) box = scene()?.let { job.boxFor(part, it) }
+        if (box?.box == null) {
+            // The messages app hides its box. What is in it goes when the new words are put in.
+            if (job.kind == Errand.Kind.TEXT) errand = job.without(part).copy(opened = false)
+            return ok("NOT deleted: the box can't be seen, so the words may still be there, but nothing has been sent. Tell her that, and ask what she would like it to say instead, which will take their place. If she doesn't want to send anything, she can just leave it.")
+        }
+        if (box.box!!.typed.isBlank()) {
+            errand = job.without(part).done(part)
+            return ok("Checked: there is nothing in the box for ${part.called}, and nothing has been sent. Tell her so in one short sentence, and ask what she would like it to say, or whether to leave it.")
+        }
+        errand = job.without(part)
+        goal = goal?.copy(wanted = "Write ${if (job.kind == Errand.Kind.EMAIL) "an" else "a"} ${job.kind.called}${job.who?.let { " to $it" }.orEmpty()}")
+        if (job.guiding) return guideOn()?.let(::ok) ?: lost()
+        eyes.type(box.id, "")?.let {
+            errand = job
+            return fail("NOT deleted: the words are still in the box, and nothing has been sent. Tell her that, and that she can hold down the Backspace key on the keyboard to take them out.")
+        }
+        Log.i(TAG, "App emptied $part")
+        noteStep("Took out ${part.called}")
+        errand = errand?.done(part)
+        entries = emptyList()
+        return ok("Checked: the words for ${part.called} have gone from the box, and nothing has been sent. Tell her so in one short sentence, and ask what she would like to say instead, or whether to leave it.")
+    }
+
+    /** What is still written for the message, for checking what it says has been deleted. Null if the box can't be seen. */
+    suspend fun stillWritten(): String? = errand?.let { job -> scene()?.let { job.boxFor(Part.MESSAGE, it) } }?.box?.typed
+
+    /** What she has written by hand over the app's words, once Gemini has been told of it. */
+    private var herOwn = ""
 
     /** She says she has done it, so a box that still looks empty to the app is taken to be as she wants it. */
     private suspend fun believe() {
@@ -963,6 +1010,12 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 }
                 is Step.Fill -> {
                     var words = step.words ?: return ask(step.part, typed)
+                    if (step.part != Part.TO && step.now != herOwn && job.alteredByHand(step.part, step.now)) {
+                        // The new words were made from the old ones, and what she has put in since would be lost.
+                        herOwn = step.now
+                        Log.i(TAG, "She has altered ${step.part} by hand")
+                        return ok("NOT changed yet: she has altered it herself since, and it now says \"${HelperRules.clip(step.now, 600)}\". Make the change she has just asked for to that, keeping what she put in, and call write_message again with all of it. Say nothing yet.")
+                    }
                     if (step.part == Part.TO && '@' !in words) {
                         val (address, problem) = addressOf(words)
                         words = address ?: return problem!!
@@ -971,6 +1024,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                     eyes.type(step.id, words)?.let { return fail(it) }
                     Log.i(TAG, "App typed \"$words\" in ${step.part}")
                     noteStep("Typed ${step.part.called}")
+                    errand = errand?.done(step.part, words)
                     typed += step.part
                     entries = (entries + HelperChecks.Entry(words, step.box)).takeLast(MAX_ENTRIES)
                 }
@@ -1023,7 +1077,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             Part.SUBJECT -> "What would you like the subject to be?"
             Part.MESSAGE -> "What would you like to say?"
         }
-        return ok("Ready for ${part.called}. Ask her only: \"$question\" Then call write_message with her answer, word for word, even if it is a question.").apply {
+        return ok("Ready for ${part.called}. Ask her only: \"$question\" Then call write_message with her answer, word for word, even if it is a question${if (part == Part.MESSAGE) ", or sounds as if she is talking to you, such as \"How are you?\" or \"Thank you\". It is for whoever she is writing to, so never answer it" else ""}.").apply {
             put("asks", true)
             if (typed.isNotEmpty()) put("done", typed.joinToString(" and ") { it.called } + " is in. Mention it in a few words, so she can follow.")
             job?.who?.let { put("to", it) }
@@ -1033,7 +1087,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     /** What was last given to be read back to her, just before sending. */
     private var readOut: Map<Part, String>? = null
 
-    private fun readBack(written: Map<Part, String>): JSONObject = ok("It is all written, and has NOT been sent. Read it back to her once, from here, then ask \"Shall I press Send?\" If she says yes, call write_message with she_agreed true. If she wants something changed, call it with the new words.").apply {
+    private fun readBack(written: Map<Part, String>): JSONObject = ok("It is all written, and has NOT been sent. Read it back to her once, from here, then ask \"Shall I press Send?\" If she says yes, call write_message with she_agreed true. If she wants something changed, call it with all of it as it should be now, or with clear if she wants it deleted.").apply {
         readOut = written
         written.forEach { (part, words) -> put(part.name.lowercase(), HelperRules.clip(words, 600)) }
     }
@@ -1119,7 +1173,11 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             }
             is Step.Press -> if (!pointed(step.id, "Press here")) null else
                 "The ring is round \"${HelperRules.clip(step.label.substringBefore(','), 60)}\", ${step.where}. In one short sentence, ask her to press it, and say where it is."
-            is Step.Fill -> if (!pointed(step.id, "Type here")) null else {
+            is Step.Fill -> if (!pointed(step.id, "Type here")) null else if (step.now.isNotBlank()) {
+                val now = HelperRules.clip(step.now, 300)
+                if (step.words == null) "The ring is round the box for ${step.part.called}, ${step.where}, which still says \"$now\". Nothing has been deleted yet. In one or two short sentences, ask her to press at the end of the words, then hold down the Backspace key on the keyboard until they have gone. Then wait: you'll be told when the box is empty."
+                else "The ring is round the box for ${step.part.called}, ${step.where}. It says \"$now\", and she wants \"${HelperRules.clip(step.words, 300)}\". It hasn't been changed yet. In one or two short sentences, ask her to press it, and tell her just what to take out or put in with the keyboard. Then wait: you'll be told what she types."
+            } else {
                 val what = step.words?.let { "\"${HelperRules.clip(it, 300)}\"" } ?: when (step.part) {
                     Part.TO -> "the email address she gave, or if she hasn't, that of whoever it is to,"
                     Part.SUBJECT -> "the subject she gave, or if she hasn't, a few words to say what it is about,"
@@ -1156,6 +1214,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val job = errand ?: return null
         if (news == BoxNews.Pressed) return ""
         val part = job.partFor(name)
+        if (news == BoxNews.Emptied && part != null) {
+            errand = job.done(part)
+            return guideOn()?.let { "She has taken out the words, and the box is empty now. $it" }
+        }
         if (news is BoxNews.Typed && part != null && !news.accepted) {
             val want = job.words(part)
             if (job.matches(part, news.text) == false && queried[part] != news.text) {
@@ -1168,6 +1230,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 return "She has typed \"${HelperRules.clip(news.text, 300)}\" for ${part.called}, and had said \"${HelperRules.clip(want.orEmpty(), 300)}\". Kindly tell her the difference in one short sentence, and ask whether to leave it or change it. If she wants it left, call write_message with leave."
             }
         }
+        // Near enough is hers to word as she likes.
+        if (news is BoxNews.Typed && part != null && job.words(part) != null) errand = job.done(part)
         return guideOn()?.let { if (news is BoxNews.Typed) "She has typed \"${HelperRules.clip(news.text, 200)}\", which is fine. $it" else it }
     }
 

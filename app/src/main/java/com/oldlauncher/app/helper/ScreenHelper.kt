@@ -902,6 +902,7 @@ class ScreenHelper : AccessibilityService() {
         if (!node.isEditable) return "That isn't somewhere to type."
         showFirst(element)
         val before = read().words.toSet()
+        val old = boxOf(node).typed
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         // Some boxes say yes but ignore it until they have been touched, or only take what is pasted.
         repeat(3) { attempt ->
@@ -914,7 +915,7 @@ class ScreenHelper : AccessibilityService() {
             node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             if (attempt < 2) node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             else paste(node, text)
-            if (wentIn(node, text, before)) return null
+            if (wentIn(node, text, before, old)) return null
             Log.i(TAG, "Typing didn't go in (try ${attempt + 1})")
         }
         val there = if (node.refresh()) boxOf(node).typed else ""
@@ -936,11 +937,12 @@ class ScreenHelper : AccessibilityService() {
     }
 
     /** Whether [text] is really in the box and stays there, or has turned into a button, as an address does. */
-    private suspend fun wentIn(node: AccessibilityNodeInfo, text: String, before: Set<String>): Boolean {
+    private suspend fun wentIn(node: AccessibilityNodeInfo, text: String, before: Set<String>, old: String): Boolean {
         var seen = 0
         repeat(TYPED_CHECKS) {
             delay(TYPED_CHECK_MS)
-            val there = node.refresh() && HelperChecks.holds(text, boxOf(node).typed) ||
+            // The old words may have the new ones among them, so they have to have gone.
+            val there = node.refresh() && boxOf(node).typed.let { HelperChecks.holds(text, it) && !(it == old && HelperChecks.addedTo(old, text)) } ||
                 text.isNotBlank() && read().words.any { it !in before && HelperChecks.holds(text, it) }
             seen = if (there) seen + 1 else 0
             if (seen == 2) return true
