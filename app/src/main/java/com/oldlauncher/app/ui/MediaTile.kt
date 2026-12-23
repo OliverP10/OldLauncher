@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,10 +48,15 @@ import com.oldlauncher.app.NowPlaying
 import com.oldlauncher.app.Pressed
 import com.oldlauncher.app.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Big Previous, Play or Pause, and Next buttons for whatever is playing, with its name when that has been allowed. */
+/**
+ * Big Previous, Play or Pause, and Next buttons for whatever is playing, with its name, whatever the size of the tile.
+ * With nothing playing, they all carry on with what was playing last, so none of them ever does nothing.
+ */
 @Composable
 fun MediaTile(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -69,16 +75,27 @@ fun MediaTile(modifier: Modifier = Modifier) {
             }
         }
     }
+    val scope = rememberCoroutineScope()
+    var starting by remember { mutableStateOf<Job?>(null) }
+    /** Carries on with what was playing last, and then does [next]. */
+    fun start(next: () -> Unit = {}) {
+        if (starting?.isActive == true) return
+        starting = scope.launch {
+            if (withContext(Dispatchers.Default) { media.carryOn() }) next()
+            presses++
+        }
+    }
     fun press(what: () -> Unit) {
         what()
         presses++
     }
     fun playOrPause() {
-        val play = !now.playing
-        pressed = Pressed(play, SystemClock.elapsedRealtime())
-        press { media.playOrPause(!play) }
-        now = now.copy(playing = play)
+        if (!now.playing) return start()
+        pressed = Pressed(false, SystemClock.elapsedRealtime())
+        press { media.playOrPause(true) }
+        now = now.copy(playing = false)
     }
+    val busy = starting?.isActive == true && !now.playing
     Surface(
         modifier,
         shape = TileShape,
@@ -86,24 +103,25 @@ fun MediaTile(modifier: Modifier = Modifier) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
-            // The words would leave too little of a narrow one-row tile for the buttons.
-            val beside = maxHeight < 200.dp
-            val showWhat = now.title != null && (!beside || maxWidth >= 640.dp)
+            // One row high, the words go beside the buttons if there is the width for both, and on one line above them if not.
+            val low = maxHeight < 200.dp
+            val beside = low && maxWidth >= 640.dp
             val buttons = @Composable { fill: Modifier ->
                 Row(fill, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     val button = Modifier.weight(1f).heightIn(max = 160.dp).fillMaxHeight()
-                    MediaButton("Previous", R.drawable.ic_media_previous, button) { press(media::previous) }
+                    MediaButton("Previous", R.drawable.ic_media_previous, button) { if (now.playing) press(media::previous) else start { media.fromTheStart() } }
                     if (now.playing) MediaButton("Pause", R.drawable.ic_media_pause, button, ::playOrPause)
                     else MediaButton("Play", R.drawable.ic_media_play, button, ::playOrPause)
-                    MediaButton("Next", R.drawable.ic_media_next, button) { press(media::next) }
+                    MediaButton("Next", R.drawable.ic_media_next, button) { if (now.playing) press(media::next) else start(media::next) }
                 }
             }
-            if (!showWhat) buttons(Modifier.fillMaxSize())
-            else if (beside) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                What(now, Modifier.weight(0.8f))
+            val words = if (busy) "Starting…" to now.words.second else now.words
+            if (beside) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                What(words, now, Modifier.weight(0.8f))
                 buttons(Modifier.weight(1f).fillMaxHeight())
-            } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                What(now, Modifier.fillMaxWidth())
+            } else Column(verticalArrangement = Arrangement.spacedBy(if (low) 4.dp else 10.dp)) {
+                if (low) Fitted(listOfNotNull(words.first, words.second).joinToString(" – "), TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                else What(words, now, Modifier.fillMaxWidth())
                 buttons(Modifier.weight(1f).fillMaxWidth())
             }
         }
@@ -111,20 +129,25 @@ fun MediaTile(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun What(now: NowPlaying, modifier: Modifier) = Row(modifier, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+private fun What(words: Pair<String, String?>, now: NowPlaying, modifier: Modifier) = Row(modifier, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
     now.picture?.let { Image(remember(it) { it.asImageBitmap() }, contentDescription = null, Modifier.size(72.dp).clip(TileShape)) }
     Column {
-        Text(now.title.orEmpty(), fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        now.by?.let { Text(it, fontSize = 17.sp, lineHeight = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Text(words.first, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        words.second?.let { Text(it, fontSize = 17.sp, lineHeight = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 
 @Composable
 private fun MediaButton(text: String, @DrawableRes icon: Int, modifier: Modifier, onClick: () -> Unit) =
     Button(onClick, modifier, shape = TileShape, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(40.dp))
-            Fitted(text, TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center))
+        BoxWithConstraints(contentAlignment = Alignment.Center) {
+            // In a low tile the picture gives way first, as the word says what it does.
+            val room = maxHeight
+            val short = room < 72.dp
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (room >= 48.dp) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(if (short) 26.dp else 40.dp))
+                Fitted(text, TextStyle(fontSize = if (short) 18.sp else 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center))
+            }
         }
     }
 

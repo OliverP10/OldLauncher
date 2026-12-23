@@ -1278,6 +1278,12 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         return next
     }
 
+    /** Whether the box called [name] for the message being written is there with nothing in it yet. */
+    suspend fun isStillEmpty(name: String): Boolean {
+        val part = errand?.partFor(name) ?: return false
+        return scene()?.let { errand?.boxFor(part, it) }?.box?.typed?.isBlank() == true
+    }
+
     /** What to tell her now that something has happened with a box, "" if nothing, or null if the app doesn't know. */
     suspend fun boxDone(name: String, news: BoxNews): String? {
         if (isGuidingJob) return when (news) {

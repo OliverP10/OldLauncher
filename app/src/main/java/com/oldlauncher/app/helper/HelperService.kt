@@ -735,9 +735,19 @@ class HelperService : Service(), HelperHost {
         }
     }
 
+    /** Waiting to see whether she types in the box she has pressed. */
+    private var typeNow: Job? = null
+
     fun boxNews(name: String, news: BoxNews, passedOver: List<String>, empty: List<String>) {
         noteTouch()
         Log.i(TAG, "Box \"$name\": $news, passed over $passedOver")
+        typeNow?.cancel()
+        // Left in silence, she may not be sure that she has pressed the right thing.
+        if (tools.isGuidingErrand && news == BoxNews.Pressed) typeNow = scope.launch {
+            val since = lastHerAt
+            delay(TYPE_NOW_MS)
+            if (lastHerAt == since && toolJobs.isEmpty() && !audio.speaking && tools.isStillEmpty(name)) tell(name, afterSpeaking = true) { HelperPrompt.typeNow(name) }
+        }
         if (tools.isGuidingErrand) return tell(name, afterSpeaking = true) {
             when (val next = tools.boxDone(name, news)) {
                 "" -> null
@@ -1184,6 +1194,8 @@ class HelperService : Service(), HelperHost {
         const val SURE_LETTERS = 40
         const val HOLD_MS = 700L
         const val SHOW_MS = 200L
+        /** Slow enough for someone looking for the first letter. */
+        const val TYPE_NOW_MS = 10_000L
         const val SHE_MAY_GO_ON_MS = 600L
         /** Quiet for this long means it has finished what it was saying as it asked for something. */
         const val HUSH_MS = 300L

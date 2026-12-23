@@ -90,6 +90,14 @@ class LogicTest {
         assertEquals(stillCounted, paused.over(stillCounted, 6000))
     }
 
+    @Test fun theMediaTileSaysWhenNothingIsPlaying() {
+        assertEquals("Moon River" to "Andy Williams", NowPlaying(true, "Moon River", "Andy Williams", open = true).words)
+        assertEquals("Moon River" to "Paused", NowPlaying(false, "Moon River", "Andy Williams", open = true).words)
+        assertEquals("Nothing playing" to "Last: Moon River", NowPlaying(false, "Moon River").words)
+        assertEquals("Nothing playing" to null, NowPlaying(false).words)
+        assertEquals("Playing" to null, NowPlaying(true).words)
+    }
+
     @Test fun removingAPersonRemovesThemFromSos() {
         val config = Config(listOf(mary, tom), sosPersonId = "1")
         assertEquals(mary, config.sosPerson)

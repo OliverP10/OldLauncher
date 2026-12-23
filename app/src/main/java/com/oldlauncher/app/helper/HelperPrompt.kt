@@ -189,6 +189,8 @@ object HelperPrompt {
     fun next(happened: String, next: String): String = "[App: $happened $next Say only that, and nothing you have said already.]"
 
 
+    fun typeNow(box: String) = "[App: She pressed the box \"$box\" and it is ready, but she hasn't typed anything yet. Say only a few kind words, such as \"That's it. Now type it in, and take your time.\" Then wait.]"
+
     /** Said silently, as she has heard all she needs to. */
     fun lookFurther(way: String) = "[App: You said something isn't there, but you stopped part way: there is more further $way. Carry on scrolling $way until you find it or it says that is as far as it goes. If you still haven't found it after ten more, say how far you have looked, and ask if she wants you to go on. In the meantime say only that you are having a look further $way.]"
     const val NOT_SHOWN = "[App: She asked to be shown something, and you answered without doing anything on the screen. Call look_up or do_job now with what she asked to see.]"
