@@ -22,7 +22,7 @@ class DoerTest {
     fun everyActionIsAToolOrSomethingToSay() {
         for (action in Move.ACTIONS) {
             val move = Move(action, 3, "Photos", "some words", "Hello")
-            assertEquals(action, action in setOf("ask_her", "done", "cannot"), move.asTool() == null)
+            assertEquals(action, action in setOf("ask_her", "done", "cannot", "wait"), move.asTool() == null)
         }
         assertEquals("up", Move("scroll_up").asTool()!!.second.getString("direction"))
         assertFalse(Move("scroll_up").asTool()!!.second.has("element"))
@@ -149,9 +149,9 @@ class DoerTest {
 
     @Test
     fun sayingItHasDoneSomethingIsNoticed() {
-        for (said in listOf("I've turned the alarm off for you.", "Right, I've just opened your photos!", "I have set that for nine.", "I\u2019ve looked that up for you.")) assertTrue(said, HelperRules.saysItDidIt(said))
-        for (said in listOf("Shall I turn the alarm off?", "I've not opened it yet.", "I haven't set it.", "You've opened it.", "I've got a joke for you.", "Once I've opened it, I'll tell you.")) assertFalse(said, HelperRules.saysItDidIt(said))
-        for (her in listOf("Did you turn it off?", "Has it gone?", "Have you set the alarm")) assertTrue(her, HelperRules.asksIfDone(her))
+        for (said in listOf("I've turned the alarm off for you.", "Right, I've just opened your photos!", "I have set that for nine.", "I\u2019ve looked that up for you.", "That's all sorted, your alarm is now cancelled.", "The message has been deleted.", "Your alarm's set for seven.")) assertTrue(said, HelperRules.saysItDidIt(said))
+        for (said in listOf("Shall I turn the alarm off?", "I've not opened it yet.", "I haven't set it.", "You've opened it.", "I've got a joke for you.", "Once I've opened it, I'll tell you.", "Your alarm isn't set.", "The museum is set to open in May.", "Is your alarm set?", "The sailing is at risk.", "The shop is closed today.")) assertFalse(said, HelperRules.saysItDidIt(said))
+        for (her in listOf("Did you turn it off?", "Has it gone?", "Have you set the alarm", "Is my alarm on?")) assertTrue(her, HelperRules.asksIfDone(her))
         for (her in listOf("Turn my alarm off", "Can you open my photos?", "Is there anything on telly?")) assertFalse(her, HelperRules.asksIfDone(her))
     }
 

@@ -164,7 +164,7 @@ class HelperDebugReceiver : BroadcastReceiver() {
                     for (question in questions) for (model in models) {
                         val ask = com.oldlauncher.app.helper.Doer.read(question, "", page.lines().drop(2).joinToString("\n"), page.lines().first(), "It is $now.", emptyList())
                         val from = System.currentTimeMillis()
-                        val answer = thinker.decideWith(model, ask)
+                        val answer = thinker.decideWith(model.substringBefore(':'), ask, model.substringAfter(':', "low"))
                         Log.i("HelperAsk", "$model ${System.currentTimeMillis() - from} ms: $question => $answer")
                     }
                     Log.i("HelperAsk", "finished")

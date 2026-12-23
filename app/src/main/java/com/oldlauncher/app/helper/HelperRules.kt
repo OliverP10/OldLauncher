@@ -64,6 +64,13 @@ object HelperRules {
         return found
     }
 
+    /** The one telephone number in [words], as it is written there. */
+    fun numberIn(words: String): String? = Regex("""(?<![\d.])\+?\d[\d ()-]{5,}\d""").findAll(words).map { it.value.trim() }.filter { n -> n.count(Char::isDigit) in 7..15 }.toList().singleOrNull()
+
+    /** The day of the week she named, or null if she named none, or more than one. */
+    fun weekdaySaid(said: String): java.time.DayOfWeek? =
+        java.time.DayOfWeek.entries.filter { Regex("\\b${it.name.lowercase()}\\b").containsMatchIn(said.lowercase()) }.singleOrNull()
+
     private const val HALF_DAY = 12 * 60
     private const val HOUR = "(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\\d{1,2})"
     private const val MINUTE_WORDS = "twenty five|thirty five|forty five|fifty five|five|ten|fifteen|twenty|thirty|forty|fifty"
@@ -344,17 +351,18 @@ object HelperRules {
     /** Whether all she said was goodbye, which is as likely to be the end of a message when she has been asked for one. */
     fun isFarewell(said: String): Boolean = Regex("""(good ?)?(bye|night)( bye| night)?""").matches(plain(said).replace(polite, " ").replace(Regex(" +"), " ").trim())
 
-    /** Whether it ended by saying that something she wants can't be found, rather than having found it since. */
     /** Whether it says that it has itself just done something on the tablet, or looked something up. */
     fun saysItDidIt(said: String): Boolean = sentences(said).any { DID_IT.containsMatchIn(it) && it.last() in ".!" && !NOT_SENT.containsMatchIn(it) }
 
     /** Whether she is only asking about what has been done already, so that saying it has been is a fair answer. */
-    fun asksIfDone(her: String): Boolean = Regex("""\b(did|have|has|was|were|is) (you|it|that|the \w+|they)\b(?! (able|please))""", RegexOption.IGNORE_CASE).containsMatchIn(her)
+    fun asksIfDone(her: String): Boolean = Regex("""\b(did|have|has|was|were|is) (you|it|that|(the|my) \w+|they)\b(?! (able|please))""", RegexOption.IGNORE_CASE).containsMatchIn(her)
 
     private val DID_IT = Regex(
-        """\bi('ve| have)( now| just| already| gone and)*( also)? (opened|set|turned|put|made|changed|added|deleted|removed|cancelled|canceled|called|rung|sent|typed|written|saved|found|looked|checked|switched|closed|started|played|moved|highlighted|cleared|searched|booked|pressed|scrolled|brought|pulled)\b""",
+        """\bi('ve| have)( now| just| already| gone and)*( also)? (opened|set|turned|put|made|changed|added|deleted|removed|cancelled|canceled|called|rung|sent|typed|written|saved|found|looked|checked|switched|closed|started|played|moved|highlighted|cleared|searched|booked|pressed|scrolled|brought|pulled)\b""" +
+            """|\b(your|the|that|it|this)( \w+){0,2}?('s| is| has| are| have)( now| all| been| just| already)* (set|cancelled|canceled|deleted|sent|saved|removed|turned (on|off|up|down)|switched (on|off))\b(?! (to|up to) (open|close|arrive|leave))""",
     )
 
+    /** Whether it ended by saying that something she wants can't be found, rather than having found it since. */
     fun saysNotThere(said: String): Boolean {
         val sentences = Regex("[^.!?\\n]+[.!?]*").findAll(said.lowercase().replace('\u2019', '\'')).map { it.value }.filter { it.isNotBlank() }.toList()
         val last = sentences.indexOfLast { NOT_THERE.containsMatchIn(it) }

@@ -170,7 +170,7 @@ class HelperService : Service(), HelperHost {
         receiverOn = true
         takeAudioFocus()
         thinker = HelperThinker(key)
-        val attempts = LiveProtocol.attempts(app.store.helperRefused, System.currentTimeMillis())
+        val attempts = LiveProtocol.attempts(app.store.helperRefused, System.currentTimeMillis(), search = !canSee)
         attempt = attempts.first()
         others = attempts.drop(1)
         connect(key)
@@ -178,11 +178,12 @@ class HelperService : Service(), HelperHost {
         scope.launch { watchScreen() }
     }
 
+    /** Switched on counts, even if Android hasn't connected it yet, as it does a moment after a restart. */
+    private val canSee get() = ScreenHelper.running != null || ScreenHelper.isTurnedOn(this)
+
     /** With [afresh], a new conversation is opened beside the one going on, rather than in its place. */
     private fun connect(key: String, afresh: Boolean = false) {
         val config = app.store.config.value
-        // Switched on counts, even if Android hasn't connected it yet, as it does a moment after a restart.
-        val canSee = ScreenHelper.running != null || ScreenHelper.isTurnedOn(this)
         val system = HelperPrompt.build(
             name = config.helperName,
             device = deviceName,
@@ -294,11 +295,11 @@ class HelperService : Service(), HelperHost {
     /** Being guided, she does the pressing, so Gemini isn't left with the tools to do it for her. */
     private fun matchTools() {
         val wanted = offeredFor()
-        // Only guiding makes a difference to them.
-        if (!ready || (wanted == true) == (offered == true)) return
+        // Only guiding makes a difference to them, and none when all it does is talk.
+        if (!ready || canSee || (wanted == true) == (offered == true)) return
         offered = wanted
         Log.i(TAG, if (wanted == true) "Tools for guiding her" else "Tools for doing it for her")
-        session?.send(LiveProtocol.newTools(attempt.model, tools.declarations(ScreenHelper.running != null || ScreenHelper.isTurnedOn(this), wanted), attempt.search))
+        session?.send(LiveProtocol.newTools(attempt.model, tools.declarations(canSee, wanted), attempt.search))
     }
 
     private fun handle(event: Any, key: String) {
@@ -846,7 +847,7 @@ class HelperService : Service(), HelperHost {
         }
     }
 
-    /** What she says when asked what to write is for someone else, so she mustn't be answered as if she had said it to the helper. */
+    /** Nothing has been done since she spoke, so it can't have been: saying so is worse than not doing it. */
     private fun checkItDidIt() {
         if (clearChecked || claimsCut >= MAX_CLAIMS_CUT || garbled || leaving || toolsSinceHer || turnTools || toolJobs.isNotEmpty()) return
         if (!HelperRules.saysItDidIt(turnWords.toString()) || HelperRules.asksIfDone(herWords.toString())) return
@@ -856,6 +857,7 @@ class HelperService : Service(), HelperHost {
         cutReplyShort(HelperPrompt.NOTHING_DONE)
     }
 
+    /** What she says when asked what to write is for someone else, so she mustn't be answered as if she had said it to the helper. */
     private fun checkItIsForHer() {
         if (answersCut || garbled || leaving || !HelperRules.asksWhatToWrite(lastAsked) || !HelperRules.answersHer(turnWords.toString(), herWords.toString())) return
         Log.i(TAG, "Answered what she wants to write: cut short")
@@ -1048,7 +1050,7 @@ class HelperService : Service(), HelperHost {
         /** The longest it is waited for to start answering before being told something else. */
         const val REPLY_WAIT_MS = 5000L
         const val TAG = "Helper"
-        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "do_step_for_her", "set_alarm", "set_timer", "do_job", "look_up")
+        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "do_step_for_her", "set_alarm", "set_timer", "add_to_calendar", "do_job", "look_up")
         /** Nothing is opened, pressed or pointed at until she has said whether she wants it done or to be guided. */
         val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job", "write_text", "write_message", "do_step_for_her", "do_job", "set_alarm")
         const val WORDS_TRIES = 8

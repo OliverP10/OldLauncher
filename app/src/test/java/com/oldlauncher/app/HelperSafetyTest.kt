@@ -158,14 +158,15 @@ class HelperSafetyTest {
 
     @Test fun aRefusedModelIsTriedAgainLater() {
         val now = 10_000_000L
-        val usual = LiveProtocol.attempts(emptyMap(), now)
+        val usual = LiveProtocol.attempts(emptyMap(), now, true)
         assertEquals("models/gemini-4-live", usual.first().model)
         assertTrue(usual.first().search)
         val refused = mapOf(usual[0].name to now - 1000, usual[1].name to now - 1000)
-        val after = LiveProtocol.attempts(refused, now)
+        val after = LiveProtocol.attempts(refused, now, true)
         assertEquals("models/gemini-live-1", after.first().model)
         assertEquals(usual.toSet(), after.toSet())
-        assertEquals(usual, LiveProtocol.attempts(refused, now + 2 * 60 * 60 * 1000))
+        assertEquals(usual, LiveProtocol.attempts(refused, now + 2 * 60 * 60 * 1000, true))
+        assertTrue(LiveProtocol.attempts(emptyMap(), now, false).none { it.search })
     }
 
     @Test fun toolsAreWaitedForWhereTheModelAllowsIt() {

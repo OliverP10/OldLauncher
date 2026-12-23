@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Debug builds only: lets the helper be tested on the emulator by typing instead of talking. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
     <application>
         <activity
             android:name=".FullScreenTestActivity"
@@ -25,5 +28,13 @@
                 <action android:name="com.oldlauncher.app.HELPER_WINDOWS" />
             </intent-filter>
         </receiver>
+        <!-- Stands in for Google Calendar, which needs an account that the emulator hasn't got. -->
+        <activity android:name=".PracticeCalendar" android:exported="true" android:label="Calendar" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.dir/event" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

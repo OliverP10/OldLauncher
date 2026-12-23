@@ -40,7 +40,7 @@ class HelperThinker(private val key: String) {
         answer(ask.question, jpeg, ask.role, DECIDE_MS, ask.shape, if (careful) MODELS else QUICK)?.let { runCatching { JSONObject(it) }.getOrNull() }
 
     /** The same from one model alone, for trying them against each other. */
-    suspend fun decideWith(model: String, ask: Ask): JSONObject? = withContext(Dispatchers.IO) { runCatching { ask(model, ask.question, null, ask.role, ask.shape)?.let(::JSONObject) }.getOrNull() }
+    suspend fun decideWith(model: String, ask: Ask, level: String): JSONObject? = withContext(Dispatchers.IO) { runCatching { ask(model, ask.question, null, ask.role, ask.shape, level)?.let(::JSONObject) }.getOrNull() }
 
     private suspend fun answer(question: String, jpeg: ByteArray?, role: String, longest: Long, shape: JSONObject? = null, from: List<String> = MODELS): String? = withContext(Dispatchers.IO) {
         val now = SystemClock.elapsedRealtime()
@@ -50,12 +50,12 @@ class HelperThinker(private val key: String) {
         }.also { if (it == null) Log.w(TAG, "No answer") }
     }
 
-    private suspend fun ask(model: String, question: String, jpeg: ByteArray?, role: String, shape: JSONObject?): String? {
+    private suspend fun ask(model: String, question: String, jpeg: ByteArray?, role: String, shape: JSONObject?, level: String = "low"): String? {
         val from = SystemClock.elapsedRealtime()
         val request = Request.Builder()
             .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             .header("x-goog-api-key", key)
-            .post(body(question, jpeg, role, shape).toRequestBody("application/json".toMediaType()))
+            .post(body(question, jpeg, role, shape, level).toRequestBody("application/json".toMediaType()))
             .build()
         val call = client.newCall(request)
         return suspendCancellableCoroutine { waiting ->
@@ -132,7 +132,7 @@ class HelperThinker(private val key: String) {
 
         private val client by lazy { OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build() }
 
-        fun body(question: String, jpeg: ByteArray?, role: String = JOB, shape: JSONObject? = null): String {
+        fun body(question: String, jpeg: ByteArray?, role: String = JOB, shape: JSONObject? = null, level: String = "low"): String {
             val parts = JSONArray().put(JSONObject().put("text", question))
             if (jpeg != null) {
                 val data = JSONObject().put("mimeType", "image/jpeg").put("data", Base64.getEncoder().encodeToString(jpeg))
@@ -141,7 +141,7 @@ class HelperThinker(private val key: String) {
             return JSONObject()
                 .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", role))))
                 .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-                .put("generationConfig", JSONObject().put("thinkingConfig", JSONObject().put("thinkingLevel", "low")).apply {
+                .put("generationConfig", JSONObject().put("thinkingConfig", JSONObject().put("thinkingLevel", level)).apply {
                     if (shape != null) put("responseMimeType", "application/json").put("responseSchema", shape)
                 })
                 .toString()
