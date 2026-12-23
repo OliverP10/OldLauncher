@@ -17,6 +17,9 @@ each of these is something that happens sometimes.
   Try it with `--voice --tv`.
 - **Being guided through a text message.** The messages app hides its message box, so there is nothing to put the ring
   on, and she is mostly guided in words. Emails and WhatsApps are guided one box at a time.
+- **Answering a text from someone who isn't in the contacts.** It should say that the number isn't saved, and ask if it
+  is really them. It sometimes asks her for the number instead, though it is on the screen (the `any_texts` job).
+- **Buses.** The timetable website shows another day's times first. It says that it couldn't find them, not a guess.
 - **What a noise was.** Android doesn't always tell the app that a message has come, above all when there is one from
   the same person already. It then says it isn't sure, and offers to look.
 - **Being guided goes quiet.** Once she has pressed what the ring was round, it says nothing until she types, or a
