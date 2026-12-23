@@ -56,7 +56,7 @@ class HelperDebugReceiver : BroadcastReceiver() {
                     .onSuccess { Helper.hears(it) { Log.i("Helper", "Her (spoken): $text") } }
                     .onFailure { Log.w("Helper", "Couldn't read the sound: $it") }
             }
-            "com.oldlauncher.app.HELPER_PAUSE" -> com.oldlauncher.app.helper.LiveProtocol.quietMs = intent.getIntExtra("ms", 900)
+            "com.oldlauncher.app.HELPER_PAUSE" -> com.oldlauncher.app.helper.LiveProtocol.quietMs = intent.getIntExtra("ms", 1200)
             // Only works with the home screen in front, as Android won't let the microphone start otherwise.
             "com.oldlauncher.app.HELPER_START" -> Helper.start(context)
             "com.oldlauncher.app.HELPER_STOP" -> Helper.stop(context, "a test")

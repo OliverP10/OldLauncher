@@ -856,11 +856,16 @@ class ScreenHelper : AccessibilityService() {
     }
 
     /** With [hold], pressed for a moment longer, which opens a menu in some apps. */
+    /** When the helper last pressed anything for her. */
+    @Volatile var pressedAt = 0L
+        private set
+
     suspend fun press(id: Int, hold: Boolean = false): String? {
         val (element, problem) = find(id)
         if (element == null) return problem
         handsOff()?.let { return it }
         showFirst(element)
+        pressedAt = android.os.SystemClock.elapsedRealtime()
         if (hold) {
             if (element.node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return null
             return if (tap(element.bounds.exactCenterX(), element.bounds.exactCenterY(), HOLD_MS)) null else "It couldn't be held."
@@ -886,6 +891,7 @@ class ScreenHelper : AccessibilityService() {
         if (isHidden) return "Something is in front that only she can press. Tell her in words."
         handsOff()?.let { return it }
         val screen = screenSize()
+        pressedAt = android.os.SystemClock.elapsedRealtime()
         return if (tap(screen.width() * x / 1000f, screen.height() * y / 1000f)) null else "It couldn't be pressed."
     }
 

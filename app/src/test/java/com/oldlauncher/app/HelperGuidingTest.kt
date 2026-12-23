@@ -227,4 +227,18 @@ class HelperGuidingTest {
         assertTrue(agreed("Shall I press Send, or would you like to change it?", "Yes, send it"))
         assertTrue(agreed("I haven't sent it yet. Shall I press Send?", "Yes please"))
     }
+
+    @Test fun aYesThatCameToNothingStillStands() {
+        val consent = Consent()
+        consent.startsAnswering("Shall I press Send?")
+        consent.hears("Yes.")
+        assertTrue(consent.covers("Send", 1000))
+        // Stopped by her saying more, before anything was pressed.
+        consent.giveBack(500)
+        consent.hears(" Press Send.")
+        assertTrue(consent.covers("Send", 3000))
+        // It was pressed this time, so it isn't pressed again.
+        consent.giveBack(3500)
+        assertFalse(consent.covers("Send", 4000))
+    }
 }

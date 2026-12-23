@@ -473,7 +473,14 @@ class HelperService : Service(), HelperHost {
                 owesReplySince = 0L
                 runTools(event.calls)
             }
-            is LiveEvent.ToolCancelled -> event.ids.forEach { toolJobs.remove(it)?.cancel() }
+            is LiveEvent.ToolCancelled -> {
+                val stopped = event.ids.mapNotNull { toolJobs.remove(it) }.onEach { it.cancel() }
+                // As when she says "Yes", stops for breath, and says "press Send" as well.
+                if (stopped.isNotEmpty()) scope.launch {
+                    stopped.forEach { it.join() }
+                    consent.giveBack(ScreenHelper.running?.pressedAt ?: 0L)
+                }
+            }
             is LiveEvent.Resumable -> handle = event.handle
             is LiveEvent.GoAway -> {
                 Log.i(TAG, "Connection ending in ${event.timeLeft}: moving to a new one")

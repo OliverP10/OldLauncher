@@ -38,7 +38,7 @@ sealed interface LiveEvent {
  */
 object LiveProtocol {
     /** How long she has to be quiet before it takes her to have finished. Only tests change it. */
-    @Volatile var quietMs = 900
+    @Volatile var quietMs = 1200
 
     const val URL =
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"

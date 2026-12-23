@@ -10,7 +10,7 @@ Needs a debug build on the emulator, with a Gemini key and the screen helper tur
     python tools/helper_jobs.py send --voice --tv --pauses 1.2 --slow
                                                        with a television on, gaps in what she says, and an older voice
     python tools/helper_jobs.py send --voice --waits 700
-                                                       waiting 0.7 seconds, not 0.9, before it takes her to have finished
+                                                       waiting 0.7 seconds, not 1.2, before it takes her to have finished
     python tools/helper_jobs.py older -n 3             what an older person might really say or do (tools/older_person.py)
     python tools/helper_jobs.py --compare old new      two sets of results side by side
 
@@ -660,7 +660,7 @@ def main():
     done = json.loads(results(save).read_text()) if save and results(save).exists() else {}
     failed = 0
     if VOICE:
-        tell("HELPER_PAUSE", more=f" --ei ms {WAITS or 900}")
+        tell("HELPER_PAUSE", more=f" --ei ms {WAITS or 1200}")
     # Each job once, then each again, so that a slow spell doesn't fall on just one of them.
     for name in names * times:
         if not is_well():
