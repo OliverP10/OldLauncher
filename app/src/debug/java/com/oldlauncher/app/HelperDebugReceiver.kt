@@ -35,7 +35,7 @@ class HelperDebugReceiver : BroadcastReceiver() {
     /** She never agrees to anything, so nothing that needs her yes can be done this way. */
     private class NobodyThere(key: String) : HelperHost {
         private val thinker = com.oldlauncher.app.helper.HelperThinker(key)
-        override suspend fun decide(ask: com.oldlauncher.app.helper.Ask, jpeg: ByteArray?) = thinker.decide(ask, jpeg)
+        override suspend fun decide(ask: com.oldlauncher.app.helper.Ask, jpeg: ByteArray?, careful: Boolean) = thinker.decide(ask, jpeg, careful)
         override fun sendPicture(jpeg: ByteArray) = Unit
         override fun stopNow(why: String) = Unit
         override suspend fun agreedTo(what: String, around: List<String>) = false
@@ -152,6 +152,32 @@ class HelperDebugReceiver : BroadcastReceiver() {
                     }
                     done.finish()
                 }
+            }
+            // Asks each of --es models what the page in --es page answers to each line of --es questions, as at --es now, and logs it.
+            "com.oldlauncher.app.HELPER_ASK" -> {
+                val page = File(intent.getStringExtra("page") ?: return).readText()
+                val questions = File(intent.getStringExtra("questions") ?: return).readLines().filter { it.isNotBlank() }
+                val models = intent.getStringExtra("models").orEmpty().split(",")
+                val now = intent.getStringExtra("now").orEmpty()
+                CoroutineScope(Dispatchers.IO).launch {
+                    val thinker = com.oldlauncher.app.helper.HelperThinker(context.app.store.geminiKey)
+                    for (question in questions) for (model in models) {
+                        val ask = com.oldlauncher.app.helper.Doer.read(question, "", page.lines().drop(2).joinToString("\n"), page.lines().first(), "It is $now.", emptyList())
+                        val from = System.currentTimeMillis()
+                        val answer = thinker.decideWith(model, ask)
+                        Log.i("HelperAsk", "$model ${System.currentTimeMillis() - from} ms: $question => $answer")
+                    }
+                    Log.i("HelperAsk", "finished")
+                }
+            }
+            // All of the web page in front as the helper reads it, to --es file in the app's own folder.
+            "com.oldlauncher.app.HELPER_PAGE" -> CoroutineScope(Dispatchers.Default).launch {
+                val from = System.currentTimeMillis()
+                val page = ScreenHelper.running?.wholePage()
+                val took = System.currentTimeMillis() - from
+                val text = page?.let { com.oldlauncher.app.helper.PageText.numbered(it.lines) } ?: "no page"
+                File(context.filesDir, "page.txt").writeText("${page?.title}\n${page?.address}\n$text\n" + page?.lines.orEmpty().mapIndexedNotNull { i, l -> l.to.takeIf { it.isNotEmpty() }?.let { "${i + 1}: $it" } }.joinToString("\n"))
+                Log.i("HelperPage", "Read ${page?.lines?.size} lines in $took ms")
             }
             "com.oldlauncher.app.HELPER_MODELS" -> {
                 val key = context.app.store.geminiKey

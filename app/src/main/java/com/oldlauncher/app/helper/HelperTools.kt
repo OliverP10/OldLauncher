@@ -60,7 +60,7 @@ interface HelperHost {
     suspend fun think(question: String, jpeg: ByteArray?, plan: Boolean = false): String?
 
     /** Has it decide something, answering in the shape asked for. Null if it couldn't. */
-    suspend fun decide(ask: Ask, jpeg: ByteArray? = null): JSONObject?
+    suspend fun decide(ask: Ask, jpeg: ByteArray? = null, careful: Boolean = false): JSONObject?
 
     /** Notes that something went wrong, for the carer to see. [during] is only ever the sort of job, never her words. */
     fun trouble(what: Trouble, during: String? = null)
@@ -1342,26 +1342,47 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         Log.i(TAG, "To look in: ${if (choice?.optBoolean("stay") == true) "the page open, " else ""}$sites, or search")
         if (here == null || choice?.optBoolean("stay") != true) openPage(thatExist(sites).firstOrNull() ?: search.also { search = "" })
         val began = SystemClock.elapsedRealtime()
-        for (hop in 0 until MAX_HOPS) {
+        val seen = mutableSetOf<String>()
+        var sure = true
+        while (seen.size < MAX_HOPS && SystemClock.elapsedRealtime() - began < LOOK_UP_MS) {
             val page = readablePage(eyes) ?: break
-            val results = Doer.isResults(page.address)
-            val read = host.decide(Doer.read(question, said, PageText.numbered(page.lines), page.title, around(), results, been)) ?: return fail("The page is open, but couldn't be read through. Tell her it's on the screen, and say sorry that you can't read it out just now.")
-            Log.i(TAG, "Read ${page.address}: ${read.optString("why")}")
-            val line = read.optInt("line") - 1
-            if (read.optBoolean("found") && !results) {
-                val shown = eyes.showLine(page, line)
-                noteStep("Looked up \"$question\" on ${page.address}: ${read.optString("answer")}")
-                return ok("Found, on ${page.address.substringBefore('/')}. Tell her this, in these words, and nothing you know yourself: \"${read.optString("answer")}\"" +
-                    (if (shown) " It is on the screen with a ring round it, if she would like to see." else " The page is on the screen."))
+            val site = page.address.removePrefix("https://").removePrefix("www.").substringBefore('/')
+            // Nothing came of what was pressed, so it isn't tried again.
+            val new = seen.add("${page.address} ${page.lines.hashCode()}") && seen.count { it.startsWith("${page.address} ") } <= 2
+            var went = false
+            if (new && Doer.isResults(page.address)) {
+                val pick = host.decide(Doer.pick(question, PageText.results(page.lines), around(), been))
+                Log.i(TAG, "From the search: ${pick?.optString("why")}")
+                val link = page.lines.getOrNull((pick?.optInt("link") ?: 0) - 1)
+                if (link != null) went = if (link.to.startsWith("http")) openPage(link.to).has("result") else eyes.followLine(page, pick!!.optInt("link") - 1).also { delay(PAGE_MS) }
+            } else if (new) {
+                val ask = Doer.read(question, said, PageText.numbered(page.lines), page.title, around(), been)
+                fun lines(read: JSONObject) = read.optJSONArray("lines")?.let { a -> List(a.length()) { a.optInt(it) - 1 } }.orEmpty().filter { it in page.lines.indices }
+                fun right(read: JSONObject) = !read.optBoolean("found") || Doer.isBorneOut(read.optString("answer"), lines(read).map { page.lines[it].words })
+                var read = host.decide(ask) ?: return fail("The page is open, but couldn't be read through. Tell her it's on the screen, and say sorry that you can't read it out just now.")
+                if (!right(read)) {
+                    Log.i(TAG, "Not borne out by the page, so asked again: ${read.optString("answer")}")
+                    read = host.decide(Doer.again(ask), careful = true) ?: read
+                    sure = right(read)
+                }
+                Log.i(TAG, "Read ${page.address}: ${read.optString("why")}")
+                if (read.optBoolean("found")) {
+                    val shown = lines(read).firstOrNull()?.let { eyes.showLine(page, it) } == true
+                    if (!sure) return ok("The page with it on is open on the screen, from $site, but it couldn't be read with certainty. Tell her it's there for her to look at, and don't say any times.")
+                    noteStep("Looked up \"$question\" on $site: ${read.optString("answer")}")
+                    return ok("Found, on $site. Tell her this, in these words, and nothing you know yourself: \"${read.optString("answer")}\"" +
+                        (if (shown) " It is on the screen with a ring round it, if she would like to see." else " The page is on the screen."))
+                }
+                been += page.address
+                val next = read.optInt("next") - 1
+                val box = read.optInt("box") - 1
+                if (!read.optBoolean("elsewhere")) {
+                    val to = page.lines.getOrNull(next)?.to.orEmpty()
+                    if (next in page.lines.indices) went = if (to.startsWith("http") && !Doer.isResults(to)) openPage(to).has("result") else eyes.followLine(page, next).also { delay(PAGE_MS) }
+                    else if (box in page.lines.indices && read.optString("type").isNotBlank()) went = eyes.typeInPage(page, box, read.optString("type")).also { delay(PAGE_MS) }
+                }
             }
-            been += page.address
-            if (SystemClock.elapsedRealtime() - began > LOOK_UP_MS) break
-            val next = read.optInt("next") - 1
-            val to = page.lines.getOrNull(next)?.to.orEmpty()
-            if (next in page.lines.indices && !read.optBoolean("elsewhere")) {
-                val went = if (to.startsWith("http") && !Doer.isResults(to)) openPage(to).has("result") else eyes.followLine(page, next).also { delay(PAGE_MS) }
-                if (went) continue
-            }
+            if (went) continue
             // Nowhere to go from here, so the web is searched for a better one, once.
             if (search.isEmpty()) break
             openPage(search)

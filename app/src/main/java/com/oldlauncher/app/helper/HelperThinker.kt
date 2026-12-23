@@ -36,12 +36,16 @@ class HelperThinker(private val key: String) {
     suspend fun plan(question: String): String? = answer(question, null, PLAN, PLAN_MS)
 
     /** An answer in the shape asked for, or null if none came. */
-    suspend fun decide(ask: Ask, jpeg: ByteArray? = null): JSONObject? = answer(ask.question, jpeg, ask.role, DECIDE_MS, ask.shape)?.let { runCatching { JSONObject(it) }.getOrNull() }
+    suspend fun decide(ask: Ask, jpeg: ByteArray? = null, careful: Boolean = false): JSONObject? =
+        answer(ask.question, jpeg, ask.role, DECIDE_MS, ask.shape, if (careful) MODELS else QUICK)?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-    private suspend fun answer(question: String, jpeg: ByteArray?, role: String, longest: Long, shape: JSONObject? = null): String? = withContext(Dispatchers.IO) {
+    /** The same from one model alone, for trying them against each other. */
+    suspend fun decideWith(model: String, ask: Ask): JSONObject? = withContext(Dispatchers.IO) { runCatching { ask(model, ask.question, null, ask.role, ask.shape)?.let(::JSONObject) }.getOrNull() }
+
+    private suspend fun answer(question: String, jpeg: ByteArray?, role: String, longest: Long, shape: JSONObject? = null, from: List<String> = MODELS): String? = withContext(Dispatchers.IO) {
         val now = SystemClock.elapsedRealtime()
-        val models = MODELS.filter { now - (refusedAt[it] ?: -REST_MS) >= REST_MS }.ifEmpty { MODELS }
-        firstAnswer(models, longest, HEAD_START_MS) { model ->
+        val models = from.filter { now >= (restsUntil[it] ?: 0L) }.ifEmpty { from }
+        firstAnswer(models, longest, if (from === QUICK) QUICK_START_MS else HEAD_START_MS) { model ->
             runCatching { ask(model, question, jpeg, role, shape) }.onFailure { Log.w(TAG, "$model: ${it.message}") }.getOrNull()
         }.also { if (it == null) Log.w(TAG, "No answer") }
     }
@@ -63,9 +67,15 @@ class HelperThinker(private val key: String) {
                 override fun onResponse(call: Call, response: Response) = waiting.resumeWith(
                     response.use {
                         if (!it.isSuccessful) Log.w(TAG, "$model answered ${it.code}") else Log.i(TAG, "$model took ${SystemClock.elapsedRealtime() - from} ms")
-                        // Out of its allowance, or not open to this key: left alone for a while.
-                        if (it.code in setOf(403, 404, 429)) refusedAt[model] = SystemClock.elapsedRealtime()
-                        runCatching { if (it.isSuccessful) answerIn(it.body?.string().orEmpty()) else null }
+                        val body = runCatching { it.body?.string() }.getOrNull().orEmpty()
+                        // Out of its allowance for the minute or the day, or not open to this key: left alone for a while.
+                        if (it.code in setOf(403, 404, 429)) {
+                            val spent = Regex("\"(quotaId|quotaValue)\": *\"([^\"]+)\"").findAll(body).map { m -> m.groupValues[2] }.toList()
+                            Log.w(TAG, "$model: $spent")
+                            val minute = spent.isNotEmpty() && spent.none { id -> "PerDay" in id }
+                            restsUntil[model] = SystemClock.elapsedRealtime() + if (minute) MINUTE_MS else REST_MS
+                        }
+                        runCatching { if (it.isSuccessful) answerIn(body) else null }
                     },
                 )
             })
@@ -81,7 +91,11 @@ class HelperThinker(private val key: String) {
         /** How long each model has to answer before the next is asked as well. */
         private const val HEAD_START_MS = 4000L
         private const val REST_MS = 10 * 60_000L
-        private val refusedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        private const val MINUTE_MS = 30_000L
+        private const val QUICK_START_MS = 2500L
+        private val restsUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        /** For what is asked often, with somebody waiting: these answer in about a second. What they say is checked where it can be. */
+        val QUICK = listOf("gemini-3.1-flash-lite", "gemini-4-hydrogen", "gemini-3.5-flash-lite")
 
         /**
          * The first answer any of [models] gives. The next is asked as soon as one fails, or if it is slow, so that a

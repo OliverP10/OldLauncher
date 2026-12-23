@@ -8,6 +8,7 @@ import com.oldlauncher.app.helper.HelperThinker
 import com.oldlauncher.app.helper.Line
 import com.oldlauncher.app.helper.Move
 import com.oldlauncher.app.helper.PageText
+import com.oldlauncher.app.helper.Piece
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +59,63 @@ class DoerTest {
         val lines = listOf(Line("Sailings", link = true), Line("02:15"), Line("Heysham"))
         assertEquals("1 → Sailings\n2 02:15\n3 Heysham\n", PageText.numbered(lines))
         assertTrue(PageText.numbered(List(5000) { Line("words $it") }).endsWith("(The page goes on.)"))
+    }
+
+    @Test
+    fun aTimetableIsReadARowAtATime() {
+        fun part(vararg words: String) = words.first() to words.map { Piece(Line(it), it) }
+        fun sailing(from: String, at: String, to: String, late: String = "") = PageText.rows(listOf(part("DEPARTURE", at, from), part("ARRIVAL", "23:00", to), "x" to listOfNotNull(Piece(Line("Scheduled"), "s"), late.takeIf { it.isNotEmpty() }?.let { Piece(Line(it), it) })))
+        val risk = "Due to the forecast adverse weather this sailing is subject to possible disruption or cancellation, a final decision will be made later."
+        val rows = PageText.rows(listOf("one" to sailing("Heysham", "13:45", "Douglas"), "two" to sailing("Douglas", "19:15", "Heysham", risk)))
+        assertEquals(listOf("DEPARTURE | 13:45 | Heysham | ARRIVAL | 23:00 | Douglas | Scheduled", "DEPARTURE | 19:15 | Douglas | ARRIVAL | 23:00 | Heysham | Scheduled", risk), rows.map { it.line.words })
+        assertEquals("two", rows[1].at)
+    }
+
+    @Test
+    fun aFlatListIsPutBackTogether() {
+        fun pieces(vararg words: String) = words.map { Piece(Line(it), it) }
+        val list = pieces("Sailings", "Last updated:", "Wednesday", "DEPARTURE | 02:15 | Heysham", "ARRIVAL", "06:00", "Douglas", "Scheduled", "DEPARTURE | 08:00 | Douglas", "ARRIVAL", "11:45", "Heysham", "At-Risk",
+            "Due to the forecast adverse weather this sailing is subject to possible disruption or cancellation, and more.", "Thursday", "DEPARTURE | 13:45 | Heysham", "ARRIVAL", "17:30", "Douglas", "Scheduled", "Friday", "DEPARTURE | 07:30 | Douglas", "ARRIVAL", "12:00", "Liverpool", "Scheduled", "Friday night")
+        assertEquals(listOf("Sailings", "Last updated:", "Wednesday", "DEPARTURE | 02:15 | Heysham | ARRIVAL | 06:00 | Douglas | Scheduled", "DEPARTURE | 08:00 | Douglas | ARRIVAL | 11:45 | Heysham | At-Risk",
+            "Due to the forecast adverse weather this sailing is subject to possible disruption or cancellation, and more.", "Thursday", "DEPARTURE | 13:45 | Heysham | ARRIVAL | 17:30 | Douglas | Scheduled", "Friday",
+            "DEPARTURE | 07:30 | Douglas | ARRIVAL | 12:00 | Liverpool | Scheduled", "Friday night"), PageText.entries(list).map { it.line.words })
+    }
+
+    @Test
+    fun ordinaryWritingIsLeftAsItIs() {
+        val list = listOf("Eye clinic", "Dear patient", "Your appointment has moved.", "Please bring your glasses.", "Eye clinic", "Ring us").map { Piece(Line(it), it) }
+        assertEquals(list, PageText.entries(list))
+        val links = List(9) { Piece(Line("Read more", link = true), it) }
+        assertEquals(links, PageText.entries(links))
+    }
+
+    @Test
+    fun aMenuOfLinksIsLeftAsItIs() {
+        val menu = listOf("Home", "News", "Sport").map { it to listOf(Piece(Line(it, link = true), it)) }
+        assertEquals(listOf("Home", "News", "Sport"), PageText.rows(menu).map { it.line.words })
+        // Two things to press in one part, which mustn't become one.
+        val cards = listOf("a", "b").map { it to listOf(Piece(Line("Read more", link = true), it), Piece(Line("Share", link = true), it)) }
+        assertEquals(4, PageText.rows(cards).size)
+    }
+
+    @Test
+    fun whatTheSearchEngineSaysItselfIsLeftOut() {
+        val lines = listOf(Line("Sign in", link = true), Line("AI Overview"), Line("Boats leave at noon", link = true), Line("Show more AI Overview", link = true),
+            Line("Images", link = true, to = "https://www.google.com/search?q=x&udm=2"), Line("Latest sailings, Steam Packet", link = true, to = "https://www.steam-packet.com/sailing-status"))
+        val text = PageText.results(lines)
+        assertFalse("noon" in text)
+        assertFalse("Images" in text)
+        assertTrue("6 → Latest sailings, Steam Packet (goes to https://www.steam-packet.com/sailing-status)" in text)
+    }
+
+    @Test
+    fun aTimeThatIsNotOnTheLinesIsNotBelieved() {
+        val lines = listOf("DEPARTURE | 08:00 | Douglas | ARRIVAL | 11:45 | Heysham", "DEPARTURE | 19:15 | Douglas")
+        assertTrue(Doer.isBorneOut("It leaves at eight o'clock and gets in at quarter to twelve.", lines))
+        assertTrue(Doer.isBorneOut("The next is at quarter past seven this evening.", lines))
+        assertTrue(Doer.isBorneOut("There are no boats on Christmas Day.", lines))
+        assertFalse(Doer.isBorneOut("The last boat is at quarter to two.", lines))
+        assertFalse(Doer.isBorneOut("It left at 9:15.", lines))
     }
 
     @Test

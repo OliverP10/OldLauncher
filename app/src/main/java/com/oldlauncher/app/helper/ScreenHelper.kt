@@ -1073,32 +1073,39 @@ class ScreenHelper : AccessibilityService() {
         }
         find(root, 0)
         val web = webs.filter { it.isVisibleToUser }.maxByOrNull { Rect().also(it::getBoundsInScreen).let { r -> r.width().toLong() * r.height() } } ?: return@withContext null
-        val nodes = mutableListOf<AccessibilityNodeInfo>()
-        val lines = mutableListOf<Line>()
         val money = HelperRules.handsOff(packageName, appName(packageName)) || HelperRules.handsOffSite(address)
         var looked = 0
-        fun walk(node: AccessibilityNodeInfo) {
-            if (looked++ > MAX_SEARCHED || android.os.SystemClock.elapsedRealtime() > until) return
+        fun gather(node: AccessibilityNodeInfo): List<Piece<AccessibilityNodeInfo>> {
+            if (looked++ > MAX_SEARCHED || android.os.SystemClock.elapsedRealtime() > until) return emptyList()
             val own = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
-            val link = node.isClickable && !node.isEditable && !isWholePanel(node, screenSize())
-            val words = when {
-                node === web -> ""
-                node.isEditable -> ""
-                link -> own.ifEmpty { textsInside(node, MAX_LINK) }
-                else -> own
-            }
-            if (words.isNotEmpty()) {
-                // Browsers also say the same words again in the parts of a line, a word or a letter at a time.
-                if (lines.lastOrNull()?.let { it.words == words && (it.link || !link) } != true) {
-                    nodes += node
-                    lines += Line(if (money) HelperRules.withoutNumbers(words) else words, link, node.extras?.getCharSequence(TARGET_URL)?.toString().orEmpty())
-                }
-                if (link || node.childCount == 0) return
-            }
-            for (i in 0 until node.childCount) node.getChild(i)?.let(::walk)
+            if (node.isEditable) return if (node.isPassword) emptyList() else listOf(Piece(Line(boxOf(node).name.ifBlank { "search" }, box = true), node))
+            val link = node.isClickable && !isWholePanel(node, screenSize())
+            // A search box is often inside something that can itself be pressed.
+            val words = if (node === web) "" else if (link && !hasBox(node)) own.ifEmpty { textsInside(node, MAX_LINK) } else own
+            val mine = if (words.isEmpty()) emptyList() else listOf(Piece(Line(if (money) HelperRules.withoutNumbers(words) else words, link, node.extras?.getCharSequence(TARGET_URL)?.toString().orEmpty()), node))
+            if (words.isNotEmpty() && (link && !hasBox(node) || node.childCount == 0)) return mine
+            val inside = (0 until node.childCount).mapNotNull { i -> node.getChild(i)?.let { it to gather(it) } }
+            // Browsers say the same words again in the parts of a line.
+            return mine + PageText.rows(inside).filterNot { it.line.words == words }
         }
-        walk(web)
-        WebPage(web.text?.toString() ?: web.contentDescription?.toString().orEmpty(), address, lines, nodes)
+        val pieces = PageText.entries(PageText.tidy(gather(web)))
+        WebPage(web.text?.toString() ?: web.contentDescription?.toString().orEmpty(), address, pieces.map { it.line }, pieces.map { it.at })
+    }
+
+    private fun hasBox(node: AccessibilityNodeInfo, depth: Int = 0): Boolean =
+        node.isEditable || depth < 6 && (0 until node.childCount).any { i -> node.getChild(i)?.let { hasBox(it, depth + 1) } == true }
+
+    /** Types into a box on the page and presses Enter. */
+    suspend fun typeInPage(page: WebPage, line: Int, words: String): Boolean {
+        val node = page.nodes.getOrNull(line)?.takeIf { page.lines[line].box && handsOff() == null } ?: return false
+        bringToScreen(node)
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        delay(MOVED_MS)
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, words) })
+        delay(MOVED_MS * 2)
+        if (Build.VERSION.SDK_INT >= 30) node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        return set
     }
 
     /** Moves the page to one of its lines, with a ring round it for her to see. */

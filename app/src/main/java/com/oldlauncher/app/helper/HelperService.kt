@@ -888,7 +888,7 @@ class HelperService : Service(), HelperHost {
     override suspend fun think(question: String, jpeg: ByteArray?, plan: Boolean): String? =
         if (plan) thinker?.plan(question) else thinker?.nextStep(question, jpeg)
 
-    override suspend fun decide(ask: Ask, jpeg: ByteArray?): JSONObject? = thinker?.decide(ask, jpeg)
+    override suspend fun decide(ask: Ask, jpeg: ByteArray?, careful: Boolean): JSONObject? = thinker?.decide(ask, jpeg, careful)
 
     override fun trouble(what: Trouble, during: String?) = app.store.noteTrouble(what, during, System.currentTimeMillis())
 

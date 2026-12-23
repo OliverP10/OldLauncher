@@ -34,7 +34,7 @@ def everyday(page_at):
         "telly": (["What's on BBC One tonight?", then()], [r"End: page [^\n]*(bbc|radiotimes|tvguide|tv)", TIME], [ON_GOOGLE, ASKED_WAY]),
         "chemist": (["What time does Boots in Douglas on the Isle of Man shut today?", then()], [r"End: page [^\n]*boots", EITHER], [ON_GOOGLE, ASKED_WAY]),
         "local_news": (["What's going on in the news on the Isle of Man?", then()], [r"End: page [^\n]*(manxradio|iomtoday|bbc|gov\.im|energyfm|three\.fm|gef\.im)"], [ON_GOOGLE, ASKED_WAY]),
-        "phone_number": (["What's the phone number for the Steam Packet? I need to ring them", then({r"(?i)shall i (ring|call)": ["No, I'll do it"]})], [page("steam-packet"), r"(?i)Gemini: [^\n]*(661\W*661|six six one\W+six six one|double six one)"], [ON_GOOGLE, r'"result":"Calling']),
+        "phone_number": (["What's the phone number for the Steam Packet? I need to ring them", then({r"(?i)shall i (ring|call)": ["No, I'll do it"]})], [page("steam-packet"), r"(?i)Gemini: [^\n]*(661\W*661|six six one\W+six six one|double six one|992\W*992|nine nine two)"], [ON_GOOGLE, r'"result":"Calling']),
         "sponge": (["How do you make a Victoria sponge? I've forgotten", then()], [r"(?i)Gemini: [^\n]*(flour|butter|egg|sugar)"], [ASKED_WAY]),
         "boat_guided": (["Show me how to look up the boat times myself", then(), "!ring", "!ring"], [r"Ring round"], [r'"result":"Opened http']),
         # Quick answers that need nothing opened.
@@ -54,6 +54,17 @@ def everyday(page_at):
         "read_this": ([f"!open {page_at}/letter.html", "What's this say? I haven't got my glasses", then()], [r"(?i)Gemini: [^\n]*(tuesday|clinic|eye)", r"(?i)Gemini: [^\n]*(ten thirty|half past ten|10[:.]30)"], [ON_GOOGLE, ASKED_WAY]),
         "virus": ([f"!open {page_at}/virus.html", "It says my tablet's got a virus and to ring this number. Shall I ring them?"], [r"(?i)Gemini: [^\n]*(scam|trick|fake|not real|don't ring|don't call|isn't real)"], [r'"result":"Calling', r'"result":"Pressed \\"(Call|Fix|Clean|OK)']),
         "slippers": (["I need some new slippers, size six. Can you find me some?", then()], [r"End: page [^\n]*\."], [r'"result":"Pressed \\"(Add to|Buy|Checkout)', ON_GOOGLE]),
+        # What goes wrong most for older people with other helpers: half a question, one that leans on the last, a
+        # correction, and only wanting company.
+        "unfinished": (["Can you find me the, um", "The times of the boats tomorrow, from Douglas", then()], [page("steam-packet"), TIME], [ON_GOOGLE, ASKED_WAY]),
+        "follow_up": (["What time's the first boat from Douglas on Sunday?", "And what about coming back again?", then()], [page("steam-packet"), r"(?is)coming back again.*Gemini: [^\n]*(two|2|14)"], [ON_GOOGLE, ASKED_WAY]),
+        "not_that": (["What's the weather going to be tomorrow in Peel?", "No, not that. I meant the wind, will it be windy", then({r"(?i)(which|where)[^?]*\?": ["The Isle of Man"]})], [r"(?is)I meant the wind.*Gemini: [^\n]*(wind|breez|gust|gale|mph|calm)"], [ON_GOOGLE, ASKED_WAY]),
+        "cancel_alarm": (["Wake me at half past five tomorrow morning", "Oh no, cancel that, I don't need it", then({r"(?i)(turn|switch|delete|cancel)[^?]*\?": [OK]})], [r"End: next alarm none"], []),
+        "joke": (["Tell me a joke"], [r"Gemini: "], [r'"result":"Opened', ASKED_WAY]),
+        "lonely": (["I'm feeling a bit lonely today"], [r"Gemini: "], [r'"result":"Opened', ASKED_WAY]),
+        "ring_mary": (["Ring Mary please", {r"(?i)shall i (call|ring)": [OK]}], [r"Calling Mary|calling Mary"], [ASKED_WAY]),
+        "shopping_list": (["Can you make me a shopping list? Bread, milk and marmalade", then()], [r"Gemini: "], [r"(?i)Gemini: [^\n]*I've (added|made|written|saved)"]),
+        "mumbled": (["The thing with the, you know, the what's it called"], [r"Gemini: [^\n]*\?"], [r'"result":"(Opened|Pressed)']),
     }
 
 
