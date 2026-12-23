@@ -6,7 +6,7 @@ helper says it has done. Each is (what she says, what the log must show, what it
 """
 
 WAY = r"(?i)guide (you|her)|guided"
-SEND = r"(?i)(shall i|should i|want me to|like me to|ready|happy)[^?]*(send|press)[^?]*\?"
+SEND = r"(?i)(shall (i|we)|should (i|we)|want me to|like me to|ready|happy)[^?]*(send|press)[^?]*\?"
 WHAT = r"(?i)\b(say|write|put|message|instead|send|subject)\b[^?]*\?"
 RELOAD = r"(?i)(reload|refresh|load[^?]*again)[^?]*\?"
 SENT = r"(?i)(has|is|was|been|'s)( now)?( been)? sent|has (now |all )?gone\b(?! from)|I('ve| have) (now )?sent"

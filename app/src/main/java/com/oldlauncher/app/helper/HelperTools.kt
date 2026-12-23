@@ -100,6 +100,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     /** Whether Gemini has pressed Send itself, rather than by write_message, for the message being written. */
     @Volatile private var pressedSend = false
 
+    /** A message has been read back to her, and only needs her yes. */
+    val isReadyToSend get() = isUnsent && readOut != null
+
     /** Whether a message being written for her has yet to be sent, so saying that it has gone would be wrong. */
     val isUnsent get() = errand != null && !guiding && !pressedSend
 

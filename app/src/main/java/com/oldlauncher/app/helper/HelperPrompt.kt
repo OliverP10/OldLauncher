@@ -183,6 +183,9 @@ object HelperPrompt {
     /** She would be left waiting for something that was never going to happen. */
     const val NOT_DONE = "[App: You told her you were about to do something, then stopped. If you haven't done it, do it now, without saying again that you will. If you have, tell her in one short sentence what you found or what comes next.]"
 
+    /** She may have forgotten what she was in the middle of. */
+    const val WAITING = "[App: Her message is still waiting to be sent, and you didn't ask about it again. Ask her now, in one short sentence: \"Shall I press Send?\"]"
+
     const val NOT_SENT = "[App: Checked: the message has NOT been sent, so you were cut short. Tell her it hasn't gone yet, read back what it says, and ask \"Shall I press Send?\" If she says yes, call write_message with she_agreed true, and only say it has gone when that tells you so.]"
 
     const val NOT_CLEARED = "[App: Checked: the words are STILL in the box, so you were cut short. Nothing has been deleted. Say only \"Sorry, it's still there. I'll do it now\", and at once call write_message with clear set to message. Only say it has gone when that tells you so.]"

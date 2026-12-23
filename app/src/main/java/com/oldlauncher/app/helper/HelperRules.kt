@@ -429,6 +429,9 @@ object HelperRules {
     )
     private val NOT_NOW = Regex("""\b(last|years?|months?|weeks?) (ago|week|month|year)\b|\bago\b|\byesterday\b|\bwhat (do|should|would)\b|\bif i\b|\bwhen i was\b|\bused to\b|\bfell (asleep|out|for)\b|\b(tell|write|text|message|say to|email)\b""")
 
+    /** Whether she says no to something, or to leave it. */
+    fun turnsAway(said: String): Boolean = Regex("""\b(no|nope|not (now|yet|today)|leave (it|that)|don't|do not|never mind|stop|cancel|later|forget (it|that)|wait|hang on|hold on|just a (minute|moment))\b""").containsMatchIn(said.lowercase().replace('\u2019', '\''))
+
     /** Whether she wants to hear again what it said. */
     fun asksAgain(said: String): Boolean = Regex("""\b(pardon|say (that|it) again|repeat (that|it)|what did you say|(didn't|did not|couldn't|can't) (quite )?(hear|catch)|come again|once more)\b""").containsMatchIn(said.lowercase().replace('\u2019', '\''))
 

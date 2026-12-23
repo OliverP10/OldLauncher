@@ -430,6 +430,10 @@ class HelperService : Service(), HelperHost {
                     trouble(Trouble.NOT_DONE)
                     toldNotDone = true
                     tell("promise", HelperPrompt.NOT_DONE, afterSpeaking = false)
+                } else if (!toldNotDone && !leaving && !garbled && !turnTools && said.isNotBlank() && '?' !in said && herWords.isNotBlank() && tools.isReadyToSend && !HelperRules.turnsAway(herWords.toString())) {
+                    Log.i(TAG, "Left her message waiting without asking about it")
+                    toldNotDone = true
+                    tell("waiting", HelperPrompt.WAITING, afterSpeaking = false)
                 }
                 if (asks && tools.way == true && eyes != null) noteAsked(eyes, ringThisTurn)
                 if (garbled) tell("garbled", cutShort, afterSpeaking = false)
@@ -491,17 +495,23 @@ class HelperService : Service(), HelperHost {
                 } else {
                     // Refused before it got going again: the earlier session can't be carried on, so it starts afresh.
                     if (!ready) handle = null
-                    reconnect(key)
+                    reconnect(key, noInternet = event.code == NO_INTERNET)
                 }
             }
         }
     }
 
-    private fun reconnect(key: String, dropped: Boolean = true) {
+    /** When it was last known to have a connection, while it is trying to get one back. */
+    private var lostAt = 0L
+
+    /** The internet at home often goes for half a minute and comes back, so with [noInternet] it is given that long. */
+    private fun reconnect(key: String, dropped: Boolean = true, noInternet: Boolean = false) {
         if (finishing) return
         resumeAfterDrop = dropped
         if (dropped) trouble(Trouble.DROPPED)
-        if (++reconnects > MAX_RECONNECTS) {
+        val now = SystemClock.elapsedRealtime()
+        if (reconnects == 0) lostAt = now
+        if (++reconnects > MAX_RECONNECTS && !(noInternet && now - lostAt < LOST_MS)) {
             return fail("lost the connection", "Sorry, the helper has lost its connection. Please try again later.")
         }
         Helper.set(HelperState.RECONNECTING)
@@ -510,7 +520,7 @@ class HelperService : Service(), HelperHost {
         ready = false
         old?.close()
         scope.launch {
-            delay(500L * reconnects)
+            delay(500L * minOf(reconnects, 5))
             if (!finishing) connect(key)
         }
     }
@@ -1105,6 +1115,8 @@ class HelperService : Service(), HelperHost {
         const val NOTIFICATION_ID = 7
         const val ACTION_STOP = "com.oldlauncher.app.STOP_HELPER"
         const val MAX_RECONNECTS = 3
+        const val LOST_MS = 45_000L
+        const val NO_INTERNET = -1
         const val REMINDER_MS = 60_000L
         const val QUIET_MINUTES = 3
         const val GOODBYE_MS = 20_000L
