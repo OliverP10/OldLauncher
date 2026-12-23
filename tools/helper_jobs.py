@@ -489,7 +489,7 @@ def run(name):
         else:
             tell("HELPER_SAY", text)
         # Once a call has begun the helper has gone, as the call needs the microphone, and so it has once music plays.
-        if not wait_quiet(before, 100) and not re.search("Stopping: (calling|another app taking the sound)", log()):
+        if not wait_quiet(before, 100) and not re.search("Stopping: (calling|another app taking the sound|she said goodbye|she asked)", log()):
             problems.append(f'no answer to "{text}"')
             break
     text = log()

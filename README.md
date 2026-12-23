@@ -110,7 +110,7 @@ working an app and quick to say something is done when it isn't, so neither is l
   press for her. The app puts the ring on by itself as the helper names something, if it is sure which thing is meant.
   If she asks for one step to be done, such as "can you close this?", it does that and goes back to guiding. Doing it
   for her happens on the screen, a step at a time, with a ring round each thing before it is pressed, and it asks
-  before sending. Nothing is done in the background.
+  before sending. The one thing it does out of sight is reading web pages to find an answer.
 - An email, a WhatsApp or a text message is run by the app itself, whichever way she chose. It works out from the screen
   what has been filled in and what comes next, finds each box, types in it or puts the ring round it, and checks it.
   Gemini does the talking and passes on her words. Before sending, she hears who it is to and what it says, and if any
@@ -122,8 +122,10 @@ working an app and quick to say something is done when it isn't, so neither is l
   done is checked against the box. When it has asked what to write, what she says next is the message, even a question or
   "How are you?", and the helper is cut off if it answers her instead.
 - Something she wants to know, such as the boat times, is looked up on the website it should come from, not read off
-  Google. The page is left on the screen with a ring round the answer. Times, prices and telephone numbers are checked
-  against the lines they came from, and so is the day, and it says so if it couldn't find them.
+  Google. The app reads the likely pages itself first, in a second or two each, and opens only the one with the answer, with
+  a ring round it. If a website won't have that, it looks in the browser instead, where she can see it. Times, prices and
+  telephone numbers are checked against the lines they came from, and so are the day and which way a boat is going, and it
+  says so if it couldn't find them. The app puts times into words itself, as Gemini can get that wrong.
 - It checks each step against what the screen really shows. It knows when a box is still empty, won't go past one or
   send without it unless she wants it left, checks that what it typed went in, and says so when a press did nothing.
   If she says she has done something, it believes her. It lets her finish typing before it says anything.

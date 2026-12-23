@@ -147,4 +147,19 @@ class MessageChangesTest {
         listOf("Yes, but make it two o'clock", "Yes but change it", "Actually make it two", "Yes, and add love Nan", "Yes, but take off the last bit", "I suppose so", "I think so", "Maybe", "If you think so").forEach { assertFalse(it, HelperRules.agrees(it)) }
         listOf("Yes please", "Yes, press send", "Go on then", "Yes, that's right", "Yes dear, send it").forEach { assertTrue(it, HelperRules.agrees(it)) }
     }
+
+    @Test fun aSentMessageIsFoundInTheChat() {
+        assertTrue(HelperRules.hasWords("You, Lunch is at one on Sunday. 10:24 Delivered", "lunch is at one on Sunday"))
+        assertFalse(HelperRules.hasWords("Lunch is at one", "lunch is at one on Sunday"))
+        assertFalse(HelperRules.hasWords("Goodness", "good"))
+        assertFalse(HelperRules.hasWords("Anything", ""))
+    }
+
+    @Test fun theSameMessageAgainIsNoticed() {
+        assertTrue(HelperRules.sameMessage("lunch is at one on Sunday", "Lunch is at one on Sunday."))
+        assertFalse(HelperRules.sameMessage("lunch is at two on Sunday", "Lunch is at one on Sunday."))
+        assertFalse(HelperRules.sameMessage("Good night", "Good morning"))
+        assertFalse(HelperRules.sameMessage(null, "Good morning"))
+        assertFalse(HelperRules.sameMessage("", ""))
+    }
 }

@@ -84,6 +84,11 @@ object PageReader {
             if (tag.attr("type").lowercase() !in setOf("", "text", "search")) return emptyList()
             return listOf(Piece(Line(listOf(tag.attr("aria-label"), tag.attr("placeholder"), tag.attr("name")).firstOrNull { it.isNotBlank() } ?: "search", box = true), tag))
         }
+        // Only the choice that is showing, as it can be the day that a timetable is for.
+        if (tag.normalName() == "select") {
+            val chosen = tag.selectFirst("option[selected]") ?: tag.selectFirst("option")
+            return chosen?.text()?.takeIf { it.isNotBlank() }?.let { listOf(Piece(Line(it), tag)) }.orEmpty()
+        }
         val to = if (tag.normalName() == "a") tag.absUrl("href") else ""
         if (tag.normalName() == "a" || tag.normalName() == "button") {
             val words = wordsOf(tag).ifBlank { tag.attr("aria-label").ifBlank { tag.attr("title") } }
@@ -119,7 +124,7 @@ object PageReader {
     }
 
     /** Whether it, or anything in it, starts on a line of its own. */
-    private fun isBlock(tag: Tag): Boolean = tag.isBlock && tag.normalName() !in setOf("a", "button") || tag.children().any(::isBlock)
+    private fun isBlock(tag: Tag): Boolean = tag.normalName() == "select" || tag.isBlock && tag.normalName() !in setOf("a", "button") || tag.children().any(::isBlock)
 
     /** Words side by side in tags of their own, with no space between, are not one word: they are only set out apart. */
     private fun wordsOf(tag: Tag): String {
@@ -160,7 +165,7 @@ object PageReader {
     private val SPACES = Regex("[\\s\\u00a0\\u200b]+")
     private val CHOSEN = Regex("""(^|[ _-])(active|selected|current)( |$)""")
     private val HIDDEN = Regex("display: *none|visibility: *hidden")
-    private val UNSEEN = setOf("script", "style", "noscript", "template", "svg", "iframe", "head", "select", "video", "audio", "canvas", "object")
+    private val UNSEEN = setOf("script", "style", "noscript", "template", "svg", "iframe", "head", "video", "audio", "canvas", "object")
     private val WITHIN_A_WORD = setOf("b", "i", "em", "strong", "u", "sup", "sub", "mark", "font", "small", "wbr")
     private const val BROWSER = "Mozilla/5.0 (Linux; Android 14; Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
     private const val CONNECT_MS = 3000

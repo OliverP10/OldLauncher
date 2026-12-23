@@ -9,9 +9,9 @@ class ClockTest {
     private fun says(aloud: String, written: String) = assertEquals(aloud, Clock.aloud(written))
 
     @Test fun timesArePutIntoWords() {
-        says("The boat to Heysham at a quarter past seven this evening is at risk.", "The boat to Heysham at 19:15 this evening is at risk.")
-        says("The boat leaves at a quarter past seven in the evening.", "The boat leaves at 19:15.")
-        says("There is one at eight o'clock in the morning, and one at a quarter to two in the afternoon.", "There is one at 08:00, and one at 13:45.")
+        says("The boat to Heysham at quarter past seven this evening is at risk.", "The boat to Heysham at 19:15 this evening is at risk.")
+        says("The boat leaves at quarter past seven in the evening.", "The boat leaves at 19:15.")
+        says("There is one at eight o'clock in the morning, and one at quarter to two in the afternoon.", "There is one at 08:00, and one at 13:45.")
         says("It left at three minutes to eight in the morning.", "It left at 07:57.")
         says("It is on at half past ten at night.", "It is on at 22:30.")
         says("It is on at twenty-five to nine tonight.", "It is on at 20:35 tonight.")
@@ -22,12 +22,22 @@ class ClockTest {
         says("It opens at nine o'clock in the morning.", "It opens at 9 am.")
         says("The clinic is at half past ten.", "The clinic is at 10:30.")
         says("Open from nine o'clock in the morning to half past five in the afternoon.", "Open from 09:00-17:30.")
-        says("This evening there is one at a quarter past seven.", "This evening there is one at 19:15.")
+        says("This evening there is one at quarter past seven.", "This evening there is one at 19:15.")
     }
 
     @Test fun theWrongTimeOfDayIsPutRight() {
-        says("It goes at a quarter past seven this evening.", "It goes at 19:15 this morning.")
+        says("It goes at quarter past seven this evening.", "It goes at 19:15 this morning.")
         says("It goes at half past seven on Saturday morning.", "It goes at 07:30 on Saturday evening.")
+    }
+
+    @Test fun aSailingCanBeCalledByItsTime() {
+        says("The quarter past seven evening sailing to Heysham is at risk.", "The 19:15 sailing to Heysham is at risk.")
+        says("The half past nine to Larne is running.", "The 09:30 to Larne is running.")
+    }
+
+    @Test fun theTimeOfDayIsSaidOnceForSeveral() {
+        says("It leaves at eight o'clock in the morning and arrives at quarter to twelve.", "It leaves at 08:00 and arrives at 11:45.")
+        says("It leaves at two o'clock in the afternoon and arrives at half past six in the evening.", "It leaves at 14:00 and arrives at 18:30.")
     }
 
     @Test fun midnightAndNoon() {

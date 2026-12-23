@@ -1,10 +1,13 @@
 package com.oldlauncher.app
 
 import com.oldlauncher.app.helper.Days
+import com.oldlauncher.app.helper.Doer
 import com.oldlauncher.app.helper.Legs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -27,6 +30,13 @@ class LegsTest {
         assertNull(Legs.wrongWay("When are the boats tomorrow?", "One leaves Douglas at eight, and one leaves Heysham at quarter to two.", listOf(out, back)))
         assertNull(Legs.wrongWay("My son is coming from Heysham, when does he get in?", "The boat from Heysham leaves at quarter to two and gets in at half past five.", listOf(back)))
         assertNull(Legs.wrongWay("When does the clinic open?", "At nine o'clock.", listOf("Monday | 09:00 | 17:00")))
+    }
+
+    @Test fun leavingThingsOutIsNotWrong() {
+        assertTrue(Doer.onlyLeftOut("The answer includes 19:30, 21:00, 22:00, and Amandaland, but misses 18:30 Escape to the Country."))
+        assertTrue(Doer.onlyLeftOut("It doesn't mention the 13:45 sailing."))
+        assertFalse(Doer.onlyLeftOut("The lines show a sailing from Larne to Douglas at 15:45, but the answer says it is from Douglas to Larne."))
+        assertFalse(Doer.onlyLeftOut("It misses the 13:45, and says Heysham instead of Douglas."))
     }
 
     @Test fun nothingOnSundayIsCheckedAgainstWhatIsThere() {

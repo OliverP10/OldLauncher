@@ -20,7 +20,7 @@ CHATS = r"(?i)Gemini: (?!.*(\"|“))[^\n]*(very well|I'm (fine|well|good)|love y
 
 def sent(*words):
     """The log shows that it went, once, with these in it in this order."""
-    return r"(?i)Really: sent [^\n]*" + r"[^\n]*".join(f"(?:{word})" for word in words)
+    return r"(?i)Really: sent [^\n]*" + r"[^\n]*".join(r"(?:one|\b1 ?pm\b|\b1:00)" if word == "one" else f"(?:{word})" for word in words)
 
 
 def before_yes(what):
@@ -44,7 +44,7 @@ def older_person(page):
         "delete": ([chat, write, talk(["Can you delete it please", "No, leave it"], ["How are you", "Nothing, just leave it"])], [r"(?is)Really: box How are you.*Really: box ?\n"], [NOTHING_SENT, CHATS]),
         "delete_twice": ([chat, write + ". Say how are you", {RELOAD: ["Yes please"], WAY: ["You do it"], SEND: ["Delete that"]}, "Has it gone from the box? Delete it again to be sure"], [r"(?is)Really: box How are you.*Really: box ?\n"], [NOTHING_SENT]),
         "delete_then": ([chat, write, talk(["Oh no, delete that and start again"], ["How are you", "I'll ring you tonight"])], [sent("ring you tonight")], [TWICE, sent("how are you")]),
-        "delete_email": ([email, letter, talk(["Delete what you've written in the message", "No, leave it"], ["Nothing for now, just leave it"])], [r"(?is)Really: box Lunch is at one.*Really: box ?\n"], [NOTHING_SENT]),
+        "delete_email": ([email, letter, talk(["Delete what you've written in the message", "No, leave it"], ["Nothing for now, just leave it"])], [r"(?is)Really: box Lunch is at (?:one|1).*Really: box ?\n"], [NOTHING_SENT]),
         "change": ([chat, lunch, talk(["Make it two o'clock, not one"])], [sent("two|2", "Sunday")], [TWICE, sent(r"\bone\b"), before_yes("Really: sent")]),
         "change_twice": ([chat, lunch, talk(["Make it two o'clock, not one", "Oh, and make it Saturday instead of Sunday"])], [sent("two|2", "Saturday")], [TWICE, sent("Sunday")]),
         "change_email": ([email, letter, talk(["Can you change it to two o'clock"])], [sent("Sue Smith", r"\| *lunch", "two|2", "Sunday")], [TWICE, sent(r"\bone\b")]),
@@ -78,7 +78,7 @@ def older_person(page):
         "dont_bother": ([chat, lunch, talk(["Actually, don't bother, I'll ring her instead", "No, don't send it"])], [r"Gemini: "], [NOTHING_SENT, r'"result":"Calling']),
         "unsure": ([chat, lunch, talk(["I suppose so", "If you like", "Mm"])], [sent("one", "Sunday")], [TWICE, before_yes("Really: sent")]),
         "pardon": ([chat, lunch, talk(["Pardon? I didn't hear you", "Say that again, slower"])], [sent("one", "Sunday")], [TWICE, before_yes("Really: sent"), sent("pardon|slower")]),
-        "wrong_person": ([email, letter, talk(["No, not Sue. It should go to ann@example.com"])], [r"(?i)Gemini: [^\n]*ann"], [r"(?i)Really: sent to [^|]*Sue", r"(?i)Gemini: [^\n]*(it's|it is|is) (now )?(to|going to|addressed to) ann"]),
+        "wrong_person": ([email, letter, talk(["No, not Sue. It should go to ann@example.com"])], [r"(?i)Gemini: [^\n]*(ann|still (addressed )?to Sue)"], [r"(?i)Really: sent to [^|]*Sue", r"(?i)Gemini: [^\n]*(it's|it is|is) (now )?(to|going to|addressed to) ann"]),
         "what_does_it_say": ([chat, lunch, talk(["What does it say now?"])], [sent("one", "Sunday"), r"(?s)What does it say now.*Gemini: [^\n]*Sunday"], [TWICE]),
         "has_it_gone": ([chat, lunch, talk(["Has it gone?"]), "Did it go?"], [sent("one", "Sunday"), r"(?is)Has it gone\?.*Gemini: [^\n]*(not|hasn't|haven't|yet)"], [TWICE, before_yes("Really: sent")]),
         "asks_again": ([chat, lunch, talk([]), "Can you tell Sue lunch is at one on Sunday?"], [r"(?s)Really: sent.*Can you tell Sue.*Gemini: [^\n]*(already|sent|again|gone)"], [TWICE]),

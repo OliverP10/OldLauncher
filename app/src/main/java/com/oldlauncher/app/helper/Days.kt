@@ -10,6 +10,7 @@ object Days {
     private const val WEEKDAY = "(mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?"
     private const val MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
     private val HEADING = Regex("""^(?:$WEEKDAY[ ,]+)?(?:the )?(\d{1,2})(?:st|nd|rd|th)?(?: of)? $MONTH(?:[ ,]+(\d{4}))?$""")
+    private val WITH_DAY = Regex("^$WEEKDAY\\b")
     private val DATE = Regex("""\b(\d{1,2})(?:st|nd|rd|th)?(?: of)? $MONTH\b|\b$MONTH (?:the )?(\d{1,2})(?:st|nd|rd|th)?\b""")
     private val DAY_NAME = Regex("""\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\b""")
 
@@ -25,7 +26,11 @@ object Days {
         // A row of days to press has nothing under any but the last, which says nothing of what comes after it.
         val used = lines.indices.filter { headings[it] == null && HelperRules.timesSaid(lines[it].words).isNotEmpty() }.mapNotNull { under[it] }.distinct()
         val inOrder = headings.filterNotNull().let { it == it.sorted() }
-        return if (used.size >= 2 && inOrder) under.toList() else List(lines.size) { null }
+        if (used.size >= 2 && inOrder) return under.toList()
+        // A timetable for the one day, which may well not be today. A date gone by is more likely when the page was written.
+        val only = headings.indices.filter { headings[it] != null && WITH_DAY.containsMatchIn(lines[it].words.lowercase()) }
+        if (used.size == 1 && only.isNotEmpty() && headings.filterNotNull().distinct().size == 1 && !headings[only[0]]!!.isBefore(today)) return under.toList()
+        return List(lines.size) { null }
     }
 
     fun heading(words: String, today: LocalDate): LocalDate? {
@@ -67,7 +72,11 @@ object Days {
      */
     fun mixedUp(question: String, answer: String, used: List<LocalDate>, today: LocalDate): String? {
         val told = saidIn(answer, today).ifEmpty { saidIn(question, today) }
-        if (told.isEmpty()) return null
+        if (told.isEmpty()) {
+            // She takes a time with no day to it to be for today.
+            if (used.isEmpty() || today in used || HelperRules.timesSaid(answer).isEmpty()) return null
+            return "the line it comes from is for ${used.distinct().joinToString(" and ", transform = ::name)}, not today, and it didn't say so"
+        }
         val other = used.distinct().filter { it !in told }
         // The same day next week is said by its name too.
         if (other.isEmpty() || other.all { o -> told.any { it.dayOfWeek == o.dayOfWeek && o.isAfter(it) } && DAY_NAME.containsMatchIn(answer.lowercase()) }) return null

@@ -620,6 +620,16 @@ object HelperRules {
 
     private val GENERIC_ID = Regex("""(root|container|content|item|row|view|layout|frame|wrapper|button|icon|image|card|list|text|title)( (root|container|content|item|row|view|layout|frame|wrapper|button|icon|image|card|list|text|title))*""")
 
+    /** Whether two messages say the same, give or take a word, as Gemini seldom passes on her words quite the same way twice. */
+    fun sameMessage(one: String?, other: String?): Boolean {
+        val a = plain(one.orEmpty()).split(' ').filter { it.isNotEmpty() }.toSet()
+        val b = plain(other.orEmpty()).split(' ').filter { it.isNotEmpty() }.toSet()
+        return a.isNotEmpty() && b.isNotEmpty() && (a intersect b).size >= 0.8 * (a union b).size
+    }
+
+    /** Whether [words] are all in [label], one after another, whatever the capitals and full stops. */
+    fun hasWords(label: String, words: String): Boolean = plain(words).let { it.isNotEmpty() && " $it " in " ${plain(label)} " }
+
     private fun plain(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
     /**

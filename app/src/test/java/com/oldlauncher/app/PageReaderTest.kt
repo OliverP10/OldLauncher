@@ -44,4 +44,9 @@ class PageReaderTest {
         assertEquals(1, PageReader.sameLine("Scheduled | Departure | 08:00 | Douglas | Arrival | 11:45 | Heysham | Ferry | Manxman | Scheduled", shown))
         assertEquals(-1, PageReader.sameLine("Aston Villa 20:15 Liverpool", shown))
     }
+
+    @Test fun onlyTheChosenDayOfAListIsRead() {
+        val page = PageReader.read("<body><select><option>Wednesday 23 December</option><option selected>Saturday 26 December</option></select><p>07:40</p></body>", "https://www.example.com/")
+        assertEquals(listOf("Saturday 26 December", "07:40"), page.lines.map { it.words })
+    }
 }

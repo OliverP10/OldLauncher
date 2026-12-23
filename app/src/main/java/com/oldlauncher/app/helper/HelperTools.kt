@@ -100,6 +100,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     /** Whether the last message has been sent and no other begun, so what she says next isn't for one. */
     @Volatile private var gone = false
 
+    /** The last message sent while the helper has been on, as she may forget and ask for it again. */
+    @Volatile private var lastSent: Errand? = null
+    private var sentAt = ""
+
     /** Whether Gemini has pressed Send itself, rather than by write_message, for the message being written. */
     @Volatile private var pressedSend = false
 
@@ -815,6 +819,14 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         if (kind == Errand.Kind.CHAT && job.who == null) {
             (withContext(Dispatchers.Main) { screen?.chatTitle() } ?: scene()?.let { Errand.whoIsOpen(it, host.saidLately) })?.let { job = job.sendingTo(it) }
         }
+        val before = lastSent
+        if (old == null && before != null && HelperRules.sameMessage(job.message, before.message) && (job.who == null || before.who == null || HelperRules.sameMessage(job.who, before.who))) {
+            // Asked only once, so that she can still have it sent again.
+            lastSent = null
+            gone = true
+            Log.i(TAG, "She has sent that already")
+            return ok("NOT started, as she has already sent that very message${before.who?.let { " to $it" }.orEmpty()}, at $sentAt, and it went. She may have forgotten. Tell her kindly that it has already gone, and ask if she would like it sent again. Only if she says yes, call write_message again just the same.")
+        }
         errand = job.copy(guiding = chosen == true)
         goal = Goal("Write ${if (kind == Errand.Kind.EMAIL) "an" else "a"} ${kind.called}${job.who?.let { " to $it" }.orEmpty()}${job.message?.let { ", saying: ${HelperRules.clip(it, 200)}" }.orEmpty()}", "it shows as sent")
         if (chosen == null) return ok("NOT started: she hasn't said how she wants it done. Ask her only: \"Would you like me to do it for you, or guide you through it?\" Then call this again with what she chose.")
@@ -885,7 +897,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private suspend fun nextStep(): Step? {
         val since = SystemClock.elapsedRealtime()
         while (true) {
-            val scene = scene() ?: return null
+            // Chrome can show a page for some seconds before the app can read what is on it.
+            val scene = scene() ?: if (screen?.isHidden == false && SystemClock.elapsedRealtime() - since < PAGE_LOADS_MS) { delay(SETTLE_MS); null } else return null
+            if (scene == null) continue
             val job = errand?.seeing(scene)?.also { errand = it } ?: return null
             val step = job.next(scene)
             if (scene.home || !job.leavesFor(step)) return step
@@ -933,6 +947,13 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 }
                 is Step.Fill -> {
                     var words = step.words ?: return ask(step.part, typed)
+                    // It was all there when it was read out to her. An empty box with her words now in the chat means that she has pressed Send.
+                    if (step.part == Part.MESSAGE && job.kind != Errand.Kind.EMAIL && step.now.isBlank() && readOut?.get(Part.MESSAGE)?.let { HelperRules.sameMessage(it, words) } == true &&
+                        scene()?.things.orEmpty().any { it.box == null && HelperRules.hasWords(it.label, words) }
+                    ) {
+                        Log.i(TAG, "She has sent it herself")
+                        return ok(sent().replace("has been sent.", "has been sent, as she pressed Send herself."))
+                    }
                     if (step.part != Part.TO && step.now != herOwn && job.alteredByHand(step.part, step.now)) {
                         // The new words were made from the old ones, and what she has put in since would be lost.
                         herOwn = step.now
@@ -995,6 +1016,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val job = errand
         readOut = null
         Log.i(TAG, "App: sent")
+        lastSent = job
+        sentAt = android.text.format.DateFormat.format("H:mm", System.currentTimeMillis()).toString()
         errand = null
         gone = true
         queried.clear()
@@ -1226,9 +1249,32 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private suspend fun play(what: String): JSONObject {
         val eyes = screen ?: return fail(noScreen())
         openPage("https://www.youtube.com/results?search_query=" + Uri.encode(what))
+        val called = pressVideo(eyes)
+        if (called == null) {
+            // She needn't sit in silence for it, but it is still what she asked for.
+            host.meanwhile { pressVideo(eyes) }
+            return ok("YouTube is open at \"$what\", but it is slow to come up. Tell her that it will start by itself in a moment, or she can press the picture of one she likes the look of.")
+        }
+        // Once it starts, it takes the sound and the helper goes, so this is as far as it gets.
+        repeat(PLAYS_TRIES) {
+            delay(SETTLE_MS)
+            if (isPlaying()) return ok("\"$called\" is playing now. Say no more than \"There you are\", then call stop_helper, so that she can listen.")
+        }
+        return ok("\"$called\" is open on the screen but isn't playing yet. Ask her to press the picture in the middle to start it.")
+    }
+
+    /** Presses the first video in YouTube's list, once there is one. Returns what it is called, or null if none came up. */
+    private suspend fun pressVideo(eyes: ScreenHelper): String? {
         val began = SystemClock.elapsedRealtime()
         while (SystemClock.elapsedRealtime() - began < FIND_MS) {
             val page = readablePage(eyes) ?: continue
+            // She has chosen one herself.
+            if ("youtube.com/watch" in page.address) return null
+            // What was there before may still be showing, or she has gone on to something else.
+            if ("youtube.com/results" !in page.address) {
+                delay(WAITS_MS)
+                continue
+            }
             val video = page.lines.indexOfFirst(HelperRules::isVideo)
             if (video < 0) {
                 Log.i(TAG, "No video among ${page.lines.size} lines")
@@ -1240,14 +1286,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             noteStep("Played \"$called\"")
             // Pressed rather than opened, as browsers only start the sound of what has been pressed.
             eyes.followLine(page, video)
-            // Once it starts, it takes the sound and the helper goes, so this is as far as it gets.
-            repeat(PLAYS_TRIES) {
-                delay(SETTLE_MS)
-                if (isPlaying()) return ok("\"$called\" is playing now. Say no more than \"There you are\", then call stop_helper, so that she can listen.")
-            }
-            return ok("\"$called\" is open on the screen but isn't playing yet. Ask her to press the picture in the middle to start it.")
+            return called
         }
-        return ok("YouTube is open at \"$what\", but it is slow to come up, so nothing has been started. Tell her that the videos will come up in a moment, and to press the picture of the one she would like.")
+        return null
     }
 
     /** Whether anything but the helper's own voice is making a sound. */
@@ -1326,6 +1367,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
 
     /** Something being looked up that is taking a while, so that it carries on from where it was. */
     private class Hunt(val question: String, val search: String) {
+        /** What the search showed, for when none of the websites will do. */
+        var results: List<Line>? = null
         val been = mutableListOf<String>()
         val seen = mutableSetOf<String>()
         val began = SystemClock.elapsedRealtime()
@@ -1389,6 +1432,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val before = eyes.lastPage()
         openPage(hunt.search)
         val results = readablePage(eyes, before)?.takeIf { Doer.isResults(it.address) } ?: return follow(hunt, eyes, said)
+        hunt.results = results.lines
         val pick = host.decide(Doer.pick(hunt.question, PageText.results(results.lines), around(), hunt.been))
         Log.i(TAG, "From the search: ${pick?.optString("why")}")
         val links = pick?.optJSONArray("links")?.let { a -> List(a.length()) { a.optInt(it) - 1 } }.orEmpty().filter { it in results.lines.indices }
@@ -1424,6 +1468,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             var went = false
             /** What is there until the next page comes would only be read again, and the same link followed again. */
             suspend fun goTo(address: String) = openPage(address).has("result").also { if (it && !Doer.samePage(address, page.address)) hunt.leaving = page.address }
+            if (Doer.isResults(page.address)) hunt.results = page.lines
             if (new && Doer.isResults(page.address)) {
                 val pick = host.decide(Doer.pick(question, PageText.results(page.lines), around(), been))
                 Log.i(TAG, "From the search: ${pick?.optString("why")}")
@@ -1454,6 +1499,11 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             if (hunt.searches++ >= MAX_SEARCHES) break
             goTo(hunt.search)
         }
+        // Better than nothing, as long as she knows where it is from.
+        hunt.results?.let { lines -> readThrough(question, said, lines, "Google's results", been) }?.takeIf { it.found && it.sure }?.let { r ->
+            Log.i(TAG, "Only Google has it: ${r.said.optString("why")}")
+            return ok("It couldn't be had from a proper website, but Google's own results show something. Tell her just this: \"I couldn't get it from their own website. Google says this, though it may not be right: ${r.answer}\"")
+        }
         return fail("It wasn't found, after looking on ${been.map { it.substringBefore('/') }.distinct().joinToString(", ").ifEmpty { "the web" }}. Tell her so kindly in one sentence, never guess it, and offer to look for it another way.")
     }
 
@@ -1483,7 +1533,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             if (answer.none(Char::isDigit) && HelperRules.timesSaid(answer).isEmpty()) return null
             val near = from.flatMap { maxOf(0, it - 2)..minOf(page.size - 1, it + 1) }.distinct().sorted()
             val second = host.decide(Doer.verify(question, answer, near.joinToString("\n") { i -> "${days[i]?.let { "(${Days.name(it)}) " }.orEmpty()}${Legs.plain(HelperRules.clip(HelperRules.withoutOrders(page[i].words), 600))}" }, around())) ?: return null
-            return second.optString("problem").takeIf { !second.optBoolean("right", true) && it.isNotBlank() }?.let { "it was checked and found wrong: ${HelperRules.clip(it, 200)}" }
+            return second.optString("problem").takeIf { !second.optBoolean("right", true) && it.isNotBlank() && !Doer.onlyLeftOut(it) }?.let { "it was checked and found wrong: ${HelperRules.clip(it, 200)}" }
         }
         var read = host.decide(ask) ?: return null
         repeat(READS) { go ->
