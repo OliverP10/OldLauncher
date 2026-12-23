@@ -8,6 +8,7 @@ footer{display:flex;padding:12px} input{font:20px sans-serif;flex:1;padding:12px
 <header><b>Sue</b></header>
 <div id="chat"><p>Hello, are you watching anything good?</p></div>
 <footer><input id="box" placeholder="Message"><button id="send">Send</button></footer>
+<script src="really.js"></script>
 <script>
 const box = document.getElementById('box')
 let loses = location.search === '?loses'
@@ -19,6 +20,8 @@ document.getElementById('send').onclick = () => {
   const said = document.createElement('p')
   said.textContent = box.value + ' (sent)'
   document.getElementById('chat').append(said)
+  tell('sent', box.value)
   box.value = ''
 }
+watch(box, document.getElementById('send'))
 </script></body></html>

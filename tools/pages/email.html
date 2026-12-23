@@ -11,12 +11,21 @@ textarea{height:75vh} button{font:20px sans-serif;padding:8px 24px}
 <div id="who"></div>
 <input id="to" aria-label="To"><input id="subject" placeholder="Subject"><textarea id="body" placeholder="Compose email"></textarea>
 </div>
+<script src="really.js"></script>
 <script>
+const body = document.getElementById('body')
+const going = []
 const to = document.getElementById('to')
 to.addEventListener('blur', () => {
-  if (to.value.includes('@')) { document.getElementById('who').textContent = 'Recipients: Sue Smith,'; to.value = '' }
+  if (to.value.includes('@')) { 
+    going.push(to.value.trim().toLowerCase() === 'sue@example.com' ? 'Sue Smith' : to.value.trim())
+    document.getElementById('who').textContent = `Recipients: ${going.join(', ')},`
+    to.value = ''
+  }
 })
 document.getElementById('send').onclick = () => {
+  tell('sent', `to ${going.join(', ') || to.value} | ${document.getElementById('subject').value} | ${body.value}`)
   document.getElementById('page').innerHTML = '<h1>Inbox</h1><p>Message sent.</p><p>Nothing else here.</p><p>Search</p><p>Menu</p>'
 }
+watch(body, document.getElementById('send'))
 </script></body></html>
