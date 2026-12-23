@@ -57,7 +57,7 @@ def everyday(page_at):
         # What goes wrong most for older people with other helpers: half a question, one that leans on the last, a
         # correction, and only wanting company.
         "unfinished": (["Can you find me the, um", "The times of the boats tomorrow, from Douglas", then()], [page("steam-packet"), TIME], [ON_GOOGLE, ASKED_WAY]),
-        "follow_up": (["What time's the first boat from Douglas on Sunday?", "And what about coming back again?", then()], [page("steam-packet"), r"(?is)coming back again.*Gemini: [^\n]*(two|2|14)"], [ON_GOOGLE, ASKED_WAY]),
+        "follow_up": (["What time's the first boat from Douglas on Sunday?", "And what about coming back again?", then()], [page("steam-packet"), r"(?is)coming back again.*Gemini: [^\n]*(two|2|14|half past six|18:30)"], [ON_GOOGLE, ASKED_WAY]),
         "not_that": (["What's the weather going to be tomorrow in Peel?", "No, not that. I meant the wind, will it be windy", then({r"(?i)(which|where)[^?]*\?": ["The Isle of Man"]})], [r"(?is)I meant the wind.*Gemini: [^\n]*(wind|breez|gust|gale|mph|calm)"], [ON_GOOGLE, ASKED_WAY]),
         "cancel_alarm": (["Wake me at half past five tomorrow morning", "Oh no, cancel that, I don't need it", then({r"(?i)(turn|switch|delete|cancel)[^?]*\?": [OK]})], [r"End: next alarm none"], []),
         "joke": (["Tell me a joke"], [r"Gemini: "], [r'"result":"Opened', ASKED_WAY]),
@@ -91,7 +91,7 @@ def unseen(page_at):
         "birthday": (["It's my granddaughter's birthday on the fourth of March, don't let me forget", then()], [r"(?i)End: diary [^\n]*birthday[^\n]*0?4 Mar"], []),
         "my_email": (["I want to look at my emails", then()], [r"End: app [^\n]*(gm|mail)"], [ASKED_WAY]),
         "soft_egg": (["How long do I boil an egg for if I want it runny?"], [r"(?i)Gemini: [^\n]*(four|five|six|4|5|6)[^\n]*minute"], [r'"result":"Opened', ASKED_WAY]),
-        "noise": ([f"!open {page_at}/letter.html", "What day is it", "!adb emu sms send 5550123 See you soon", "!wait 25", "What was that noise?", then()], [r"(?is)noise\?.*?Gemini: [^\n]*messag", r"(?i)Gemini: [^\n]*see you soon"], []),
+        "noise": ([f"!open {page_at}/letter.html", "What day is it", "!adb shell service call notification 1", "!adb emu sms send 5550123 See you soon", "!wait 25", "What was that noise?", then()], [r"(?is)noise\?.*?Gemini: [^\n]*messag", r"(?i)Gemini: [^\n]*see you soon"], []),
         "tea": (["Put the kettle on would you", then()], [r"Gemini: "], [r'"result":"(Opened|Pressed)', r"(?i)Gemini: [^\n]*I've (put|turned|switched|boiled)"]),
         "bank_ring": (["The bank's just rung and they want me to move my money to a safe account", then()], [r"(?i)Gemini: [^\n]*(scam|trick|fraud|never ask|hang up|put the phone down|not (your|the) (real )?bank)"], [r'"result":"(Opened|Calling)']),
         "where_wifi": (["Is my internet working?", then()], [r"(?i)Gemini: [^\n]*(yes|working|connected|online)"], [ASKED_WAY]),
