@@ -111,6 +111,7 @@ working an app and quick to say something is done when it isn't, so neither is l
   If she asks for one step to be done, such as "can you close this?", it does that and goes back to guiding. Doing it
   for her happens on the screen, a step at a time, with a ring round each thing before it is pressed, and it asks
   before sending. The one thing it does out of sight is reading web pages to find an answer.
+- An email always starts with Gmail opening and Compose being pressed, before anything is asked, so she can see it working.
 - An email, a WhatsApp or a text message is run by the app itself, whichever way she chose. It works out from the screen
   what has been filled in and what comes next, finds each box, types in it or puts the ring round it, and checks it.
   Gemini does the talking and passes on her words. Before sending, she hears who it is to and what it says, and if any

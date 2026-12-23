@@ -77,6 +77,8 @@ data class Errand(
     val wrote: Map<Part, String> = emptyMap(),
     /** Parts she wants to be different from what was already said or written. */
     val changed: Set<Part> = emptySet(),
+    /** She has said how she wants it done, and it has been begun. */
+    val started: Boolean = false,
 ) {
     enum class Kind(val called: String) { EMAIL("email"), CHAT("WhatsApp message"), TEXT("text message") }
 
@@ -128,6 +130,15 @@ data class Errand(
     private fun goingTo(scene: Scene): String? =
         toBox(scene)?.typed?.ifBlank { null } ?: HelperChecks.recipients(scene.things.map { it.label })
 
+    /** What to press below the To box for the whole address that is in it, and never for anybody else's. */
+    private fun choiceFor(toBox: Seen, scene: Scene): Seen? {
+        val address = addressIn(toBox.typed) ?: return null
+        return scene.things.find { it.kind == "button" && it.label.lowercase().split(' ', ',', '<', '>', '(', ')').filter(String::isNotEmpty).let { words ->
+            // The box itself has a button round it, with only the address on it.
+            address in words && words.any { word -> word != address } && words.none { word -> '@' in word && word != address }
+        } }
+    }
+
     /** The box for the subject or the message, if it is on the screen. */
     fun boxFor(part: Part, scene: Scene): Seen? = when {
         part == Part.SUBJECT -> scene.things.find { it.box != null && SUBJECT.containsMatchIn(it.name) }
@@ -160,13 +171,16 @@ data class Errand(
         val boxes = scene.things.filter { it.box != null }
         val subjectBox = boxes.find { SUBJECT.containsMatchIn(it.name) }
         val toBox = toBox(scene)
+        // Gmail keeps everything else in the email out of sight until the address typed has been chosen from below it.
+        toBox?.let { choiceFor(it, scene) }?.let { return it.press() }
         if (subjectBox == null) {
             // Gmail opens with the keyboard up and people to choose from, which leaves only To in sight.
             if (toBox != null) return if (goingTo(scene) == null && going == null && Part.TO !in settled) toBox.fill(Part.TO) else Step.Reveal
             if (sending) return Step.Sent
-            if (opened) return Step.Reveal
-            // Opened with everything in it, there is no way through Gmail to find.
-            if (!guiding) return missing.firstOrNull()?.let { Step.Ask(it) } ?: Step.OpenChat
+            // Not on the home screen, where she may have gone part way through.
+            if (opened && !scene.home) return Step.Reveal
+            // Even when it is done for her, she sees Gmail open and Compose pressed before she is asked anything. An email
+            // that is handed to Gmail ready written comes up in a window that the app can't read on her tablet.
             if (scene.packageName != GMAIL) return Step.Open
             scene.button(COMPOSE)?.let { return it.press() }
             return Step.GoBack
@@ -310,6 +324,15 @@ data class Errand(
 
         /** Whether any of a new email can be seen, though the keyboard may cover the rest. */
         fun isEmailOpen(scene: Scene): Boolean = scene.things.mapNotNull { it.box?.name }.any { HelperChecks.isForAddress(it) || SUBJECT.containsMatchIn(it) }
+
+        /** Whether an email is open with something in it already, so that it may be an old one. */
+        fun isEmailBegun(scene: Scene): Boolean = isEmailOpen(scene) &&
+            (HelperChecks.recipients(scene.things.map { it.label }) != null || scene.things.any { it.box != null && it.box.typed.isNotBlank() && !NOT_THE_MESSAGE.containsMatchIn(it.box.name) })
+
+        /** Whether what she [said] is about the email that is open, rather than a new one. */
+        fun meansOpenEmail(said: String): Boolean = OPEN_EMAIL.containsMatchIn(said)
+
+        private val OPEN_EMAIL = Regex("""\b(this|that|my) (new )?(e-?mail|draft)\b|\b(e-?mail|one|draft)( is|'s)? (already )?(open|here|on the screen)\b|\b(finish|carry on with|fill (it|this|that) in|fill in)\b""", RegexOption.IGNORE_CASE)
 
         /** Whose chat is open, if it is someone she has mentioned: the name along the top that is in what she [said]. */
         fun whoIsOpen(scene: Scene, said: String): String? {

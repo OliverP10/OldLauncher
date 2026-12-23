@@ -373,7 +373,7 @@ object HelperRules {
     private val SENT = Regex(
         """\b(i've|i have) (just |now |also |already )*sent\b|\b(has|have|it's|that's) (just |now |also |already |all )*been (successfully |now )*sent\b|\b(is|it's|that's|was) (now |all |already )*sent\b|\b(has|it's|that's) (now |just |already )*gone (off|through|to)\b|\b(message|email|text) sent\b|\b(message|email|text) has (now |just |all )*gone\b""",
     )
-    private val NOT_SENT = Regex("""\b(not|hasn't|haven't|isn't|wasn't|once|when|after|until|before|if|unless|as soon as)\b""")
+    private val NOT_SENT = Regex("""\b(not|nothing|never|hasn't|haven't|isn't|wasn't|once|when|after|until|before|if|unless|as soon as)\b""")
 
     /** Whether it said that the words she was writing have been taken out, rather than some of them, or that something else has. */
     fun saysCleared(said: String): Boolean = sentences(said).any { CLEARED.containsMatchIn(it) && it.last() in ".!" && !NOT_CLEARED.containsMatchIn(it) }

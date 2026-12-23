@@ -33,12 +33,15 @@ class ErrandTest {
     @Test fun anEmailIsWrittenAStageAtATime() {
         val job = Errand(Kind.EMAIL, guiding = false)
         val home = Scene("com.oldlauncher.app", true, listOf(button(1, "Gmail")))
-        // Asked for first, and then it is opened with everything in it.
-        assertEquals(Step.Ask(Part.TO), job.next(home))
-        assertEquals(Step.Ask(Part.MESSAGE), job.copy(address = "sue@example.com", settled = setOf(Part.SUBJECT)).next(inbox))
-        assertEquals(Step.OpenChat, job.copy(address = "sue@example.com", subject = "Lunch", message = "At one").next(home))
-        assertEquals(Step.Open, job.copy(guiding = true).next(home))
-        assertEquals(3, (job.copy(guiding = true).next(inbox) as Step.Press).id)
+        // Gmail is opened before anything is asked, however much of it she has said and whoever is doing it.
+        val said = job.copy(address = "sue@example.com", subject = "Lunch", message = "At one")
+        for (any in listOf(job, said, job.copy(guiding = true))) {
+            assertEquals(Step.Open, any.next(home))
+            assertEquals(3, (any.next(inbox) as Step.Press).id)
+        }
+        assertEquals("sue@example.com", (said.next(email()) as Step.Fill).words)
+        // She has pressed Home part way through it.
+        assertEquals(Step.Open, said.copy(opened = true).next(home))
         val to = job.next(email()) as Step.Fill
         assertEquals(Part.TO, to.part)
         assertNull(to.words)
@@ -89,6 +92,29 @@ class ErrandTest {
         }
         assertTrue(Errand.isEmailOpen(opening()))
         assertFalse(Errand.isEmailOpen(inbox))
+    }
+
+    @Test fun anOldEmailLeftOpenIsNotTakenForANewOne() {
+        assertFalse(Errand.isEmailBegun(email()))
+        assertFalse(Errand.isEmailBegun(inbox))
+        assertFalse(Errand.isEmailBegun(inbox.copy(things = inbox.things + box(9, "Search in emails", "Subject"))))
+        assertTrue(Errand.isEmailBegun(email(chip = "Sue Smith")))
+        assertTrue(Errand.isEmailBegun(email(subject = "Lunch")))
+        assertTrue(Errand.isEmailBegun(email(message = "At one")))
+        for (said in listOf("Can you finish this email for me", "I've got a new email open here", "Can you fill it in for me please", "The email's on the screen")) assertTrue(said, Errand.meansOpenEmail(said))
+        for (said in listOf("Can you send an email", "Send an email to Sue. What are you doing this week?", "I'd like to email Oliver", "Do it for me")) assertFalse(said, Errand.meansOpenEmail(said))
+    }
+
+    @Test fun theAddressTypedIsChosenBeforeAnythingElse() {
+        // As in the real Gmail, which has a button round the To box too, and shows no Subject until this is pressed.
+        fun choosing(vararg rows: String) = Scene(Errand.GMAIL, false, listOf(button(1, "Navigate up"), button(2, "Send"), button(6, "sue@example.com"), box(3, "To", "sue@example.com")) + rows.mapIndexed { i, row -> button(20 + i, row) })
+        for (guiding in listOf(true, false)) {
+            val job = Errand(Kind.EMAIL, guiding, address = "sue@example.com", opened = true)
+            assertEquals(20, (job.next(choosing("Add recipient, sue@example.com")) as Step.Press).id)
+            // Only ever the one with that very address.
+            assertEquals(21, (job.next(choosing("Sue Jones, asue@example.com", "Sue Smith, sue@example.com")) as Step.Press).id)
+            assertEquals(Step.Reveal, job.next(choosing("Sue Jones, sue@example.com.au", "Sue Smith, sue@example.com, Ann, ann@example.com")))
+        }
     }
 
     @Test fun whatTheKeyboardHidesIsBroughtBack() {
@@ -326,7 +352,7 @@ class ErrandTest {
             "That's all been sent.", "Message sent!", "Your email is sent.", "It has gone to Sue.", "That email has now gone.",
         ).forEach { assertTrue(it, HelperRules.saysSent(it)) }
         listOf(
-            "It hasn't been sent yet.", "Shall I press Send?", "Has it been sent?", "Once it has been sent, I'll tell you.",
+            "It hasn't been sent yet.", "Nothing has been sent yet.", "Shall I press Send?", "Has it been sent?", "Once it has been sent, I'll tell you.",
             "I've written a message to Sue. Shall I press Send?", "Would you like me to send it?", "The newest one is from Sue.",
         ).forEach { assertFalse(it, HelperRules.saysSent(it)) }
         assertTrue(HelperRules.saysItWill("Let's scroll up to look at the earlier messages."))

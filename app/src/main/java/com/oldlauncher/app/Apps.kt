@@ -105,6 +105,12 @@ class Apps(private val context: Context, private val store: Store, scope: Corout
         }
     }
 
+    /** Opens [app] as if for the first time, at its first screen, whatever was open in it. Returns whether it could. */
+    fun launchAfresh(app: AppEntry): Boolean = runCatching {
+        val intent = context.packageManager.getLaunchIntentForPackage(app.packageName) ?: return false
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+    }.onFailure { Log.w("Apps", "Could not open ${app.component} afresh", it) }.isSuccess
+
     private fun launchFailed(app: AppEntry, e: Exception) {
         Log.w("Apps", "Could not open ${app.component}", e)
         Toast.makeText(context, "${app.label} can't be opened", Toast.LENGTH_LONG).show()

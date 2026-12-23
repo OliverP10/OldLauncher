@@ -855,9 +855,14 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             Log.i(TAG, "She has sent that already")
             return ok("NOT started, as she has already sent that very message${before.who?.let { " to $it" }.orEmpty()}, at $sentAt, and it went. She may have forgotten. Tell her kindly that it has already gone, and ask if she would like it sent again. Only if she says yes, call write_message again just the same.")
         }
-        errand = job.copy(guiding = chosen == true)
+        errand = job.copy(guiding = chosen == true, started = job.started || chosen != null)
         goal = Goal("Write ${if (kind == Errand.Kind.EMAIL) "an" else "a"} ${kind.called}${job.who?.let { " to $it" }.orEmpty()}${job.message?.let { ", saying: ${HelperRules.clip(it, 200)}" }.orEmpty()}", "it shows as sent")
         if (chosen == null) return ok("NOT started: she hasn't said how she wants it done. Ask her only: \"Would you like me to do it for you, or guide you through it?\" Then call this again with what she chose.")
+        if (!chosen && kind == Errand.Kind.EMAIL && !job.started && now?.let(Errand::isEmailBegun) == true && !Errand.meansOpenEmail(host.saidLately)) {
+            // It may be to someone else altogether. Gmail keeps it in Drafts.
+            Log.i(TAG, "An old email is open, so a new one is started")
+            startEmail()?.let { return it }
+        }
         if (!chosen) return writeItForHer(args.optBoolean("she_agreed"))
         if (saidDone) believe()
         return guideOn()?.let(::ok) ?: lost()
@@ -941,7 +946,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
 
     /** Over to Gemini, with the screen, when the app doesn't know what it is looking at. */
     private suspend fun lost(why: String = "The app can't tell what to press from here."): JSONObject {
-        Log.i(TAG, "App can't go on: $why")
+        // Never what is in them.
+        Log.i(TAG, "App can't go on: $why Boxes: ${scene()?.things?.filter { it.kind == "text box" }?.map { "${it.box?.name}, ${it.where}" }}")
         host.trouble(Trouble.LOST, errand?.kind?.called)
         return look(true).put("result", "$why Go on from this screen yourself with your other tools, such as clearing whatever is in the way, and call write_message again once the ${errand?.kind?.called ?: "message"} is showing.")
     }
@@ -952,18 +958,31 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         var last: Step? = null
         var same = 0
         var backs = 0
+        var triedInbox = false
         repeat(MAX_STAGES) {
-            if (errand == null) return fail("There is no message being written.")
-            val step = nextStep() ?: return lost()
+            val before = errand ?: return fail("There is no message being written.")
+            // Something that can't be read may be in front, such as an email from an earlier try. It isn't this one.
+            val step = nextStep() ?: when {
+                before.sending -> return lost("The screen can't be read, so it can't be told whether the ${before.kind.called} has gone. Don't say that it has, or that it hasn't.")
+                before.kind == Errand.Kind.EMAIL && !before.opened && !triedInbox -> Step.Open
+                before.kind == Errand.Kind.EMAIL && eyes.isHidden -> return unseen()
+                else -> return lost()
+            }
             val job = errand ?: return fail("There is no message being written.")
             same = if (step == last) same + 1 else 0
             if (job.kind == Errand.Kind.EMAIL && (step is Step.Fill || step is Step.Send)) errand = job.copy(opened = true)
-            if (same >= 2) return lost("This stage isn't working: $step.")
+            if (same >= if (step == Step.Reveal) MAX_REVEALS else 2) return lost("This stage isn't working: $step.")
             last = step
             Log.i(TAG, "App on $step")
+            if (job.kind == Errand.Kind.EMAIL && (step == Step.Open || step == Step.GoBack)) {
+                if (triedInbox) return lost("Gmail is open, but the app can't find how to start an email.")
+                triedInbox = true
+                startEmail()?.let { return it }
+                return@repeat
+            }
             when (step) {
                 Step.Open -> {
-                    val app = context.app.apps.all.value.find { it.packageName == if (job.kind == Errand.Kind.EMAIL) Errand.GMAIL else Errand.WHATSAPP } ?: return fail("The app for that isn't on the tablet.")
+                    val app = context.app.apps.all.value.find { it.packageName == Errand.WHATSAPP } ?: return fail("The app for that isn't on the tablet.")
                     val from = eyes.frontPackage()
                     withContext(Dispatchers.Main) { context.app.apps.launch(app) }
                     after("Opened ${app.label}.", leaving = from)
@@ -1025,11 +1044,18 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                     val address = to.first ?: return to.second!!
                     // The only sure way is a new one with the same words in it. The old one stays in Drafts.
                     val written = Part.entries.filter { it != Part.TO }.associateWith { part -> if (part in job.changed) job.words(part).orEmpty() else step.written[part].orEmpty().ifBlank { job.words(part).orEmpty() } }
-                    writeEmail(address, written[Part.SUBJECT].orEmpty(), written[Part.MESSAGE].orEmpty()).takeIf { it.has("error") }?.let { return it }
-                    Log.i(TAG, "Started again, as it was addressed to someone else")
-                    errand = job.copy(address = address, wrongly = null, going = null, opened = true, changed = emptySet(), wrote = written.filterValues { it.isNotBlank() })
+                    val again = job.copy(address = address, subject = written[Part.SUBJECT]?.ifBlank { null }, message = written[Part.MESSAGE]?.ifBlank { null }, wrongly = null, going = null, opened = false, changed = emptySet(), wrote = emptyMap())
+                    errand = again
+                    Log.i(TAG, "Starting again, as it was addressed to someone else")
+                    startEmail()?.let { return it }
                 }
-                Step.Reveal -> if (!reveal(same)) return lost()
+                Step.Reveal -> if (same < 2) {
+                    if (!reveal(same)) return lost()
+                } else {
+                    // Gmail's box for the message is a web page of its own, and can come a little after the rest.
+                    withContext(Dispatchers.Main) { eyes.lookAfresh() }
+                    delay(SETTLE_MS)
+                }
                 Step.GoBack -> {
                     if (++backs > 2) return lost()
                     eyes.back()
@@ -1136,6 +1162,45 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         after("Opened the chat with ${job.who}.")
         errand = job.copy(opened = true)
         return true
+    }
+
+    /** Opens Gmail at its list of emails, where a new one can be started from. Returns whether it got to where the app knows what to do. */
+    private suspend fun openInbox(): Boolean {
+        val gmail = context.app.apps.all.value.find { it.packageName == Errand.GMAIL } ?: return false
+        if (!withContext(Dispatchers.Main) { context.app.apps.launchAfresh(gmail) }) return false
+        noteStep("Opened Gmail.")
+        // The email will be a new one, with nothing in it and nobody that it is going to.
+        errand = errand?.copy(opened = false, going = null, wrongly = null)
+        // It can take a good while to come up on a slow tablet, and has no Compose button until it has.
+        var since = SystemClock.elapsedRealtime()
+        for (again in listOf(false, true)) {
+            if (again) withContext(Dispatchers.Main) { context.app.apps.launch(gmail) }
+            while (SystemClock.elapsedRealtime() - since < GMAIL_OPENS_MS) {
+                val scene = scene(leaving = context.packageName)
+                if (scene?.packageName == Errand.GMAIL && errand?.next(scene).let { it is Step.Press || it is Step.Fill }) return true
+                delay(SETTLE_MS / 4)
+            }
+            Log.i(TAG, "No Compose button after ${SystemClock.elapsedRealtime() - since} ms, in ${screen?.frontPackage()}, hidden ${screen?.isHidden}")
+            since = SystemClock.elapsedRealtime()
+        }
+        return false
+    }
+
+    /** Gets to where [errand] can be written as a new email. Returns what stopped it, or null. */
+    private suspend fun startEmail(): JSONObject? {
+        if (openInbox()) return null
+        // Only for another email app, as Gmail opens one that is ready written where the app can't read it.
+        if (context.app.apps.all.value.none { it.packageName == Errand.GMAIL }) return errand?.let { openEmail(it) }
+        host.trouble(Trouble.LOST, errand?.kind?.called)
+        return ok("Gmail is taking a long time to open, so the email has NOT been started. Tell her so in one short sentence, and ask if she would like you to try again. If she would, call write_message again just the same.").put("asks", true)
+    }
+
+    /** The email is in a window the app can't read, so nothing may be said about what is in it. The next try starts again. */
+    private fun unseen(): JSONObject {
+        Log.i(TAG, "The email can't be read")
+        host.trouble(Trouble.LOST, errand?.kind?.called)
+        errand = errand?.copy(opened = false, going = null, wrote = emptyMap())
+        return ok("The app can't see into the email, so it can't tell whether anything is in it, and nothing has been sent. Tell her so in one or two short sentences, never that it is written, and ask if she would like you to try again. If she would, call write_message again just the same.").put("asks", true)
     }
 
     /** Opens a new email with all of [job] that is known in it. Returns what stopped it, or null. */
@@ -1256,8 +1321,12 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 // Pressing it hasn't got her there, and asking again won't.
                 Log.i(TAG, "Back didn't help, so the app opens it")
                 askedBack = false
-                if (openChat(if (job.kind == Errand.Kind.EMAIL) Errand(job.kind, guiding = true) else job) != null) return null
-                errand = job.copy(opened = true)
+                if (job.kind == Errand.Kind.EMAIL) {
+                    if (!openInbox()) return null
+                } else {
+                    if (openChat(job) != null) return null
+                    errand = job.copy(opened = true)
+                }
                 guideOn()?.let { "The app has opened it for her. $it" }
             }
             is Step.Readdress -> "It is still addressed to ${step.to}. In one or two short sentences, ask her to press that name beside To, and then Remove, so that it can go to ${errand?.who ?: "the right person"} instead."
@@ -2098,7 +2167,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "friday" to listOf(Calendar.FRIDAY), "saturday" to listOf(Calendar.SATURDAY), "sunday" to listOf(Calendar.SUNDAY), "every_day" to (Calendar.SUNDAY..Calendar.SATURDAY).toList(),
         )
         val KINDS = mapOf(Errand.Kind.EMAIL to "email", Errand.Kind.CHAT to "whatsapp", Errand.Kind.TEXT to "text")
-        const val MAX_STAGES = 14
+        const val MAX_STAGES = 18
+        const val MAX_REVEALS = 5
         const val MAX_HOME_SCROLLS = 5
         /** Left out while she is being guided. */
         val PRESSES = setOf("press", "press_place", "press_enter", "type_text")
@@ -2141,6 +2211,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val MAX_SEARCHES = 2
         const val LOOK_UP_MS = 75_000L
         const val PAGE_LOADS_MS = 14_000L
+        const val GMAIL_OPENS_MS = 20_000L
         /** Fewer letters than this and the page hasn't come yet. */
         const val LITTLE = 250
         const val FEW = 6
