@@ -24,6 +24,7 @@ import kotlin.concurrent.thread
  * adb shell am broadcast -a com.oldlauncher.app.HELPER_SAY -p com.oldlauncher.app --es text "How do I open my emails?"
  * HELPER_TOOL does one thing Gemini could ask for, without Gemini, and logs the answer: --es name scroll --es args '{"direction":"down"}'
  * HELPER_HEAR does the same with a file of real speech, which is heard in place of the microphone.
+ * HELPER_PAUSE sets how long she has to be quiet before it answers, from the next time it starts: --ei ms 700
  * HELPER_LOOK logs what the screen helper reads. HELPER_MODELS logs the live models the saved key may use, without logging the key.
  */
 class HelperDebugReceiver : BroadcastReceiver() {
@@ -53,6 +54,7 @@ class HelperDebugReceiver : BroadcastReceiver() {
                     .onSuccess { Helper.hears(it) { Log.i("Helper", "Her (spoken): $text") } }
                     .onFailure { Log.w("Helper", "Couldn't read the sound: $it") }
             }
+            "com.oldlauncher.app.HELPER_PAUSE" -> com.oldlauncher.app.helper.LiveProtocol.quietMs = intent.getIntExtra("ms", 900)
             // Only works with the home screen in front, as Android won't let the microphone start otherwise.
             "com.oldlauncher.app.HELPER_START" -> Helper.start(context)
             "com.oldlauncher.app.HELPER_STOP" -> Helper.stop(context, "a test")
@@ -117,6 +119,36 @@ class HelperDebugReceiver : BroadcastReceiver() {
                     else tools.run(name, args).toString(1)
                     answer.replace("\\n", "\n").lines().forEach { Log.i("HelperTool", it) }
                     Log.i("HelperTool", "--- $name finished")
+                }
+            }
+            // Asks each of --es models one small question that needs a tool, and logs how long it took, or which limit refused it. Never the key.
+            "com.oldlauncher.app.HELPER_QUOTA" -> {
+                val key = context.app.store.geminiKey
+                val times = intent.getIntExtra("times", 1)
+                val done = goAsync()
+                thread {
+                    if (intent.getStringExtra("models") == null) runCatching {
+                        val o = JSONObject(java.net.URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200").openConnection().apply { setRequestProperty("x-goog-api-key", key) }.getInputStream().bufferedReader().readText())
+                        val models = o.getJSONArray("models")
+                        Log.i("HelperQuota", (0 until models.length()).map(models::getJSONObject).filter { "generateContent" in it.optString("supportedGenerationMethods") }.joinToString(" ") { it.getString("name").removePrefix("models/") })
+                    }.onFailure { Log.w("HelperQuota", "Couldn't list: ${it.javaClass.simpleName}") }
+                    for (model in intent.getStringExtra("models")?.split(",").orEmpty()) repeat(times) {
+                        val body = """{"contents":[{"role":"user","parts":[{"text":"She said: what time is the last boat to Heysham tonight?"}]}],"tools":[{"functionDeclarations":[{"name":"look_up","description":"Looks something up on the web","parameters":{"type":"OBJECT","properties":{"what":{"type":"STRING"}},"required":["what"]}}]}]}"""
+                        val from = System.currentTimeMillis()
+                        runCatching {
+                            val c = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as java.net.HttpURLConnection
+                            c.requestMethod = "POST"
+                            c.doOutput = true
+                            c.setRequestProperty("x-goog-api-key", key)
+                            c.setRequestProperty("Content-Type", "application/json")
+                            c.outputStream.use { it.write(body.toByteArray()) }
+                            val answer = (if (c.responseCode == 200) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
+                            val said = if (c.responseCode == 200) Regex("\"functionCall\"").containsMatchIn(answer).let { if (it) "used the tool" else "no tool" }
+                            else Regex("\"(quotaId|quotaValue|status)\": *\"([^\"]+)\"").findAll(answer).joinToString(" ") { it.groupValues[2] }
+                            Log.i("HelperQuota", "$model ${c.responseCode} in ${System.currentTimeMillis() - from} ms: $said")
+                        }.onFailure { Log.w("HelperQuota", "$model: ${it.javaClass.simpleName}") }
+                    }
+                    done.finish()
                 }
             }
             "com.oldlauncher.app.HELPER_MODELS" -> {

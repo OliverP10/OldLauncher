@@ -37,6 +37,9 @@ sealed interface LiveEvent {
  * mono PCM at [INPUT_RATE] and comes back at [OUTPUT_RATE].
  */
 object LiveProtocol {
+    /** How long she has to be quiet before it takes her to have finished. Only tests change it. */
+    @Volatile var quietMs = 900
+
     const val URL =
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     /**
@@ -106,7 +109,7 @@ object LiveProtocol {
                 JSONObject().put("activityHandling", "NO_INTERRUPTION").put(
                     "automaticActivityDetection",
                     // Older people often pause mid-sentence, so it waits a little longer before answering.
-                    JSONObject().put("silenceDurationMs", 900).put("prefixPaddingMs", 300),
+                    JSONObject().put("silenceDurationMs", quietMs).put("prefixPaddingMs", 300),
                 ),
             )
             .put("inputAudioTranscription", JSONObject())

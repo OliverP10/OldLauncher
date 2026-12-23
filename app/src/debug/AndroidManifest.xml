@@ -12,9 +12,11 @@
             <intent-filter>
                 <action android:name="com.oldlauncher.app.HELPER_SAY" />
                 <action android:name="com.oldlauncher.app.HELPER_HEAR" />
+                <action android:name="com.oldlauncher.app.HELPER_PAUSE" />
                 <action android:name="com.oldlauncher.app.HELPER_START" />
                 <action android:name="com.oldlauncher.app.HELPER_STOP" />
                 <action android:name="com.oldlauncher.app.HELPER_MODELS" />
+                <action android:name="com.oldlauncher.app.HELPER_QUOTA" />
                 <action android:name="com.oldlauncher.app.HELPER_LOOK" />
                 <action android:name="com.oldlauncher.app.HELPER_WEB" />
                 <action android:name="com.oldlauncher.app.HELPER_TOOL" />
