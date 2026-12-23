@@ -75,7 +75,7 @@ class HelperThinker(private val key: String) {
                             val spent = Regex("\"(quotaId|quotaValue)\": *\"([^\"]+)\"").findAll(body).map { m -> m.groupValues[2] }.toList()
                             Log.w(TAG, "$model: $spent")
                             val minute = spent.isNotEmpty() && spent.none { id -> "PerDay" in id }
-                            restsUntil[model] = SystemClock.elapsedRealtime() + if (minute) MINUTE_MS else REST_MS
+                            restsUntil[model] = SystemClock.elapsedRealtime() + if (minute) MINUTE_MS else if (spent.isEmpty()) REST_MS else DAY_MS
                         }
                         runCatching { if (it.isSuccessful) answerIn(body) else null }
                     },
@@ -94,6 +94,8 @@ class HelperThinker(private val key: String) {
         private const val BUSY_MS = 1200L
         private const val REST_MS = 10 * 60_000L
         private const val MINUTE_MS = 30_000L
+        /** Its allowance for the day comes back once a day, so there is no use in asking it often. */
+        private const val DAY_MS = 60 * 60_000L
         private const val QUICK_START_MS = 2500L
         private val restsUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
         /** For what is asked often, with somebody waiting: these answer in about a second. What they say is checked where it can be. */
@@ -119,6 +121,7 @@ class HelperThinker(private val key: String) {
         }
 
         /** For working out what to press, where being right matters more than being quick, and the glow shows that it is thinking.
+         * A free key gets only 20 goes a day at Gemini 4 and 3.6 Flash, so this is kept for the start of a job, and for when it isn't going well.
          * Free keys can use all of these, quickest of those that think well first. The next is tried when one is slow or has run out for the day. */
         val MODELS = listOf("gemini-4-hydrogen", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash")
 

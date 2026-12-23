@@ -52,6 +52,16 @@ class PageReaderTest {
         assertEquals(listOf("Saturday 26 December", "07:40"), page.lines.map { it.words })
     }
 
+    @Test fun theAppWorksOutTheNextBusFromTheRow() {
+        fun read(after: String, vararg row: String) = org.json.JSONObject().put("found", true).put("asks", "leaving").put("after", after).put("from", "Lord Street, Stand D").put("row", org.json.JSONArray(row.toList()))
+        val one = read("19:16", "18:40", "1910", "19:40", "20:10", "21:10")
+        // One of them left out a bus further on, and it can have no more than one before it is sure.
+        assertEquals("There is one at 19:40 from Lord Street, Stand D. The one after that is at 20:10.", Doer.nextLeaving(one, read("19:16", "19:10", "19:40", "20:10")))
+        assertEquals("There is one at 19:40 from Lord Street, Stand D.", Doer.nextLeaving(one, read("19:16", "19:40", "21:10")))
+        assertEquals(null, Doer.nextLeaving(one, read("19:16", "20:10", "21:10")))
+        assertEquals(null, Doer.nextLeaving(read("23:30", "21:10"), read("23:30", "21:10")))
+    }
+
     @Test fun aTimetableIsOnlyCertainWhenTwoReadingsAgree() {
         fun read(found: Boolean, vararg times: String) = org.json.JSONObject().put("found", found).put("times", org.json.JSONArray(times.toList()))
         assertTrue(Doer.agree(read(true, "19:10"), read(true, "1910", "19:58")))

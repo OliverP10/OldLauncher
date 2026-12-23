@@ -1675,8 +1675,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private suspend fun documents(question: String, said: String, page: List<Line>, title: String, been: MutableList<String>, first: Read): Read {
         var r = first
         repeat(DOCUMENTS) {
-            if (r.found) return r
-            val at = r.said.optInt("next") - 1
+            // Only saying that the times are in the document is no answer.
+            val pointsTo = r.lines.firstOrNull()?.takeIf { PageReader.isPdf(page[it].to) && HelperRules.timesSaid(r.said.optString("answer")).isEmpty() }
+            if (r.found && pointsTo == null) return r
+            val at = pointsTo ?: (r.said.optInt("next") - 1)
             val to = page.getOrNull(at)?.to.orEmpty()
             if (!PageReader.isPdf(to) || to in been) return r
             val read = document(question, said, page[at].words, to)
@@ -1694,14 +1696,17 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
      */
     private suspend fun document(question: String, said: String, called: String, address: String): Pair<JSONObject, Boolean>? = coroutineScope {
         val ask = Doer.document(question, said, called, around(), PageReader.pdf(address) ?: return@coroutineScope null)
-        val first = async { host.decide(ask, careful = true) }
+        val first = async { host.decide(ask.copy(models = FIRST)) }
         val second = async { host.decide(ask.copy(models = SECOND)) }
         val (one, two) = first.await() to second.await()
         if (one == null || two == null) return@coroutineScope (one ?: two)?.let { it to false }
+        Log.i(TAG, "Next by the two readings: ${Doer.departures(one)}, ${Doer.departures(two)}")
+        Doer.nextLeaving(one, two)?.let { return@coroutineScope JSONObject(one.toString()).put("answer", it) to true }
         if (Doer.agree(one, two)) return@coroutineScope one to true
         if (Doer.agree(two, one)) return@coroutineScope two to true
         Log.i(TAG, "Two readings of it differ: ${one.optString("why")} / ${two.optString("why")}")
         val third = host.decide(ask.copy(models = THIRD)) ?: return@coroutineScope one to false
+        (Doer.nextLeaving(third, one) ?: Doer.nextLeaving(third, two))?.let { return@coroutineScope JSONObject(third.toString()).put("answer", it) to true }
         if (Doer.agree(third, one)) one to true else if (Doer.agree(third, two)) two to true else one to false
     }
 
@@ -1909,7 +1914,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             pressedOn = null
             val jpeg = if (snapshot.needsPicture && !snapshot.handsOff) eyes.picture() else null
             val screenText = snapshot.text.ifBlank { if (snapshot.hidden) HIDDEN else NOTHING_YET }
-            val move = host.decide(Doer.step(job, "${host.saidLately} ${host.lastSaid}", screenText, snapshot.app, around(), guiding), jpeg, careful = true)?.let(Move::from)
+            val move = host.decide(Doer.step(job, "${host.saidLately} ${host.lastSaid}", screenText, snapshot.app, around(), guiding), jpeg, careful = job.turns == 1 || job.doubted || job.stuck)?.let(Move::from)
             if (move == null) {
                 if (++unanswered < 2) continue
                 return over(job, "Say sorry, that you can't work it out just now, and ask her to try again in a few minutes.", failed = true)
@@ -1960,6 +1965,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             }
             val before = "${move.action} ${move.number} ${move.name} ${move.text}"
             val times = job.tries.tried(before, screenText)
+            job.stuck = times > 1
             if (times > 4) return over(job, "Tell her kindly that you can't get any further with it, what is on the screen now, and that family may be able to help.", failed = true)
             if (times > 2) {
                 job.note("NOT done again: ${move.action} \"${move.name.ifBlank { move.text }}\", as it has been tried twice from this very screen and came to nothing. Choose something else, or cannot.")
@@ -2123,6 +2129,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val SCOUTS = 5
         /** How many documents on one page it goes through. */
         const val DOCUMENTS = 3
+        val FIRST = listOf("gemini-3.1-flash-lite", "gemini-3.5-flash-lite")
         val SECOND = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
         val THIRD = listOf("gemini-3.6-flash", "gemini-4-hydrogen")
         /** How often a page is read before giving up on an answer that can be relied on. */
