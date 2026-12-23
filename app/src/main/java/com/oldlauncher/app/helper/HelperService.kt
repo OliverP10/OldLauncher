@@ -719,6 +719,7 @@ class HelperService : Service(), HelperHost {
         if (now - arrivedAt < ARRIVED_MS) return
         arrivedAt = now
         Log.i(TAG, "$app has something new")
+        tools.arrived = "in $app, at ${android.text.format.DateFormat.format("H:mm", System.currentTimeMillis())}"
         scope.launch {
             while (!ready || toolJobs.isNotEmpty() || audio.speaking || aboutToReply()) delay(100)
             if (!leaving && !finishing) session?.send(LiveProtocol.note(HelperPrompt.arrived(app), reply = false))

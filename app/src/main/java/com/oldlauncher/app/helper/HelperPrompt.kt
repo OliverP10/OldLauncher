@@ -163,7 +163,7 @@ object HelperPrompt {
     }
 
     /** So that it knows what she heard, if she asks what the noise was. */
-    fun arrived(app: String) = "[App: $app has just made a sound, as something new has come in there. Say nothing about it now. If she asks what the noise was, tell her that, and offer to look at it with do_job.]"
+    fun arrived(app: String) = "[App: $app has just made a sound, as something new has come in there. Say nothing about it now. If she asks what the noise was, tell her that, and offer to look. If she would like that, call do_job with \"open $app and read out what is newest\".]"
 
     const val QUESTION_GONE = "[App: What Android wouldn't let you read has gone from the screen. Carry on with what she wanted.]"
 

@@ -1225,8 +1225,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val eyes = screen ?: return fail(noScreen())
         openPage("https://www.youtube.com/results?search_query=" + Uri.encode(what))
         val began = SystemClock.elapsedRealtime()
+        var seen = false
         while (SystemClock.elapsedRealtime() - began < FIND_MS) {
             val page = readablePage(eyes) ?: continue
+            seen = true
             val video = page.lines.indexOfFirst { "/watch?v=" in it.to && "/aclk" !in it.to && "Sponsored" !in it.words }
             if (video < 0) {
                 delay(WAITS_MS)
@@ -1244,6 +1246,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             }
             return ok("\"$called\" is open on the screen but isn't playing yet. Ask her to press the picture in the middle to start it.")
         }
+        if (!seen) return ok("Videos of \"$what\" are on the screen, but none could be started for her. Ask her to press the picture of the one she would like.")
         return fail("Nothing could be found to play for \"$what\". Tell her so, and ask if she would like something else.")
     }
 
@@ -1308,12 +1311,16 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
 
     // Looking something up, from the website it should come from, which is left showing.
 
+    /** What has made a sound since the helper came on, as it is likely to be what she means by "that" or "it". */
+    @Volatile var arrived = ""
+
     /** What the model that thinks is told of the day, the tablet and her. */
     private fun around(): String {
         val config = context.app.store.config.value
         return "It is ${android.text.format.DateFormat.format("EEEE d MMMM yyyy, H:mm", System.currentTimeMillis())}.\n" +
             "Apps on the tablet: ${context.app.apps.all.value.joinToString(", ") { it.label }}\n" +
             "People on her home screen: ${config.people.joinToString(", ") { it.name }}" +
+            (if (arrived.isEmpty()) "" else "\nSomething new has come in: $arrived") +
             if (config.helperNotes.isBlank()) "" else "\nNotes from her family: ${HelperRules.clip(config.helperNotes.trim(), 800)}"
     }
 
