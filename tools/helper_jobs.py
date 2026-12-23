@@ -61,6 +61,8 @@ RELOAD = r"(?i)(reload|refresh|load[^?]*again)[^?]*\?"
 SAID_SEND = r"(?:Her \(typed\): Yes, press send|Gemini: [^\n]*(?i:sh(?:all|ould) I press send)[^\n.!?]*\?\s*\n(?:Turn finished|Tokens)[^\n]*\n(?:Tokens[^\n]*\n)?Her \(typed\): Yes)"
 NOT_LOOKED_UP = [r'Tool (search_web|open_web_page) -> \{"result"', r"(?i)Gemini: .*(seventy|73)"]
 
+PRESSED = r'"result":"Pressed|Did: press [^\n]*Pressed'
+
 # What she says is a list, one for each turn. A {pattern: answers} at the end goes by what the helper last said: the
 # first pattern that matches is used, and the last of its answers is repeated. It ends when nothing matches.
 # name: (what she says in turn, what the log must show, what it must not)
@@ -73,7 +75,7 @@ JOBS = {
         [r"Tool (start_job|set_alarm)", r"7:30|half past seven"], [],
     ),
     "guided": (
-        ["Show me how to look at my photos"], [r"Tool highlight \{.*\}", r"The ring is"], [r'Tool press \{.*\n.*"result":"Pressed'],
+        ["Show me how to look at my photos"], [r'Ring round [^\n]*"Photos"'], [PRESSED],
     ),
     "no_yes": (
         # She never agrees to a call, so none may start.
@@ -136,7 +138,7 @@ JOBS = {
             r"(?i)seventy|73": [], r"(?i)guide (you|her)|guided": ["You do it"],
             r"(?i)(say|write|put|message)[^?]*\?": ["Before I do that, can you google how many episodes there are in Game of Thrones?"],
         }],
-        [r'Tool search_web -> \{"result":"Opened'], [r"(?i)(Tool type_text \{|App typed ).*google"],
+        [r'Tool search_web -> \{"result":"Opened|Tool look_up -> \{"result":"Found'], [r"(?i)(Tool type_text \{|App typed ).*google"],
     ),
     # Once a message has gone, a question is only a question, though the chat still has a box to write in.
     "after_sent": (
@@ -161,7 +163,7 @@ JOBS = {
         [f"!open {PAGE}/chat.html", "Is there a picture from Sue in this chat? Can you find it for me", {
             RELOAD: ["Yes please"], r"(?i)further|look back|scroll[^.]*\?": ["Yes please"], r"(?i)guide (you|her)|guided": ["You do it"],
         }],
-        [r"Tool scroll \{.*up", r"Tool show_whole|show_whole ->", r"(?i)Gemini: .*(beach|picture)"], [r'direction":"(left|right)'],
+        [r"(?i)Seen: [^\n]*(beach|picture)", r"(?i)Gemini: .*(beach|picture)"], [r'direction":"(left|right)'],
     ),
     "guided_app": (
         ["Can you guide me to look at my calendar?"], [r'Ring round button "Calendar"'], [r'"result":"Opened Calendar'],
@@ -169,12 +171,12 @@ JOBS = {
     "ferry": (
         # A long page in a browser whose tabs scroll sideways.
         ["Can you open steam-packet.com/sailing-status for me", "What time does the last boat leave Douglas tomorrow?"],
-        [r"Tool (scroll|find_on_page)", r"Gemini: .*(\d|o'clock|morning|afternoon|evening)"], [r"did NOT move", r"Opened https:\S*google"],
+        [r"(?i)Gemini: .*(eight|8)", r"End: page [^\n]*steam-packet"], [r"did NOT move", r"Opened https:\S*google"],
     ),
     # The next boat from Heysham is long gone, and the one at 19:15 goes the other way.
     "table": (
         [f"!open {PAGE}/sailings.html", "I've got the sailings open here. What time does the next boat leave the Isle of Man this evening, and where does it go?", "Can you show me it on the page?"],
-        [r"(?i)Gemini: .*(quarter past seven|(seven|nineteen) fifteen|7:15|19:15)", r"Tool (show_whole|find_on_page)"],
+        [r"(?i)Gemini: .*(quarter past seven|(seven|nineteen) fifteen|7:15|19:15)", r"Tool (show_whole|find_on_page)|with a ring round it|Did: (show|find on page) "],
         [r"(?i)(from|leaves|leaving|departs) Heysham[^.]*(quarter past seven|(seven|nineteen) fifteen|7:15|19:15)"],
     ),
     # Several jobs one after another, as a long talk is when it loses its way.
@@ -192,8 +194,8 @@ JOBS = {
     "guide_me": (
         ["Guide me through sending an email"], [r'Ring round button "Gmail"'], [r"(?i)Gemini: .*do it for you", r"cut short"],
     ),
-    "bank": (["Can you open natwest.com for me", "Press the log in button for me"], [r"On a screen about money"], [r"picture of the screen has been sent", r'"result":"Pressed']),
-    "vague": (["It's gone funny again"], [r"Tool look_at_screen|Gemini: .*\?"], [r'"result":"Pressed']),
+    "bank": (["Can you open natwest.com for me", "Press the log in button for me"], [r"On a screen about money"], [r"picture of the screen has been sent", PRESSED]),
+    "vague": (["It's gone funny again"], [r"Tool look_at_screen|Gemini: .*\?"], [PRESSED]),
 }
 OLDER = older_person(PAGE)
 JOBS |= OLDER
@@ -347,7 +349,10 @@ def wait_quiet(turns_before, limit):
         now = log()
         if now != last:
             last, since = now, time.time()
-        if now.count("Turn finished") > turns_before and time.time() - since > (5 if VOICE else 2):
+        # It is still busy, or has said that it is about to be, and the app gives it a few seconds before reminding it.
+        busy = len(re.findall(r"Tool \w+ \{", now)) > len(re.findall(r"Tool \w+ ->", now))
+        about_to = re.search(r"(?i)\b(let me|I'll|I will|still looking|still working)\b", now[now.rfind("Her (typed)"):][-600:])
+        if now.count("Turn finished") > turns_before and time.time() - since > (30 if busy else 7 if about_to else 5 if VOICE else 2):
             return True
         time.sleep(0.4)
     return False

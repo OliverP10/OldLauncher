@@ -191,7 +191,7 @@ class HelperSafetyTest {
     @Test fun readsTheThinkersAnswer() {
         assertEquals("Press 4.", HelperThinker.answerIn("""{"candidates":[{"content":{"parts":[{"text":"hmm","thought":true},{"text":"Press 4."}]}}]}"""))
         assertNull(HelperThinker.answerIn("""{"candidates":[]}"""))
-        val parts = JSONObject(HelperThinker.body("What next?", byteArrayOf(1))).getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+        val parts = JSONObject(HelperThinker.body("What next?", byteArrayOf(1), "")).getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
         assertEquals("What next?", parts.getJSONObject(0).getString("text"))
         assertEquals("image/jpeg", parts.getJSONObject(1).getJSONObject("inlineData").getString("mimeType"))
     }

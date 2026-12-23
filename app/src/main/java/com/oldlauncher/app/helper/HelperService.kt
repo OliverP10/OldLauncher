@@ -887,9 +887,6 @@ class HelperService : Service(), HelperHost {
         return false
     }
 
-    override suspend fun think(question: String, jpeg: ByteArray?, plan: Boolean): String? =
-        if (plan) thinker?.plan(question) else thinker?.nextStep(question, jpeg)
-
     override suspend fun decide(ask: Ask, jpeg: ByteArray?, careful: Boolean): JSONObject? = thinker?.decide(ask, jpeg, careful)
 
     override fun trouble(what: Trouble, during: String?) = app.store.noteTrouble(what, during, System.currentTimeMillis())
@@ -975,7 +972,6 @@ class HelperService : Service(), HelperHost {
         if (Helper.service === this) Helper.service = null
         if (everReady) offTone()
         scope.cancel()
-        tools.close()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -1050,9 +1046,9 @@ class HelperService : Service(), HelperHost {
         /** The longest it is waited for to start answering before being told something else. */
         const val REPLY_WAIT_MS = 5000L
         const val TAG = "Helper"
-        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "do_step_for_her", "set_alarm", "set_timer", "add_to_calendar", "play", "do_job", "look_up")
+        val ONCE_AT_A_TIME = setOf("press", "type_text", "go_back", "contact_person", "press_enter", "press_place", "write_message", "set_alarm", "set_timer", "add_to_calendar", "play", "do_job", "look_up")
         /** Nothing is opened, pressed or pointed at until she has said whether she wants it done or to be guided. */
-        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "start_job", "write_text", "write_message", "do_step_for_her", "do_job", "set_alarm")
+        val WAITS_FOR_HER = setOf("press", "press_place", "press_enter", "type_text", "highlight", "open_app", "write_text", "write_message", "do_job", "set_alarm")
         const val WORDS_TRIES = 8
         const val SCREEN_CHECK_MS = 300L
         const val CHANNEL = "helper"

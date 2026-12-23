@@ -56,9 +56,6 @@ interface HelperHost {
     /** What the helper itself had been saying when she last started to speak. */
     val lastAsked: String
 
-    /** Asks a slower model that reasons better. Null if it couldn't answer. */
-    suspend fun think(question: String, jpeg: ByteArray?, plan: Boolean = false): String?
-
     /** Has it decide something, answering in the shape asked for. Null if it couldn't. */
     suspend fun decide(ask: Ask, jpeg: ByteArray? = null, careful: Boolean = false): JSONObject?
 
@@ -122,8 +119,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     fun declarations(canSee: Boolean, forWay: Boolean? = way): JSONArray {
         if (canSee) return talking()
         val all = allDeclarations(canSee)
-        val not = if (forWay == true) PRESSES else setOf("do_step_for_her")
-        return JSONArray((0 until all.length()).map(all::getJSONObject).filter { it.getString("name") !in not })
+        return if (forWay != true) all else JSONArray((0 until all.length()).map(all::getJSONObject).filter { it.getString("name") !in PRESSES })
     }
 
     /**
@@ -153,12 +149,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
 
     private fun allDeclarations(canSee: Boolean): JSONArray = JSONArray().apply {
         val agreed = Param("she_agreed", "BOOLEAN", "True only once you have asked her about exactly this and she has said yes. This is checked against what she said.", required = false)
-        val leaveEmpty = Param("leave_empty", "BOOLEAN", "True only if she has said she wants to leave the empty text box empty.", required = false)
-        val named = Param("name", "STRING", "Its words, exactly as look_at_screen listed them, such as \"Gmail\". This checks you have the right number.")
         if (canSee) {
-            put(LiveProtocol.function("look_at_screen", "Lists what is on the screen now, numbered, with where each thing is.",
-                listOf(Param("picture", "BOOLEAN", "Also send a picture of the screen. Use when the list isn't enough.", required = false))))
-            put(LiveProtocol.function("write_message", "Writes an email, a WhatsApp or a text message from start to finish. The app goes through every stage itself: it does them for her or, when she is being guided, puts the ring on each thing in turn. Each answer tells you what to ask or say. Call it as soon as she wants to write to someone, whatever is on the screen, and again whenever she gives you more of the words, changes them, wants them deleted, agrees to send it, or says she has done something. No need for start_job, look_at_screen or highlight.",
+            put(LiveProtocol.function("write_message", "Writes an email, a WhatsApp or a text message from start to finish. The app goes through every stage itself: it does them for her or, when she is being guided, puts the ring on each thing in turn. Each answer tells you what to ask or say. Call it as soon as she wants to write to someone, whatever is on the screen, and again whenever she gives you more of the words, changes them, wants them deleted, agrees to send it, or says she has done something.",
                 listOf(Param("kind", "STRING", "What it is. A chat already open on the screen counts as whatsapp.", choices = listOf("email", "whatsapp", "text")),
                     Param("way", "STRING", "What she chose, if she has said.", required = false, choices = listOf("guide_her", "do_it_for_her")),
                     Param("to", "STRING", "Who it is to: the name, email address or number, if she has said it at any point.", required = false),
@@ -167,44 +159,11 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                     Param("leave", "STRING", "A part she has said she wants left as it is.", required = false, choices = listOf("to", "subject", "message")),
                     Param("clear", "STRING", "A part she wants deleted, or to start again, when she hasn't said what to put instead. It takes the words out of the box. Only for what hasn't been sent yet, never a message already in the chat.", required = false, choices = listOf("subject", "message")),
                     agreed)))
-            put(LiveProtocol.function("set_alarm", "Sets an alarm, such as to wake her or remind her of something. The app does it all. Once she has said how she wants it done and what time, call this straight away. No need for start_job.",
+            put(LiveProtocol.function("set_alarm", "Sets an alarm, such as to wake her or remind her of something. The app does it all. Once she has said how she wants it done and what time, call this straight away.",
                 listOf(Param("time", "STRING", "On the 24 hour clock, such as 07:30. If it could be morning or evening, ask her which."),
                     Param("day", "STRING", "Only if it isn't for the next time that comes round: the day of the week, or every_day. Leave it out for tonight or tomorrow.", required = false, choices = DAYS.keys.toList()),
                     Param("every_week", "BOOLEAN", "True only if she said she wants it every week on that day.", required = false),
                     Param("what_for", "STRING", "What it is for, if she said, in a few words.", required = false))))
-            put(LiveProtocol.function("do_step_for_her", "While she is being guided, does just one step for her because she has asked you to, such as \"can you type that for me?\". Never offer it.",
-                listOf(Param("element", "INTEGER", "Its number from look_at_screen."), named, Param("text", "STRING", "What to type, if it is a text box.", required = false), agreed)))
-            put(LiveProtocol.function("start_job", "Call this at the start of any job except writing a message, once she has said whether she wants to be guided or have it done for her, and again if she changes her mind. When guiding, press and type_text are switched off.",
-                listOf(Param("job", "STRING", "What she wants, in one plain sentence with every detail she has given, such as \"Email Sue to say lunch on Sunday is at one\"."),
-                    Param("finished_when", "STRING", "What the screen will show once it is done, such as \"Gmail says the email was sent\"."),
-                    Param("way", "STRING", "What she chose.", choices = listOf("guide_her", "do_it_for_her")))))
-            put(LiveProtocol.function("finish_job", "Call this when you think the job is done, before telling her so. Returns the screen, to check it against what she wanted. Also call it if she gives up on the job.",
-                listOf(Param("given_up", "BOOLEAN", "True if she no longer wants it.", required = false))))
-            put(LiveProtocol.function("work_out_next_step", "Asks a slower helper that reasons better what to do next. Use it when something hasn't worked twice, when you can't find what you need, or before a job you aren't sure how to do. Takes a few seconds, so say \"Let me think\" first.",
-                listOf(Param("problem", "STRING", "What you are trying to do and what is in the way."))))
-            put(LiveProtocol.function("highlight", "Draws a bright pulsing ring round one thing on screen to show her where to press, with a short caption. You are told when she presses it, and for a text box, what she types.",
-                listOf(Param("element", "INTEGER", "Its number from look_at_screen."), named, Param("caption", "STRING", "A few words, such as \"Press here\"."), leaveEmpty)))
-            put(LiveProtocol.function("clear_highlight", "Removes the ring."))
-            put(LiveProtocol.function("press", "Presses something on screen for her. Returns what the screen shows afterwards, and says so if nothing changed.",
-                listOf(Param("element", "INTEGER", "Its number from look_at_screen."), named, agreed, leaveEmpty,
-                    Param("hold", "BOOLEAN", "True to press and hold, which opens a menu in some apps.", required = false))))
-            put(LiveProtocol.function("press_place", "Presses a place in the last picture of the screen, for games, maps and other screens the list can't read. Use press for anything in the list.",
-                listOf(Param("what", "STRING", "What is there, in the words on it if it has any."), Param("across", "INTEGER", "How far across, from 0 at the left to 1000 at the right."),
-                    Param("down", "INTEGER", "How far down, from 0 at the top to 1000 at the bottom."), agreed)))
-            put(LiveProtocol.function("type_text", "Types into a text box, replacing what is in it, then checks that it went in. Returns the screen afterwards.",
-                listOf(Param("element", "INTEGER", "The text box's number from look_at_screen."), named.copy(required = false),
-                    Param("text", "STRING", "What to type."))))
-            put(LiveProtocol.function("press_enter", "Presses the keyboard's Enter, Search or Go key, such as after typing a search. Returns the screen afterwards.", listOf(agreed)))
-            put(LiveProtocol.function("read_in_full", "Returns everything one thing on the screen says, when the list cut it short with …, such as a long message.",
-                listOf(Param("element", "INTEGER", "Its number from look_at_screen."), named)))
-            put(LiveProtocol.function("scroll", "Scrolls the screen, or one list on it, to see more. Returns the screen afterwards.",
-                listOf(Param("direction", "STRING", "Which way to move through the page.", choices = listOf("down", "up", "left", "right")),
-                    Param("element", "INTEGER", "A list's number, to scroll just that.", required = false))))
-            put(LiveProtocol.function("show_whole", "Moves the page just enough for all of one thing, such as a picture or message partly off the edge, to be in sight, with a ring round it for a few seconds. Use it when she asks to see something that is in the list, such as a picture, or the row of a table you are telling her about.",
-                listOf(Param("element", "INTEGER", "Its number from look_at_screen."), named)))
-            put(LiveProtocol.function("find_on_page", "Finds words anywhere on the page or list that is open, even far out of sight, and moves it there with a ring round them for a few seconds. Much quicker than scrolling. Use it to find something, and whenever she says \"show me\".",
-                listOf(Param("words", "STRING", "Words just as the page would put them, and few of them, such as \"19:15\" or \"Opening times\"."))))
-            put(LiveProtocol.function("go_back", "Presses Android's Back button. Returns the screen afterwards."))
         }
         put(LiveProtocol.function("adjust", "Changes the volume, the brightness or the size of the writing, everywhere on the tablet. Use it when she can't hear, can't see, or says it is too loud, bright or small.",
             listOf(Param("what", "STRING", "What to change.", choices = listOf("volume", "brightness", "text_size")),
@@ -244,23 +203,6 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "set_alarm" -> setAlarm(args)
             "add_to_calendar" -> addToCalendar(args)
             "play" -> play(args.optString("what").ifBlank { host.lastSaid })
-            "do_step_for_her" -> run(if (args.optString("text").isEmpty()) "press" else "type_text", args)
-            "start_job" -> Errand.kindOf(args.optString("job")).takeIf { screen != null }?.let { kind ->
-                // Which the app does itself, whatever Gemini calls it.
-                takeOver(kind, args.optString("way"))
-            } ?: run {
-                goal = Goal(HelperRules.clip(args.optString("job"), 300), HelperRules.clip(args.optString("finished_when"), 200))
-                errand = null
-                way = args.getString("way") == "guide_her"
-                checked = false
-                saidDone = false
-                stuck.clear()
-                goal?.let(::plan)
-                ok(if (guiding) "Guiding her: highlight each thing for her to press, one at a time, starting from where she is if that is already the right place, or else from her home screen. She has chosen, so don't ask how she wants it done. Never offer to press or type it for her, nor say you'll open something."
-                else "Doing it for her: press and type each stage where she can see.").also { addScreen(it) }
-            }
-            "finish_job" -> finishJob(args.optBoolean("given_up"))
-            "work_out_next_step" -> workOut(args.getString("problem"))
             "adjust" -> adjust(args.getString("what"), args.getString("way") != "down")
             "read_in_full" -> {
                 val id = which(args) ?: return wrongNumber(args)
@@ -356,7 +298,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "write_text" -> writeText(args.getString("to"), args.getString("message"))
             "contact_person" -> contact(args)
             else -> fail("There is no $name.")
-        }.also(::onlyWhatChanged).also(::addPlan).apply {
+        }.also(::onlyWhatChanged).apply {
             if (guiding && stepAsked && name in HERS_WHEN_GUIDED && !has("error")) {
                 val next = if (errand != null) guideOn() else null
                 put("still_guiding", "That one step is done, as she asked. She is still being guided" + if (next != null) ". $next" else ", so highlight the next thing for her to press.")
@@ -392,38 +334,6 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         result.optString("screen_now").takeIf { it.isNotEmpty() }?.let { result.put("screen_now", told.shortened(app, it)) }
     }
 
-    /** Thinks a longer job through while she is being talked to, so that nobody waits for it. */
-    private val planning = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    /** The helper is closing, so nobody is waiting for a plan. */
-    fun close() = planning.cancel()
-
-    private fun plan(job: Goal) {
-        val apps = context.app.apps.all.value.joinToString(", ") { it.label }
-        val said = host.saidLately
-        val guided = guiding
-        planning.launch {
-            val front = screen?.let { withContext(Dispatchers.Main) { it.read() } }
-            val plan = host.think(
-                "Job: ${job.wanted}\nFinished when: ${job.finishedWhen}\nShe said: ${HelperRules.clip(said, 600)}\n" +
-                    (if (guided) "She presses everything herself, and the helper points at it.\n" else "The helper presses things for her.\n") +
-                    "Apps on the tablet: $apps\nOn the screen now (${front?.app ?: "can't be seen"}):\n${front?.text.orEmpty()}",
-                null, plan = true,
-            ) ?: return@launch
-            // She may have gone on to something else by now.
-            if (goal === job) goal = job.copy(plan = HelperRules.clip(plan, 900))
-            Log.i(TAG, "Plan: ${HelperRules.clip(plan, 300)}")
-        }
-    }
-
-    private fun addPlan(result: JSONObject) {
-        val job = goal ?: return
-        val plan = job.plan ?: return
-        if (job.planGiven) return
-        goal = job.copy(planGiven = true)
-        result.put("plan", "Thought through more carefully, for you to follow a step at a time and never read out. Go by the screen where it is different:\n$plan")
-    }
-
     private fun picksNumber(label: String) =
         HelperRules.onlyPicksNumber(label) && screen?.frontPackage().let { it != null && it == Telephony.Sms.getDefaultSmsPackage(context) }
 
@@ -433,19 +343,6 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "$NO_YES to pressing $what, which may not be possible to undo. If she hasn't asked for this herself, leave it, and don't ask her about it. Otherwise tell her what it will do, ask " +
                 (if (label.isBlank()) "whether to press it" else "\"Shall I press ${HelperRules.clip(label, 40)}?\"") +
                 ", and wait for her answer. Then try again with she_agreed true. If that still doesn't work, highlight it for her to press herself.",
-        )
-    }
-
-    private suspend fun finishJob(givenUp: Boolean): JSONObject {
-        val job = goal ?: return look(false).put("check", "Say nothing if you have already told her how it went.")
-        if (givenUp) {
-            host.trouble(Trouble.GIVEN_UP)
-            forgetJob()
-            return ok("Job dropped. Ask if there's anything else.")
-        }
-        checked = true
-        return look(false).put("she_wanted", job.wanted).put("finished_when", job.finishedWhen).put(
-            "check", "Only tell her it's done if the screen, or an earlier answer, shows that it is, with every detail right. Then say so once, in one short sentence, and add \"Anything else I can help with?\". If you have already said so, say nothing. If it isn't done, say what is left and carry on.",
         )
     }
 
@@ -476,26 +373,6 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         checked = false
         stuck.clear()
         steps.clear()
-    }
-
-    private suspend fun workOut(problem: String): JSONObject {
-        val eyes = screen
-        val snapshot = eyes?.let { settled(it) }
-        val jpeg = if (snapshot != null && !snapshot.handsOff) eyes.picture() else null
-        host.trouble(Trouble.STUCK)
-        val advice = host.think(
-            buildString {
-                goal?.let { appendLine("Job: ${it.wanted}\nFinished when: ${it.finishedWhen}") }
-                appendLine("She last said: ${HelperRules.clip(host.lastSaid, 300)}")
-                appendLine("The helper says: ${HelperRules.clip(problem, 400)}")
-                appendLine(if (guiding) "She presses everything herself, and the helper points at it." else "The helper presses things for her.")
-                if (steps.isNotEmpty()) appendLine("Done so far:\n" + steps.joinToString("\n") { "- $it" })
-                appendLine("Apps on the tablet: " + context.app.apps.all.value.joinToString(", ") { it.label })
-                appendLine("On the screen (${snapshot?.app ?: "can't be seen"}):\n${snapshot?.text.orEmpty()}")
-            },
-            jpeg,
-        ) ?: return fail("No advice came back. Try another way yourself, or ask her one question.")
-        return ok("Advice, to use if it makes sense: ${HelperRules.clip(advice, 600)}")
     }
 
     /** Louder, brighter or bigger, by enough to notice. */
@@ -1343,11 +1220,18 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             // Pressed rather than opened, as browsers only start the sound of what has been pressed.
             eyes.followLine(page, video)
             // Once it starts, it takes the sound and the helper goes, so this is as far as it gets.
-            delay(PLAYS_MS)
+            repeat(PLAYS_TRIES) {
+                delay(SETTLE_MS)
+                if (isPlaying()) return ok("\"$called\" is playing now. Say no more than \"There you are\", then call stop_helper, so that she can listen.")
+            }
             return ok("\"$called\" is open on the screen but isn't playing yet. Ask her to press the picture in the middle to start it.")
         }
         return fail("Nothing could be found to play for \"$what\". Tell her so, and ask if she would like something else.")
     }
+
+    /** Whether anything but the helper's own voice is making a sound. */
+    private fun isPlaying(): Boolean = context.getSystemService(android.media.AudioManager::class.java)?.activePlaybackConfigurations.orEmpty()
+        .any { it.audioAttributes.usage == android.media.AudioAttributes.USAGE_MEDIA && it.audioAttributes.contentType != android.media.AudioAttributes.CONTENT_TYPE_SPEECH }
 
     /** The calendar's own page for something new, with it all filled in, and then its Save button. */
     private suspend fun addToCalendar(args: JSONObject): JSONObject {
@@ -1422,6 +1306,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val began = SystemClock.elapsedRealtime()
         var missed = 0
         var searches = 0
+        /** The address of the page that is there until the next one comes. */
+        var leaving = ""
     }
     private var hunt: Hunt? = null
 
@@ -1437,8 +1323,14 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val search = "https://www.google.com/search?hl=en-GB&q=" + Uri.encode(choice?.optString("search")?.ifBlank { null } ?: question)
         val sites = choice?.optJSONArray("sites")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty().filterNot { Doer.isResults(it) || Doer.isFinder(it) }.mapNotNull(::cleanUrl)
         Log.i(TAG, "To look in: ${if (choice?.optBoolean("stay") == true) "the page open, " else ""}$sites, or search")
-        if (here == null || choice?.optBoolean("stay") != true) openPage(thatExist(sites.filter(Doer::isExact)).firstOrNull() ?: search)
-        return follow(Hunt(question.trim(), search).also { hunt = it }, eyes, said)
+        val hunt = Hunt(question.trim(), search).also { hunt = it }
+        if (here == null || choice?.optBoolean("stay") != true) {
+            val to = thatExist(sites.filter(Doer::isExact)).firstOrNull() ?: search
+            // The page of the last thing she asked is there until the new one comes.
+            val before = eyes.lastPage()
+            if (openPage(to).has("result") && !Doer.samePage(before, to)) hunt.leaving = before
+        }
+        return follow(hunt, eyes, said)
     }
 
     /** Goes from page to page until it is found. */
@@ -1451,19 +1343,25 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         while (seen.size < MAX_HOPS && SystemClock.elapsedRealtime() - hunt.began < LOOK_UP_MS) {
             if (SystemClock.elapsedRealtime() - now > WORK_MS) return ok("Not found yet, but there is more to look at. Say only \"I'm still looking\", and call look_up again at once with the same question.")
             // Some take a long time to come.
-            val page = readablePage(eyes) ?: if (++hunt.missed < 3) continue else break
+            val page = readablePage(eyes, hunt.leaving) ?: if (++hunt.missed < 3) continue else break
+            hunt.leaving = ""
             val site = page.address.removePrefix("https://").removePrefix("www.").substringBefore('/')
             // Nothing came of what was pressed, so it isn't tried again.
             val new = seen.add("${page.address} ${page.lines.hashCode()}") && seen.count { it.startsWith("${page.address} ") } <= 3
             /** Whether more of the page has come since it was read. */
-            suspend fun stillComing() = eyes.wholePage()?.let { it.address == page.address && it.lines.size > page.lines.size * 5 / 4 + 4 } == true
+            suspend fun stillComing(): Boolean {
+                if (seen.count { it.startsWith("${page.address} ") } == 1) delay(WAITS_MS)
+                return eyes.wholePage()?.let { it.address == page.address && it.lines.size > page.lines.size * 6 / 5 + 3 } == true
+            }
             var went = false
+            /** What is there until the next page comes would only be read again, and the same link followed again. */
+            suspend fun goTo(address: String) = openPage(address).has("result").also { if (it && !Doer.samePage(address, page.address)) hunt.leaving = page.address }
             if (new && Doer.isResults(page.address)) {
                 val pick = host.decide(Doer.pick(question, PageText.results(page.lines), around(), been))
                 Log.i(TAG, "From the search: ${pick?.optString("why")}")
                 val link = page.lines.getOrNull((pick?.optInt("link") ?: 0) - 1)
                 if (link == null && stillComing()) went = true
-                if (link != null) went = if (link.to.startsWith("http")) openPage(link.to).has("result") else eyes.followLine(page, pick!!.optInt("link") - 1).also { delay(PAGE_MS) }
+                if (link != null) went = if (link.to.startsWith("http")) goTo(link.to) else eyes.followLine(page, pick!!.optInt("link") - 1).also { delay(PAGE_MS) }
             } else if (new) {
                 val ask = Doer.read(question, said, PageText.numbered(page.lines), page.title, around(), been)
                 fun lines(read: JSONObject) = read.optJSONArray("lines")?.let { a -> List(a.length()) { a.optInt(it) - 1 } }.orEmpty().filter { it in page.lines.indices }
@@ -1479,7 +1377,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 Log.i(TAG, "Read ${page.address}: ${read.optString("why")}")
                 if (read.optBoolean("found")) {
                     val shown = lines(read).firstOrNull()?.let { eyes.showLine(page, it) } == true
-                    if (!sure) return ok("The page with it on is open on the screen, from $site, but it couldn't be read with certainty. Tell her it's there for her to look at, and don't say any times.")
+                    if (!sure) return ok("The page with it on is open on the screen, from $site, but it couldn't be read with certainty. Tell her it's there for her to look at, and don't say any times, prices or numbers.")
                     noteStep("Looked up \"$question\" on $site: ${read.optString("answer")}")
                     return ok("Found, on $site. Tell her this, in these words, and nothing you know yourself: \"${read.optString("answer")}\"" +
                         (if (shown) " It is on the screen with a ring round it, if she would like to see." else " The page is on the screen."))
@@ -1490,25 +1388,25 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 val box = read.optInt("box") - 1
                 if (!read.optBoolean("elsewhere")) {
                     val to = page.lines.getOrNull(next)?.to.orEmpty()
-                    if (next in page.lines.indices) went = if (to.startsWith("http") && !Doer.isResults(to)) openPage(to).has("result") else eyes.followLine(page, next).also { delay(PAGE_MS) }
+                    if (next in page.lines.indices) went = if (to.startsWith("http") && !Doer.isResults(to)) goTo(to) else eyes.followLine(page, next).also { delay(PAGE_MS) }
                     else if (box in page.lines.indices && read.optString("type").isNotBlank()) went = eyes.typeInPage(page, box, read.optString("type")).also { delay(PAGE_MS) }
                 }
             }
             if (went) continue
             // Nowhere to go from here, so the web is searched for a better one, once.
             if (hunt.searches++ >= MAX_SEARCHES) break
-            openPage(hunt.search)
+            goTo(hunt.search)
         }
         return fail("It wasn't found, after looking on ${been.joinToString(", ").ifEmpty { "the web" }}. Tell her so kindly in one sentence, never guess it, and offer to look for it another way.")
     }
 
     /** The page in front once it has loaded, with any message about cookies sent away. */
-    private suspend fun readablePage(eyes: ScreenHelper): WebPage? {
+    private suspend fun readablePage(eyes: ScreenHelper, leaving: String = ""): WebPage? {
         var page: WebPage? = null
         val giveUp = SystemClock.elapsedRealtime() + PAGE_LOADS_MS
         while (SystemClock.elapsedRealtime() < giveUp) {
             settled(eyes)
-            page = eyes.wholePage()
+            page = eyes.wholePage()?.takeIf { leaving.isEmpty() || it.address != leaving }
             val now = page
             if (now != null) {
                 Doer.refusesCookies(now.lines.map { if (it.link) it.words else "" })?.let { no ->
@@ -1554,13 +1452,13 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             "do_it_for_her" -> way = false
         }
         val now = doing
-        val job = if (now != null && !now.over && now.paused) now.also { it.paused = false }
+        val job = if (now != null && !now.over && now.paused && host.lastSaid == now.saidWhenPaused) now.also { it.paused = false }
         else if (now != null && !now.over && now.asked != null) now.also {
             it.note("She was asked \"${it.asked}\" and said \"${host.lastSaid.ifBlank { request }}\"" + if (request.isBlank() || request.equals(host.lastSaid, ignoreCase = true)) "" else " ($request)")
             it.asked = null
         } else DoerJob(HelperRules.clip(request, 400)).also {
             // What was done before may be what "it" or "that one" is about.
-            now?.takeIf { old -> old.over }?.steps?.lastOrNull()?.let { last -> it.note("Before this, for \"${now.wanted}\": $last") }
+            now?.takeIf { old -> old.over || old.paused }?.steps?.lastOrNull()?.let { last -> it.note("Before this, for \"${now.wanted}\": $last") }
             doing = it
         }
         checked = false
@@ -1576,6 +1474,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             if (job.turns++ >= MAX_MOVES) return over(job, "Tell her kindly that you haven't managed it, what is on the screen now, and that family may be able to help.", failed = true)
             if (job.turns > 1 && !guiding && SystemClock.elapsedRealtime() - began > WORK_MS) {
                 job.paused = true
+                job.saidWhenPaused = host.lastSaid
                 return ok("Not finished yet, but it is getting there: the last step was \"${HelperRules.clip(job.steps.lastOrNull().orEmpty(), 120)}\". Say only \"I'm still working on it\", and call do_job again at once with the same request.")
             }
             val snapshot = settled(eyes)
@@ -1634,6 +1533,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 return ok("Ask her this, once, and wait: \"$ask\" Then call do_job with what she answers.")
             }
             val came = result.optString("error").ifEmpty { result.optString("result") }
+            Log.i(TAG, "Did: ${move.action.replace('_', ' ')} \"${move.name.ifBlank { move.text }}\" -> ${HelperRules.clip(came.replace('\n', ' '), 160)}")
             job.note("${move.action.replace('_', ' ')} ${listOf(move.name, move.text).filter { it.isNotBlank() }.joinToString(" ") { "\"${HelperRules.clip(it, 120)}\"" }}: $came${result.optJSONArray("people")?.let { " $it" }.orEmpty()}${result.optString("text").takeIf { it.isNotEmpty() }?.let { " $it" }.orEmpty()}")
             // Its question about cookies, which can be far down the page, is one less thing to work out.
             if (tool == "open_web_page" && !guiding && !result.has("error")) readablePage(eyes)
@@ -1760,7 +1660,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val WORK_MS = 25_000L
         const val WAITS_MS = 2500L
         const val FIND_MS = 30_000L
-        const val PLAYS_MS = 9000L
+        const val PLAYS_TRIES = 7
         /** What does something, rather than only looking or opening. */
         val CHANGES = setOf("press", "hold", "type", "press_enter")
         val LOOKS_UP = setOf("look_up", "search_web", "open_web_page", "open_app")

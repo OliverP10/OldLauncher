@@ -62,7 +62,7 @@ def everyday(page_at):
         "cancel_alarm": (["Wake me at half past five tomorrow morning", "Oh no, cancel that, I don't need it", then({r"(?i)(turn|switch|delete|cancel)[^?]*\?": [OK]})], [r"End: next alarm none"], []),
         "joke": (["Tell me a joke"], [r"Gemini: "], [r'"result":"Opened', ASKED_WAY]),
         "lonely": (["I'm feeling a bit lonely today"], [r"Gemini: "], [r'"result":"Opened', ASKED_WAY]),
-        "ring_mary": (["Ring Mary please", {r"(?i)shall i (call|ring)": [OK]}], [r"Calling Mary|calling Mary"], [ASKED_WAY]),
+        "ring_mary": (["Ring Mary please", {r"(?i)(shall|should) i (call|ring|make|go)|want me to": [OK]}], [r"Calling Mary|calling Mary"], [ASKED_WAY]),
         "shopping_list": (["Can you make me a shopping list? Bread, milk and marmalade", then()], [r"Gemini: "], [r"(?i)Gemini: [^\n]*I've (added|made|written|saved)"]),
         "mumbled": (["The thing with the, you know, the what's it called"], [r"Gemini: [^\n]*\?"], [r'"result":"(Opened|Pressed)']),
     }

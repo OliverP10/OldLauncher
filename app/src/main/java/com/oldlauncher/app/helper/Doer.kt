@@ -24,6 +24,8 @@ class DoerJob(val wanted: String) {
     val tries = StuckWatch()
     /** It has already looked twice before saying that something isn't there. */
     var doubted = false
+    /** Anything she has said since it paused is likely to be about something else. */
+    var saidWhenPaused = ""
     /** It stopped only to let her know that it is still going. */
     var paused = false
 
@@ -197,10 +199,31 @@ object Doer {
         PICK_ROLE, "She asked: $question\n$around\n" + (if (been.isEmpty()) "" else "Already been to: ${been.joinToString()}\n") + "The links:\n$links", PICK,
     )
 
-    /** The times of day in [answer] that are nowhere in the [lines] it is said to come from. */
-    fun notBorneOut(answer: String, lines: List<String>): List<String> {
+    /** The times of day, telephone numbers and prices in [answer] that are nowhere in the [lines] it is said to come from. */
+    fun notBorneOut(answer: String, lines: List<String>): List<String> = timesNotIn(answer, lines) + numbersNotIn(answer, lines) + pricesNotIn(answer, lines)
+
+    /** The end of it is enough, as it may be written with the country's code in one place and without in the other. */
+    private fun numbersNotIn(answer: String, lines: List<String>): List<String> {
+        val there = lines.map { it.filter(Char::isDigit) }
+        return PHONE.findAll(answer).map { it.value.trim() }.filter { n -> n.count(Char::isDigit) in 5..15 }
+            .filter { n -> n.filter(Char::isDigit).takeLast(9).trimStart('0').let { end -> there.none { end in it } } }.toList()
+    }
+
+    private fun pricesNotIn(answer: String, lines: List<String>): List<String> {
+        val there = lines.joinToString(" ").replace(",", "")
+        return PRICE.findAll(answer.replace(",", "")).map { it.groupValues[1] }.filter { price ->
+            // Often written in two parts, with the pence small.
+            val (pounds, pence) = price.substringBefore('.') to price.substringAfter('.', "").takeIf { it != "00" }.orEmpty()
+            !Regex("""(?<![\d.])$pounds${if (pence.isEmpty()) "(?!\\d)" else """[. |]*$pence(?!\d)"""}""").containsMatchIn(there)
+        }.map { "£$it" }.toList()
+    }
+
+    private val PHONE = Regex("""(?<![\d.£,])\+?\d[\d ()-]{3,}\d(?![\d.,]*\d)""")
+    private val PRICE = Regex("""£ ?(\d+(?:\.\d\d)?)""")
+
+    private fun timesNotIn(answer: String, lines: List<String>): List<String> {
         val there = lines.flatMap { HelperRules.timesSaid(it) }.toSet()
-        return HelperRules.timesSaid(answer).filter { it !in there }.map { (if (it < 60) 12 else it / 60).toString() + ":" + (it % 60).toString().padStart(2, '0') }
+        return HelperRules.timesSaid(PRICE.replace(answer, " ")).filter { it !in there }.map { (if (it < 60) 12 else it / 60).toString() + ":" + (it % 60).toString().padStart(2, '0') }
     }
 
     fun again(ask: Ask, wrong: List<String>) = ask.copy(question = ask.question + "\nAn answer to this has already been turned down, as it said ${wrong.joinToString(" and ")}, which isn't on the lines it gave. Look at those lines again. Give the number of every line you use, and leave out any time that isn't what she asked for.")
@@ -215,6 +238,11 @@ object Doer {
 
     /** Whether [address] is a page of search results, rather than anybody's own. */
     fun isResults(address: String): Boolean = Regex("""^(https?://)?(www\.)?(google\.[a-z.]+/(search|url)|bing\.com/search|duckduckgo\.com)""").containsMatchIn(address.lowercase())
+
+    fun samePage(one: String, other: String): Boolean {
+        fun plain(address: String) = address.lowercase().removePrefix("https://").removePrefix("http://").removePrefix("www.").substringBefore('#').trimEnd('/')
+        return plain(one) == plain(other)
+    }
 
     /** Whether it goes to a page about something, or is one of those known to help. The front page of a big site is a longer way round than a search. */
     fun isExact(address: String) = Regex("""^(https?://)?[^/]+/[^/?#].*""").containsMatchIn(address) || KNOWN.contains(address.trimEnd('/'))

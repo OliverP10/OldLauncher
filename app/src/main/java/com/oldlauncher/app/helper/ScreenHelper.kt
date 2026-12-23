@@ -501,6 +501,9 @@ class ScreenHelper : AccessibilityService() {
     /** The web page in front, if it is one that may hold what she wants to know. */
     fun pageOpen(): String? = site.takeIf { frontPackage() == siteIn && HelperRules.isOwnPage(it) }
 
+    /** The address of the last web page seen, though the browser may no longer be in front. */
+    fun lastPage(): String = site
+
     fun frontPackage(): String? = rootInActiveWindow?.packageName?.toString()
 
     /** Every numbered thing's words, from when the screen was last read. */
