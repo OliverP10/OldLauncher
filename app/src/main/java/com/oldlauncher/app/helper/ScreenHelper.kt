@@ -126,7 +126,7 @@ class ScreenHelper : AccessibilityService() {
     /** Told about every change on screen only while the helper is on, as there can be a great many. */
     private fun watchChanges(on: Boolean) {
         val info = serviceInfo ?: return
-        val every = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        val every = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
         val wanted = if (on) info.eventTypes or every else info.eventTypes and every.inv()
         if (wanted == info.eventTypes) return
         info.eventTypes = wanted
@@ -134,6 +134,7 @@ class ScreenHelper : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return noteArrived(event)
         // Not the helper's own ring and Stop button coming and going.
         if (event.packageName != packageName || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             changedAt = android.os.SystemClock.elapsedRealtime()
@@ -227,6 +228,13 @@ class ScreenHelper : AccessibilityService() {
         // Half typed, it isn't the page being shown.
         if (bar != null && !bar.isFocused) bar.text?.toString()?.let { site = it }
         return site
+    }
+
+    /** Something new has come in, most often with a sound that she may ask about. Only which app it is goes any further. */
+    private fun noteArrived(event: AccessibilityEvent) {
+        val what = event.parcelableData as? android.app.Notification ?: return
+        if (!Helper.isOn || event.packageName == packageName || what.flags and (android.app.Notification.FLAG_ONGOING_EVENT or android.app.Notification.FLAG_GROUP_SUMMARY) != 0) return
+        Helper.arrived(appName(event.packageName?.toString().orEmpty()))
     }
 
     /** Reads the screen, leaving what [look] last saw as it is. */

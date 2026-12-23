@@ -142,7 +142,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             listOf(Param("minutes", "INTEGER", "How many minutes."), Param("what_for", "STRING", "What it is for, in a word or two.", required = false))))
         put(LiveProtocol.function("play", "Plays music, a song, a singer, a hymn or a video for her, by finding it on YouTube. The app does it all, so never ask whether to guide her. You go once it is playing, so that you don't talk over it: tell her first that you are putting it on, and to press Help again if she needs you.",
             listOf(Param("what", "STRING", "What to look for, such as \"Vera Lynn We'll Meet Again\"."))))
-        put(LiveProtocol.function("add_to_calendar", "Puts something in her calendar, such as an appointment, a visit or a birthday. The app does it all, so never ask whether to guide her, unless she has asked to be shown how: then use do_job. Call it once you know what it is and the day. If it is at a time and she hasn't said when, ask her.",
+        put(LiveProtocol.function("add_to_calendar", "Puts something in her calendar, such as an appointment, a visit or a birthday. Also a shopping list or something to jot down, all of it in what, such as \"Shopping: bread and milk\", on today unless she names a day: tell her that is where it is. The app does it all, so never ask whether to guide her, unless she has asked to be shown how: then use do_job. Call it once you know what it is and the day. If it is at a time and she hasn't said when, ask her.",
             listOf(Param("what", "STRING", "What it is, in a few words, with who or where if she said, such as \"Doctor's\" or \"Lunch with Sue\"."),
                 Param("date", "STRING", "The day it is on, as year-month-day, such as 2026-12-29, worked out from today's date."),
                 Param("time", "STRING", "On the 24 hour clock, such as 14:10. Leave it out if it is for the whole day. Appointments are in the daytime: ten past two is 14:10.", required = false),
@@ -699,6 +699,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
     private var lookedHere: String? = null
 
     private suspend fun openPage(address: String): JSONObject {
+        if (HelperRules.isDownload(address)) return fail("NOT opened: that would put a program or a file on the tablet, not show a page.")
         val from = homeInFront()
         val url = withContext(Dispatchers.IO) { HelperRules.withWww(address) { host -> runCatching { InetAddress.getByName(host) }.isSuccess } }
         withContext(Dispatchers.Main) { openWebPage(context, url) }
@@ -1380,13 +1381,17 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 val ask = Doer.read(question, said, PageText.numbered(page.lines), page.title, around(), been)
                 fun lines(read: JSONObject) = read.optJSONArray("lines")?.let { a -> List(a.length()) { a.optInt(it) - 1 } }.orEmpty().filter { it in page.lines.indices }
                 fun wrong(read: JSONObject) = if (!read.optBoolean("found")) emptyList() else Doer.notBorneOut(read.optString("answer"), lines(read).flatMap { i -> page.lines.subList(maxOf(0, i - 1), minOf(page.lines.size, i + 3)).filter { it === page.lines[i] || it.words.length > 100 } }.map { it.words })
+                val today = java.time.LocalDate.now()
+                val days = Days.of(page.lines, today)
+                fun mixedUp(read: JSONObject) = if (!read.optBoolean("found")) null else Days.mixedUp("$question ${host.lastSaid}", read.optString("answer"), lines(read).mapNotNull { days[it] }, today)
                 var read = host.decide(ask) ?: return fail("The page is open, but couldn't be read through. Tell her it's on the screen, and say sorry that you can't read it out just now.")
                 val wrong = wrong(read)
-                if (wrong.isNotEmpty()) {
-                    Log.i(TAG, "Not borne out by the page, so asked again: ${read.optString("answer")}")
-                    read = host.decide(Doer.again(ask, wrong), careful = true) ?: read
+                val mixed = mixedUp(read)
+                if (wrong.isNotEmpty() || mixed != null) {
+                    Log.i(TAG, "Not borne out by the page, so asked again: ${read.optString("answer")}${mixed?.let { " ($it)" }.orEmpty()}")
+                    read = host.decide(Doer.again(ask, wrong, mixed), careful = true) ?: read
                     // Nothing it has made up, though it may still not have said which line it used.
-                    sure = Doer.notBorneOut(read.optString("answer"), page.lines.map { it.words }).isEmpty()
+                    sure = Doer.notBorneOut(read.optString("answer"), page.lines.map { it.words }).isEmpty() && mixedUp(read) == null
                 }
                 Log.i(TAG, "Read ${page.address}: ${read.optString("why")}")
                 if (read.optBoolean("found")) {
@@ -1485,6 +1490,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val eyes = screen ?: return fail(noScreen())
         val began = SystemClock.elapsedRealtime()
         var unanswered = 0
+        // What was there when something was last pressed, to tell whether what it opens has come up.
+        var pressedOn: String? = null
         while (true) {
             if (job.turns++ >= MAX_MOVES) return over(job, "Tell her kindly that you haven't managed it, what is on the screen now, and that family may be able to help.", failed = true)
             if (job.turns > 1 && !guiding && SystemClock.elapsedRealtime() - began > WORK_MS) {
@@ -1492,7 +1499,18 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 job.saidWhenPaused = host.lastSaid
                 return ok("Not finished yet, but it is getting there: the last step was \"${HelperRules.clip(job.steps.lastOrNull().orEmpty(), 120)}\". Say only \"I'm still working on it\", and call do_job again at once with the same request.")
             }
-            val snapshot = settled(eyes)
+            var snapshot = settled(eyes)
+            // Otherwise it goes by what is still there from before, and reads her an older message as the newest.
+            pressedOn?.let { before ->
+                val latest = SystemClock.elapsedRealtime() + SLOW_PRESS_MS
+                while (HelperRules.sameScreen(snapshot.text, before) && SystemClock.elapsedRealtime() < latest) {
+                    delay(SETTLE_MS / 2)
+                    withContext(Dispatchers.Main) { eyes.lookAfresh() }
+                    snapshot = settled(eyes)
+                }
+                if (HelperRules.sameScreen(snapshot.text, before)) job.note("The screen hasn't changed since that press, so what it opens isn't showing")
+            }
+            pressedOn = null
             val jpeg = if (snapshot.needsPicture && !snapshot.handsOff) eyes.picture() else null
             val screenText = snapshot.text.ifBlank { if (snapshot.hidden) HIDDEN else NOTHING_YET }
             val move = host.decide(Doer.step(job, "${host.saidLately} ${host.lastSaid}", screenText, snapshot.app, around(), guiding), jpeg)?.let(Move::from)
@@ -1506,7 +1524,16 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                     job.asked = move.say
                     return ok("Ask her this, once, and wait: \"${move.say}\" Then call do_job with what she answers.")
                 }
-                "done", "cannot" -> if (!job.doubted && !guiding && HelperRules.saysNotThere(move.say)) {
+                // It says that it has looked all the way when it has only looked once, so the app does the looking.
+                "done", "cannot" -> if (!guiding && HelperRules.saysNotThere(move.say) && moreThatWay != null && job.lookedOn < LOOKS_ON) {
+                    val way = moreThatWay.orEmpty()
+                    job.lookedOn++
+                    run("scroll", JSONObject().put("direction", way))
+                    job.note(if (moreThatWay == null) "Looked as far $way as it goes" else "Looked further $way, as there was more that way")
+                    // Looking isn't getting stuck.
+                    job.turns--
+                    continue
+                } else if (!job.doubted && !guiding && HelperRules.saysNotThere(move.say)) {
                     // Most often it only hasn't come up yet, and she would be told that nobody has written to her.
                     job.doubted = true
                     job.note("Looked again before telling her that, as it may not have finished loading")
@@ -1553,6 +1580,7 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
             val came = result.optString("error").ifEmpty { result.optString("result") }
             Log.i(TAG, "Did: ${move.action.replace('_', ' ')} \"${move.name.ifBlank { move.text }}\" -> ${HelperRules.clip(came.replace('\n', ' '), 160)}")
             job.note("${move.action.replace('_', ' ')} ${listOf(move.name, move.text).filter { it.isNotBlank() }.joinToString(" ") { "\"${HelperRules.clip(it, 120)}\"" }}: $came${result.optJSONArray("people")?.let { " $it" }.orEmpty()}${result.optString("text").takeIf { it.isNotEmpty() }?.let { " $it" }.orEmpty()}")
+            if (move.action == "press" && !guiding && !result.has("error")) pressedOn = snapshot.text
             // Its question about cookies, which can be far down the page, is one less thing to work out.
             if (tool == "open_web_page" && !guiding && !result.has("error")) readablePage(eyes)
             // The ring is on what she is to press, and she takes it from here.
@@ -1698,6 +1726,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         /** The longest she is left without a word while a job is done. */
         const val WORK_MS = 25_000L
         const val WAITS_MS = 2500L
+        const val SLOW_PRESS_MS = 3000L
+        const val LOOKS_ON = 12
         const val FIND_MS = 30_000L
         const val PLAYS_TRIES = 10
         /** What does something, rather than only looking or opening. */

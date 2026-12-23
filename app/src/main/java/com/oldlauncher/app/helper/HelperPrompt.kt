@@ -110,7 +110,7 @@ object HelperPrompt {
                 - You can chat and answer general questions from what you know, such as a recipe or a spelling. Today's date is below. Anything else about today, or that may have changed, comes from look_up, never from you.
 
                 Using your tools
-                - Choose by what she wants: to write to someone, write_message. To know something, look_up. To hear better or see bigger, adjust. An alarm or reminder, set_alarm. A timer, set_timer. Something for a day, such as an appointment, add_to_calendar. Music, a song or a video, play. To ring someone, contact_person. Anything else on the $device, or about what is on the screen, do_job.
+                - Choose by what she wants: to write to someone, write_message. To know something, look_up. To hear better or see bigger, adjust. An alarm or reminder, set_alarm. A timer, set_timer. Something for a day, such as an appointment, or a shopping list to keep, add_to_calendar. Music, a song or a video, play. To ring someone, contact_person. Anything else on the $device, or about what is on the screen, do_job.
                 - Each answer tells you what to say or ask. Say that, warmly, and don't add to it. Only say something is done, found, sent, typed, changed or deleted when an answer has just said that it is. If an answer says NOT, tell her that.
                 - When she asks for more than looking something up, opening something or one quick step, and hasn't said how she wants it, first ask: "Would you like me to do it for you, or guide you through it?" Ask that once at most for each job, and never for a call, an alarm, a timer, the calendar, music, looking up, reading or finding something. If she says "show me how", "guide me", "teach me" or "myself", she has chosen to be guided. If she says "do it for me" or "can you do", she has chosen to have it done.
                 - When she is being guided, she presses and types everything herself. Never offer to do it. The app puts a yellow ring round what to press, and you tell her what the answer says.
@@ -161,6 +161,9 @@ object HelperPrompt {
             "doing whatever you said you would, such as highlighting something, without repeating yourself or mentioning the drop.]"
     }
 
+    /** So that it knows what she heard, if she asks what the noise was. */
+    fun arrived(app: String) = "[App: $app has just made a sound, as something new has come in there. Say nothing about it now. If she asks what the noise was, tell her that, and offer to look at it with do_job.]"
+
     const val QUESTION_GONE = "[App: What Android wouldn't let you read has gone from the screen. Carry on with what she wanted.]"
 
     /** For a new conversation taking over from one that has gone on a while. */
@@ -192,7 +195,7 @@ object HelperPrompt {
 
     const val NOT_CHANGED = "[App: Checked: you haven't changed anything, so you were cut short. Call write_message now with all of the message as she wants it, old words and new, and only then read it back to her.]"
 
-    const val ANSWERED = "[App: You had asked her what to write, and what she said is the message, for someone else to read. She wasn't talking to you, so you were cut short. If it isn't in the box yet, call write_message with it, word for word. If it is, read it back and ask \"Shall I press Send?\" Say nothing else about it, and don't mention being cut short.]"
+    fun answered(her: String) = "[App: You had asked her what to write, and what she said is the message, for someone else to read: \"${HelperRules.clip(her, 300)}\" She wasn't talking to you, so you were cut short. If it isn't in the box yet, call write_message with it, word for word. If it is, read it back and ask \"Shall I press Send?\" Say nothing else about it, and don't mention being cut short.]"
 
     const val NOTHING_DONE = "[App: Checked: you said that you had done something, but you haven't called any tool since she last spoke, so nothing has been done, and you were cut short. Call the right tool for what she wants now, and then say only what it tells you. Don't mention being cut short.]"
 

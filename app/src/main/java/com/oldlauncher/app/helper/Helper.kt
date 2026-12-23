@@ -62,6 +62,9 @@ object Helper {
     /** What she has said she will type in the box called [name], if she has. */
     fun expectedIn(name: String): String? = service?.expectedIn(name)
 
+    /** The app called [app] has something new to show her. */
+    fun arrived(app: String) = service?.arrived(app)
+
     /** She pressed the big Back or Home button. */
     fun navPressed(button: String) = service?.navPressed(button)
 

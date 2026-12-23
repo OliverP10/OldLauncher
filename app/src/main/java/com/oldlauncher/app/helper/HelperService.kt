@@ -403,6 +403,7 @@ class HelperService : Service(), HelperHost {
             }
             LiveEvent.TurnComplete -> {
                 heardHer()
+                if (!muted) checkItIsForHer(over = true)
                 jobOver = turnTools && !leaving && tools.isBetweenJobs
                 if (!garbled && !muted) letGo()
                 Log.i(TAG, "Turn finished")
@@ -709,6 +710,20 @@ class HelperService : Service(), HelperHost {
     /** What should go in the box called [name], "" if it is to be emptied, or null if that isn't known. */
     fun expectedIn(name: String): String? = tools.errand?.let { job -> job.partFor(name)?.let { job.words(it) ?: "".takeIf { _ -> it in job.changed } } }
 
+    private var arrivedAt = 0L
+
+    /** Told between turns, so that it is neither talked over nor set talking by it. */
+    fun arrived(app: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - arrivedAt < ARRIVED_MS) return
+        arrivedAt = now
+        Log.i(TAG, "$app has something new")
+        scope.launch {
+            while (!ready || toolJobs.isNotEmpty() || audio.speaking || aboutToReply()) delay(100)
+            if (!leaving && !finishing) session?.send(LiveProtocol.note(HelperPrompt.arrived(app), reply = false))
+        }
+    }
+
     /** Once she has asked for something, so that pressing Home before that doesn't set it talking. */
     fun navPressed(button: String) {
         noteTouch()
@@ -910,12 +925,15 @@ class HelperService : Service(), HelperHost {
     }
 
     /** What she says when asked what to write is for someone else, so she mustn't be answered as if she had said it to the helper. */
-    private fun checkItIsForHer() {
-        if (answersCut || garbled || leaving || !HelperRules.asksWhatToWrite(lastAsked) || !HelperRules.answersHer(turnWords.toString(), herWords.toString())) return
+    private fun checkItIsForHer(over: Boolean = false) {
+        if (answersCut || garbled || leaving || !HelperRules.asksWhatToWrite(lastAsked)) return
+        // Doing nothing with what she said is as wrong as chatting back, whatever it says instead.
+        val leftOut = !turnTools && toolJobs.isEmpty() && tools.way != true && HelperRules.passesOver(turnWords.toString(), herWords.toString(), over)
+        if (!leftOut && !HelperRules.answersHer(turnWords.toString(), herWords.toString())) return
         Log.i(TAG, "Answered what she wants to write: cut short")
         trouble(Trouble.ANSWERED, tools.errand?.kind?.called)
         answersCut = true
-        cutReplyShort(HelperPrompt.ANSWERED)
+        cutReplyShort(HelperPrompt.answered(herWords.toString().trim()))
     }
     @Volatile private var answersCut = false
 
@@ -1116,6 +1134,7 @@ class HelperService : Service(), HelperHost {
         const val ACTION_STOP = "com.oldlauncher.app.STOP_HELPER"
         const val MAX_RECONNECTS = 3
         const val LOST_MS = 45_000L
+        const val ARRIVED_MS = 20_000L
         const val NO_INTERNET = -1
         const val REMINDER_MS = 60_000L
         const val QUIET_MINUTES = 3

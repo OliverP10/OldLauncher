@@ -348,6 +348,23 @@ object HelperRules {
             """(i'm|i am) (an?|your|only|not) (ai|computer|helper|real|digital|voice|assistant)|not (much|a lot)|i'm not up to|i don't (have|get|feel|eat|sleep))""",
     )
 
+    /**
+     * Whether, asked what to write, she has said it and been given some other reply, such as the answer to what she wants
+     * to ask a friend. [over] is when it has said all it is going to, without having written anything.
+     */
+    fun passesOver(said: String, her: String, over: Boolean): Boolean {
+        if (plain(her).length < 2 || TO_THE_HELPER.containsMatchIn(her.lowercase().replace('\u2019', '\'')) || asksToLookUp(her)) return false
+        if (over) return said.isNotBlank()
+        return said.count { it.isLetter() } >= 25 && !WRITING_IT.containsMatchIn(said.lowercase().replace('\u2019', '\''))
+    }
+
+    /** What she would only say to the helper itself: that she is thinking, has changed her mind, or wants its advice. */
+    private val TO_THE_HELPER = Regex(
+        """^(um+|er+|oh|well|no|yes|hm+|now|let me (think|see)|hello)[ ,.]*$|^(oh |no )?wait\b|\bwhat do you (think|suggest|reckon)[ ?.]*$|\b(hang on|hold on|just a (minute|moment|sec(ond)?)|let me think|never mind|forget (it|that)|leave it|don't bother|stop|cancel|pardon|say that again|didn't (hear|catch)|""" +
+            """(i )?don't know( what)?|not sure what|can't think|what (should|shall|do|can|could) i (say|put|write)|you (choose|decide|think of (something|one))|(help|can you help) me|any ideas|who('s| is) (it|this|that) (going )?to|(for|to) the helper|i('ve| have) (fallen|had a fall))\b""",
+    )
+    private val WRITING_IT = Regex("""\b(put(ting)?|typ(e|ing|ed)|writ(e|ing|ten)|add(ing)?|pop(ping)?|message|email|text)\b""")
+
     /** Whether all she said was goodbye, which is as likely to be the end of a message when she has been asked for one. */
     fun isFarewell(said: String): Boolean = Regex("""(good ?)?(bye|night)( bye| night)?""").matches(plain(said).replace(polite, " ").replace(Regex(" +"), " ").trim())
 
@@ -582,6 +599,14 @@ object HelperRules {
 
     /** Amounts, account numbers and codes blotted out, for screens about money. */
     fun withoutNumbers(text: String): String = text.replace(Regex("\\d"), "•")
+
+    /** Whether a web address is of a program or a bundle of files, rather than of something to look at. */
+    fun isDownload(address: String): Boolean = Regex("""\.(apk|apks|xapk|aab|exe|msi|dmg|pkg|jar|bat|zip|rar|7z|iso)$""").containsMatchIn(address.lowercase().substringBefore('?').substringBefore('#'))
+
+    /** Whether two readings of the screen show the same things, whatever their numbers, and whichever of them is marked as chosen. */
+    fun sameScreen(one: String, other: String): Boolean = bare(one) == bare(other)
+
+    private fun bare(screen: String) = screen.replace(Regex("""^\[\d+] | \(selected\)""", RegexOption.MULTILINE), "")
 
     /** A name an app's makers gave a button that has no words on it, such as "compose button", or "" if it says nothing. */
     fun nameFromId(id: String?): String {

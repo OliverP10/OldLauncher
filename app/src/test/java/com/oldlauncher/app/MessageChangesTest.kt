@@ -122,6 +122,20 @@ class MessageChangesTest {
         ).forEach { (said, her) -> assertFalse(said, HelperRules.answersHer(said, her)) }
     }
 
+    @Test fun aQuestionForAFriendIsNotForTheHelper() {
+        val her = "How many episodes are there in Game of Thrones?"
+        assertTrue(HelperRules.passesOver("I'll just check that for you. There are", her, false))
+        assertTrue(HelperRules.passesOver("There are seventy-three episodes in total", her, false))
+        assertFalse(HelperRules.passesOver("There are", her, false))
+        assertFalse(HelperRules.passesOver("Lovely, I'll put that in for you now, Nan.", her, false))
+        // It said it would, and didn't.
+        assertTrue(HelperRules.passesOver("Lovely, I'll put that in.", her, true))
+        for (it in listOf("Um", "Hang on a minute", "I don't know what to say", "What should I put?", "Oh never mind", "Pardon?", "Can you google how many episodes there are", "No")) {
+            assertFalse(it, HelperRules.passesOver("Take your time, Nan. There's no hurry at all.", it, true))
+        }
+        for (it in listOf("What do you think of the new curtains?", "Are you coming on Sunday", "I don't like it here", "Yes I'd love to come")) assertTrue(it, HelperRules.passesOver("That sounds lovely, Nan, tell me more.", it, true))
+    }
+
     @Test fun goodbyeCanBeTheMessage() {
         listOf("Goodbye", "Bye bye", "Good night", "Night night", "Bye for now").forEach { assertTrue(it, HelperRules.isFarewell(it)) }
         listOf("Stop", "Turn off", "Stop the helper", "That's all").forEach { assertFalse(it, HelperRules.isFarewell(it)) }

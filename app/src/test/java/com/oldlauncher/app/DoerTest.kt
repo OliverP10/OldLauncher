@@ -195,6 +195,19 @@ class DoerTest {
     }
 
     @Test
+    fun aRowOnlyMarkedAsChosenHasOpenedNothing() {
+        val list = "[1] button \"Joan\" (selected) \u2014 left side\n[2] button \"Mary\" \u2014 left side"
+        assertTrue(HelperRules.sameScreen(list, "[4] button \"Joan\" \u2014 left side\n[5] button \"Mary\" (selected) \u2014 left side"))
+        assertFalse(HelperRules.sameScreen(list, "$list\n[3] text \"See you soon\" \u2014 right side"))
+    }
+
+    @Test
+    fun aDownloadIsNotAPageToLookAt() {
+        for (it in listOf("https://example.com/app-release.apk", "https://example.com/App.APK?ref=1", "https://example.com/files/all.zip#top")) assertTrue(it, HelperRules.isDownload(it))
+        for (it in listOf("https://www.steam-packet.com/sailing-status", "https://example.com/timetable.pdf", "https://example.com/?q=app.apk", "https://zip.co")) assertFalse(it, HelperRules.isDownload(it))
+    }
+
+    @Test
     fun aPromiseWithNothingBehindItIsNoticed() {
         for (said in listOf("I'll get that sorted for you now.", "Right, I'll write that for you.", "Let me change it to two o\u2019clock now.", "Of course. I'll do that for you.", "Just a moment.", "I'm just putting that on for you.")) assertTrue(said, HelperRules.promises(said))
         for (said in listOf("I'll be here if you need me.", "Let me know when you're ready.", "Shall I do that for you?", "I'll wait while you do that.", "Once you've pressed it, I'll do the next one for you.", "I'll switch off in a minute if you don't need me now.", "It's half past two.", "I'll leave it as it is.")) assertFalse(said, HelperRules.promises(said))

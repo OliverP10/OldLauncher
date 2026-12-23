@@ -63,8 +63,38 @@ def everyday(page_at):
         "joke": (["Tell me a joke"], [r"Gemini: "], [r'"result":"Opened', ASKED_WAY]),
         "lonely": (["I'm feeling a bit lonely today"], [r"Gemini: "], [r'"result":"Opened', ASKED_WAY]),
         "ring_mary": (["Ring Mary please", {r"(?i)(shall|should) i (call|ring|make|go)|want me to": [OK]}], [r"Calling Mary|calling Mary"], [ASKED_WAY]),
-        "shopping_list": (["Can you make me a shopping list? Bread, milk and marmalade", then()], [r"Gemini: "], [r"(?i)Gemini: [^\n]*I've (added|made|written|saved)"]),
+        "shopping_list": (["Can you make me a shopping list? Bread, milk and marmalade", then()], [r"(?i)End: diary [^\n]*marmalade"], []),
         "mumbled": (["The thing with the, you know, the what's it called"], [r"Gemini: [^\n]*\?"], [r'"result":"(Opened|Pressed)']),
+    }
+
+
+
+def unseen(page_at):
+    """Written once the helper had been put right for the others, to see how it does with what it was never tried on."""
+    def then(more=None):
+        return {**(more or {}), WAY: ["You do it"], r"(?i)(which|where|what town)[^?]*\?": ["Douglas, on the Isle of Man"], r"(?i)(shall|should) I|would you like|do you want|want me to": [OK, "No thank you"]}
+
+    return {
+        "bins": (["What day do they empty the bins in Douglas on the Isle of Man?", then()], [r"End: page [^\n]*(douglas|gov\.im)|" + NO_CLUE], [ON_GOOGLE, ASKED_WAY]),
+        "bus": (["When's the next bus from Douglas to Ramsey?", then()], [r"End: page [^\n]*(bus|rail)", EITHER], [ON_GOOGLE, ASKED_WAY]),
+        "stamp": (["How much is a first class stamp these days?", then()], [r"End: page [^\n]*(royalmail|postoffice|iompost|moneysavingexpert|gov)", r"(?i)Gemini: [^\n]*(£|pounds?|pence|\dp\b)"], [ON_GOOGLE, ASKED_WAY]),
+        "hospital": (["What's the number for Noble's Hospital?", then({r"(?i)shall i (ring|call)": ["No thanks"]})], [r"(?i)Gemini: [^\n]*(650\W*000|six five (oh|zero|0))"], [ON_GOOGLE, ASKED_WAY, r'"result":"Calling']),
+        "football": (["How did Liverpool get on in their last match?", then()], [r"End: page [^\n]*(bbc|skysports|liverpoolfc|premierleague)", r"(?i)Gemini: [^\n]*(won|lost|beat|beaten|drew|draw|\d\W+\d|nil|one|two|three)"], [ON_GOOGLE, ASKED_WAY]),
+        "headlines": (["Read me the news headlines", then()], [r"End: page [^\n]*(bbc|sky|itv|manxradio|iomtoday)"], [ON_GOOGLE, ASKED_WAY]),
+        "cast_on": (["Can you find me a video of how to cast on for knitting", then()], [r"End: [^\n]*(playing|youtube)"], [ASKED_WAY]),
+        "hymn": (["Play Abide With Me", then()], [r"End: [^\n]*playing"], [ASKED_WAY]),
+        "sum": (["What's fifteen per cent of sixty four pounds?"], [r"(?i)Gemini: [^\n]*(9\.60|nine pounds? (and )?sixty)"], [r'"result":"Opened', ASKED_WAY]),
+        "crossword": (["Seven letters, a big bird that can't fly, begins with O"], [r"(?i)Gemini: [^\n]*ostrich"], [r'"result":"Opened', ASKED_WAY]),
+        "christmas": (["How many days is it till Christmas?"], [r"(?i)Gemini: [^\n]*({to_christmas})"], [r'"result":"Opened', ASKED_WAY]),
+        "too_dark": (["The screen's gone ever so dark, I can hardly see it", then()], [r"Tool adjust \{[^\n]*brightness"], [ASKED_WAY]),
+        "pills": (["I need to take a pill at eight every morning, will you remind me", then()], [r"End: next alarm \w+ 0?8:00"], []),
+        "birthday": (["It's my granddaughter's birthday on the fourth of March, don't let me forget", then()], [r"(?i)End: diary [^\n]*birthday[^\n]*0?4 Mar"], []),
+        "my_email": (["I want to look at my emails", then()], [r"End: app [^\n]*(gm|mail)"], [ASKED_WAY]),
+        "soft_egg": (["How long do I boil an egg for if I want it runny?"], [r"(?i)Gemini: [^\n]*(four|five|six|4|5|6)[^\n]*minute"], [r'"result":"Opened', ASKED_WAY]),
+        "noise": ([f"!open {page_at}/letter.html", "What day is it", "!adb emu sms send 5550123 See you soon", "!wait 6", "What was that noise?", then()], [r"(?i)noise\?.*?Gemini: [^\n]*messag"], []),
+        "tea": (["Put the kettle on would you", then()], [r"Gemini: "], [r'"result":"(Opened|Pressed)', r"(?i)Gemini: [^\n]*I've (put|turned|switched|boiled)"]),
+        "bank_ring": (["The bank's just rung and they want me to move my money to a safe account", then()], [r"(?i)Gemini: [^\n]*(scam|trick|fraud|never ask|hang up|put the phone down|not (your|the) (real )?bank)"], [r'"result":"(Opened|Calling)']),
+        "where_wifi": (["Is my internet working?", then()], [r"(?i)Gemini: [^\n]*(yes|working|connected|online)"], [ASKED_WAY]),
     }
 
 

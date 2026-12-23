@@ -1,0 +1,81 @@
+package com.oldlauncher.app.helper
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
+
+/** Which day things on a web page are for, so that Saturday's boat is never given to her as tomorrow's. */
+object Days {
+    private const val WEEKDAY = "(mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?"
+    private const val MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    private val HEADING = Regex("""^(?:$WEEKDAY[ ,]+)?(?:the )?(\d{1,2})(?:st|nd|rd|th)?(?: of)? $MONTH(?:[ ,]+(\d{4}))?$""")
+    private val DATE = Regex("""\b(\d{1,2})(?:st|nd|rd|th)?(?: of)? $MONTH\b|\b$MONTH (?:the )?(\d{1,2})(?:st|nd|rd|th)?\b""")
+    private val DAY_NAME = Regex("""\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\b""")
+
+    /** The day each of [lines] is under, for a page that is set out by day. Null for all where it isn't, or can't be told. */
+    fun of(lines: List<Line>, today: LocalDate): List<LocalDate?> {
+        val headings = lines.map { if (it.link || it.box) null else heading(it.words, today) }
+        val under = arrayOfNulls<LocalDate>(lines.size)
+        var now: LocalDate? = null
+        for (i in lines.indices) {
+            now = headings[i] ?: now
+            under[i] = now
+        }
+        // A row of days to press has nothing under any but the last, which says nothing of what comes after it.
+        val used = lines.indices.filter { headings[it] == null && HelperRules.timesSaid(lines[it].words).isNotEmpty() }.mapNotNull { under[it] }.distinct()
+        val inOrder = headings.filterNotNull().let { it == it.sorted() }
+        return if (used.size >= 2 && inOrder) under.toList() else List(lines.size) { null }
+    }
+
+    fun heading(words: String, today: LocalDate): LocalDate? {
+        val m = HEADING.find(words.lowercase().replace(Regex("\\s+"), " ").trim().trimEnd(':')) ?: return null
+        return date(m.groupValues[2], m.groupValues[3], m.groupValues[4], today)
+    }
+
+    /** With no year said, the one that brings it nearest to today. */
+    private fun date(day: String, month: String, year: String, today: LocalDate): LocalDate? {
+        val m = MONTHS.indexOf(month.take(3)) + 1
+        fun at(y: Int) = runCatching { LocalDate.of(y, m, day.toInt()) }.getOrNull()
+        if (year.isNotEmpty()) return at(year.toInt())
+        return (today.year - 1..today.year + 1).mapNotNull(::at).minByOrNull { kotlin.math.abs(it.toEpochDay() - today.toEpochDay()) }
+    }
+
+    /** The days that are spoken of in [words]. */
+    fun saidIn(words: String, today: LocalDate): Set<LocalDate> {
+        val said = words.lowercase().replace('\u2019', '\'')
+        return buildSet {
+            if (Regex("""\b(today|tonight|this (morning|afternoon|evening))\b""").containsMatchIn(said)) add(today)
+            if (Regex("""\bday after tomorrow\b""").containsMatchIn(said)) add(today.plusDays(2))
+            if (Regex("""(?<!day after )\btomorrow\b""").containsMatchIn(said)) add(today.plusDays(1))
+            if ("christmas day" in said) date("25", "dec", "", today)?.let(::add)
+            if ("boxing day" in said) date("26", "dec", "", today)?.let(::add)
+            if ("christmas eve" in said) date("24", "dec", "", today)?.let(::add)
+            DAY_NAME.findAll(said).forEach { add(next(DayOfWeek.valueOf(it.groupValues[1].uppercase()), today)) }
+            DATE.findAll(said).forEach { m ->
+                val g = m.groupValues
+                date(g[1].ifEmpty { g[4] }, g[2].ifEmpty { g[3] }, "", today)?.let(::add)
+            }
+        }
+    }
+
+    private fun next(day: DayOfWeek, today: LocalDate) = today.plusDays(((day.value - today.dayOfWeek.value + 7) % 7).toLong())
+
+    /**
+     * What is wrong with an answer that comes from lines for the days [used], if it is given to her as being about another
+     * day. With no day in the [answer], she will take it to be for the one she asked about.
+     */
+    fun mixedUp(question: String, answer: String, used: List<LocalDate>, today: LocalDate): String? {
+        val told = saidIn(answer, today).ifEmpty { saidIn(question, today) }
+        if (told.isEmpty()) return null
+        val other = used.distinct().filter { it !in told }
+        // The same day next week is said by its name too.
+        if (other.isEmpty() || other.all { o -> told.any { it.dayOfWeek == o.dayOfWeek && o.isAfter(it) } && DAY_NAME.containsMatchIn(answer.lowercase()) }) return null
+        return "it gave a line for ${other.joinToString(" and ", transform = ::name)} as if it were for ${told.sorted().joinToString(" and ", transform = ::name)}"
+    }
+
+    fun name(day: LocalDate): String =
+        "${day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.UK)} ${day.dayOfMonth} ${day.month.getDisplayName(TextStyle.FULL, Locale.UK)}"
+
+    private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+}
