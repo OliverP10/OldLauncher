@@ -107,7 +107,7 @@ object PageReader {
             // Otherwise nothing says which day of a row of them the rest of the page is about.
             val chosen = listOfNotNull(tag, tag.parent()).any { it.attr("aria-selected") == "true" || it.attr("aria-current").let { c -> c.isNotEmpty() && c != "false" } || CHOSEN.containsMatchIn(it.className()) }
             val number = to.takeIf { it.startsWith("tel:") }?.removePrefix("tel:")?.takeIf { n -> n.filter(Char::isDigit).takeLast(6) !in words.filter(Char::isDigit) }
-            return if (words.isBlank()) emptyList() else listOf(Piece(Line(words + number?.let { " $it" }.orEmpty() + if (chosen) " (the one showing now)" else "", true, to), tag))
+            return if (words.isBlank()) emptyList() else listOf(Piece(Line(words + number?.let { " $it" }.orEmpty() + if (chosen) " ${Days.SHOWING}" else "", true, to), tag))
         }
         // Words run together on one line are read together, with any links in them after.
         if (tag.children().none { isBlock(it) }) {
@@ -159,6 +159,19 @@ object PageReader {
         return out.toString().replace(SPACES, " ").replace(APART, "$1").replace(" ,", ",").trim()
     }
 
+    /**
+     * The line of [there] that is the same as line [at] of [page], which is the same page read another way, or -1. The same
+     * boat can go at the same time on another day, so it has to be under the same day too. One that is only much like it,
+     * at another time, is what is there when the page hasn't all come yet.
+     */
+    fun sameLine(page: List<Line>, at: Int, there: List<Line>, today: java.time.LocalDate): Int {
+        val day = Days.of(page, today)[at]
+        val days = Days.of(there, today)
+        val byDay = day != null && days.any { it != null }
+        val time = TIME.find(page[at].words)?.value
+        return sameLine(page[at].words, there.mapIndexed { i, line -> if (byDay && days[i] != day || time != null && TIME.findAll(line.words).none { it.value == time }) "" else line.words })
+    }
+
     /** The line of [lines] that says the same as [words], which came from the same page read another way, or -1. */
     fun sameLine(words: String, lines: List<String>): Int {
         fun parts(text: String) = Regex("""[\p{L}\p{N}]+(?:[:.]\d+)?""").findAll(text.lowercase()).map { it.value }.toList()
@@ -172,6 +185,7 @@ object PageReader {
         return if (scored[best] >= ALIKE) best else -1
     }
 
+    private val TIME = Regex("""\b\d{1,2}[:.]\d\d\b""")
     /** The parts of a time, or of a price, are often set out each on its own. */
     private val APART = Regex("""(?<=\d) ?([:.]) ?(?=\d\d\b)|(?<=£) (?=\d)""")
     private val SPACES = Regex("[\\s\\u00a0\\u200b]+")

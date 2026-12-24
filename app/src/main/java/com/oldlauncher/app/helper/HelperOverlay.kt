@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
@@ -328,7 +329,9 @@ private class RingView(
         }
     }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val shade = Paint().apply { color = Color.argb(70, 0, 0, 0) }
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 0, 0, 0) }
+    /** All of the screen but what is inside the ring. */
+    private val dimmed = Path()
     private val labelBack = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = HelperOverlay.RING_COLOUR }
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.BLACK
@@ -356,17 +359,21 @@ private class RingView(
         val box = ringAt(pulse).takeIf { it.width() > 0 && it.height() > 0 } ?: RectF(r)
 
         // Dims everything else a little, so the eye goes to the ring.
-        canvas.save()
-        canvas.clipOutRect(box)
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), shade)
-        canvas.restore()
+        // With the same round corners as the ring, or dark or bright bits show at each of them.
+        val round = 24 * density
+        dimmed.reset()
+        // Set each time, as only some ways of emptying it keep this, and without it the inside is dimmed too.
+        dimmed.fillType = Path.FillType.EVEN_ODD
+        dimmed.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
+        dimmed.addRoundRect(box, round, round, Path.Direction.CW)
+        canvas.drawPath(dimmed, shade)
 
         ring.color = Color.BLACK
         ring.strokeWidth = 12 * density
-        canvas.drawRoundRect(box, 24 * density, 24 * density, ring)
+        canvas.drawRoundRect(box, round, round, ring)
         ring.color = HelperOverlay.RING_COLOUR
         ring.strokeWidth = 8 * density
-        canvas.drawRoundRect(box, 24 * density, 24 * density, ring)
+        canvas.drawRoundRect(box, round, round, ring)
 
         if (caption.isBlank()) return
         val maxWidth = (width * 0.6f).toInt().coerceAtLeast((200 * density).toInt())

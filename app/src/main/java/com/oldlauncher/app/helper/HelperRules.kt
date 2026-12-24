@@ -442,6 +442,16 @@ object HelperRules {
             """|\b(your|the|that|it|this)( \w+){0,2}?('s| is| has| are| have)( now| all| been| just| already)* (set|cancelled|canceled|deleted|sent|saved|removed|turned (on|off|up|down)|switched (on|off))\b(?! (to|up to) (open|close|arrive|leave))""",
     )
 
+    /** Whether she wants something put in front of her, rather than to be told about it or taught how. */
+    fun asksToBeShown(her: String): Boolean = TO_SEE.containsMatchIn(her.lowercase().replace('\u2019', '\''))
+
+    private val TO_SEE = Regex("""\b(show (me|us)|let me (see|look at|have a look at)|(can|could|may) (i|we) (see|look at|have a look at)|(want|like) to (see|look at)|point (it|that|them|to|out)|(i )?(can't|cannot|can not|don't) see (it|that|them|the|any)|where('s| is| are) (it|that|the|they)|scroll|take me to)\b(?! (how|what to)\b)""")
+
+    /** Whether it says that something is there to be seen. It can't see the screen, so it only knows that when it has been told. */
+    fun saysOnScreen(said: String): Boolean = sentences(said).any { ON_SCREEN.containsMatchIn(it) && it.last() in ".!" && !NOT_SENT.containsMatchIn(it) }
+
+    private val ON_SCREEN = Regex("""\b((on|up on) (your|the) (screen|page|tablet)|in front of you|right there|(there|here) (it|they) (is|are)|(you can|you'll|you should( be able to)?) (now )?see (it|that|them|the))\b""")
+
     /** Whether it ended by saying that something she wants can't be found, rather than having found it since. */
     fun saysNotThere(said: String): Boolean {
         val sentences = Regex("[^.!?\\n]+[.!?]*").findAll(said.lowercase().replace('\u2019', '\'')).map { it.value }.filter { it.isNotBlank() }.toList()

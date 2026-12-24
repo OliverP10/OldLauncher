@@ -2,12 +2,6 @@
 
 Things to add or change, not started unless they say so. Take one off when it is released.
 
-## Emails done for her: finished, to be tried on her tablet
-
-Beta 10 asked everything before it opened Gmail, and then left the email empty. An email handed to Gmail ready written
-opens in a window that the app couldn't read on her tablet. Now Gmail opens first, Compose is pressed, and each answer is
-typed in its box. It works in the emulator's Gmail, which is older than hers. Take this off once it has worked on hers.
-
 ## Voice helper: what still goes wrong now and then
 
 Gemini never answers quite the same way twice, so each of these is something that happens sometimes.

@@ -141,6 +141,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         put(all["write_message"])
         put(LiveProtocol.function("look_up", "Finds the answer to a question on the proper website, and leaves it showing. For anything about today, or that changes, or that you aren't sure of: boat, bus and train times, the weather, the news, what's on television, opening times, telephone numbers of businesses, prices, events. Also when she asks to see such a thing. Not for what you can work out, such as a sum, a spelling or how many days it is until a date. Takes a few seconds, so say a few words first, such as \"I'll have a look for you\".",
             listOf(Param("question", "STRING", "All of what she wants to know, as a full question that makes sense by itself, with any place, day or name she has given now or earlier."))))
+        put(LiveProtocol.function("show_me", "Shows her something on the web page that is open: finds it however far up or down it is, moves the page to it, opens the day if it has to be pressed, and puts a yellow ring round it. Use it every time she asks to see, be shown or be taken to something there, such as a boat, a day or a match, even if you have just told her about it, as it may well be out of sight. Quick, so say nothing first.",
+            listOf(Param("what", "STRING", "What she wants to see, in full, with any day, time and place she has given now or earlier, such as \"the morning boat from Douglas on Monday\"."))))
         put(LiveProtocol.function("do_job", "Does anything else on the tablet, from start to finish, such as finding a photo, reading her a message or what is on the screen, moving something in the calendar, changing or turning off an alarm, showing her where something is, or getting her out of a muddle. It can see the screen and you can't. It tells you what to say or ask. Call it again with each thing she answers. Takes a few seconds, so say a few words first, such as \"Let me see\".",
             listOf(Param("request", "STRING", "What she wants, with every detail she has given, or what she has just answered."),
                 Param("way", "STRING", "Only if she has said: whether to do it for her, or guide her through doing it herself.", required = false, choices = listOf("guide_her", "do_it_for_her")))))
@@ -209,7 +211,8 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         else hersToOpen(name, args) ?: hersToWrite(name, args)?.let(::fail) ?: when (name) {
             "write_message" -> writeMessage(args)
             "look_up" -> lookUp(args.optString("question").ifBlank { host.lastSaid })
-            "do_job" -> doJob(args.optString("request").ifBlank { host.lastSaid }, args.optString("way"))
+            "show_me" -> args.optString("what").ifBlank { host.lastSaid }.let { what -> showMe(what) ?: doJob(if (HelperRules.asksToBeShown(what)) what else "Show her $what", "") }
+            "do_job" -> toSeeHere(args) ?: doJob(args.optString("request").ifBlank { host.lastSaid }, args.optString("way"))
             "set_timer" -> setTimer(args.optInt("minutes"), args.optString("what_for"))
             "set_alarm" -> setAlarm(args)
             "add_to_calendar" -> addToCalendar(args)
@@ -1674,7 +1677,11 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
                 val r = readThrough(question, said, page.lines, page.title, been)?.let { documents(question, said, page.lines, page.title, been, it) } ?: return fail("The page is open, but couldn't be read through. Tell her it's on the screen, and say sorry that you can't read it out just now.")
                 Log.i(TAG, "Read ${page.address}: ${r.said.optString("why")}")
                 if (r.found) {
-                    val shown = r.lines.firstOrNull()?.let { eyes.showLine(page, it) } == true
+                    val today = java.time.LocalDate.now()
+                    val day = r.lines.firstOrNull { Days.opens(page.lines[it], dayAsked(question, today), today) && mayOpen(page.address, page.lines[it]) }
+                    val opened = day?.let { openDay(eyes, page, it) }
+                    val shown = if (opened != null) PageReader.sameLine(page.lines, day, opened.lines, today).let { it >= 0 && eyes.showLine(opened, it) }
+                    else r.lines.firstOrNull()?.let { eyes.showLine(page, it) } == true
                     return answered(question, site, r, if (shown) " It is on the screen with a ring round it, if she would like to see." else " The page is on the screen.")
                 }
                 val read = r.said
@@ -1822,14 +1829,23 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val before = eyes.lastPage()
         this.hunt = null
         val open = withContext(Dispatchers.Main) { eyes.pageOpen() }.orEmpty()
-        if (!Doer.samePage(open, page.address)) withContext(Dispatchers.Main) { openWebPage(context, page.address) }
-        val words = read.lines.firstOrNull()?.let { page.lines[it].words }
-        if (words != null && read.sure) host.meanwhile {
+        val today = java.time.LocalDate.now()
+        val wanted = dayAsked(hunt.question, today)
+        val day = read.lines.firstOrNull { Days.opens(page.lines[it], wanted, today) && mayOpen(page.address, page.lines[it]) }
+        // A day that has only to be pressed is gone straight to, unless its page is already in front of her: then she sees it pressed.
+        val address = day?.let { page.lines[it].to }?.takeIf { it.startsWith("http") && !Doer.samePage(open, page.address) } ?: page.address
+        if (!Doer.samePage(open, address)) withContext(Dispatchers.Main) { openWebPage(context, address) }
+        val from = day ?: read.lines.firstOrNull()
+        if (from != null && read.sure) host.meanwhile {
             // It can be there before all of it is.
             repeat(RING_TRIES) {
-                val there = readablePage(eyes, if (Doer.samePage(before, page.address)) "" else before)
-                val line = there?.let { PageReader.sameLine(words, it.lines.map { l -> l.words }) } ?: -1
-                Log.i(TAG, if (line < 0) "The line it came from isn't on the page as shown" else "Ring round line ${line + 1} of the page")
+                var there = readablePage(eyes, if (Doer.samePage(before, address)) "" else before)
+                var line = there?.let { PageReader.sameLine(page.lines, from, it.lines, today) } ?: -1
+                if (there != null && line >= 0 && Days.opens(there.lines[line], wanted, today) && mayOpen(there.address, there.lines[line]) && Doer.samePage(there.address, page.address)) {
+                    there = openDay(eyes, there, line)
+                    line = PageReader.sameLine(page.lines, from, there.lines, today)
+                }
+                Log.i(TAG, if (line < 0) "The line it came from isn't on the page as shown" else "Ring round line ${line + 1} of the page: \"${HelperRules.clip(there!!.lines[line].words, 80)}\"")
                 if (line >= 0) {
                     eyes.showLine(there!!, line)
                     return@meanwhile
@@ -1840,6 +1856,9 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         val site = page.address.substringAfter("://").removePrefix("www.").substringBefore('/')
         return answered(hunt.question, site, read, " The page is coming up on the screen, if she would like to see.")
     }
+
+    /** The one day that she is asking about, if it isn't today, as a forecast or timetable starts at today anyway. */
+    private fun dayAsked(question: String, today: java.time.LocalDate) = Days.saidIn(host.lastSaid, today).ifEmpty { Days.saidIn(question, today) }.singleOrNull()?.takeIf { it != today }
 
     /** The page in front once it has loaded, with any message about cookies sent away. */
     private suspend fun readablePage(eyes: ScreenHelper, leaving: String = ""): WebPage? {
@@ -1862,6 +1881,88 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         }
         // Nothing much there is one that hasn't come yet, as she may see a page some time before it can be read.
         return page?.takeIf { it.lines.size >= FEW }
+    }
+
+    // Showing her something on the page that is open.
+
+    /** Whether there is a web page to show her something on, with nothing else going on that it would get in the way of. */
+    val canShow get() = errand == null && !guiding && doing?.over != false && screen?.pageOpen() != null
+
+    /** What she asked for as a job, when it is only to see something that the page which is open has. */
+    private suspend fun toSeeHere(args: JSONObject): JSONObject? {
+        if (args.optString("way").isNotEmpty() || !HelperRules.asksToBeShown(host.lastSaid) || HelperRules.wantsGuiding(host.lastSaid) == true) return null
+        return showMe(args.optString("request").ifBlank { host.lastSaid })
+    }
+
+    /**
+     * Finds [what] on the web page that is open, however far out of sight, and puts the ring round it. If it only comes
+     * up once a day is pressed, that is pressed first. Null if there is no such page, or it hasn't got it.
+     */
+    private suspend fun showMe(what: String): JSONObject? {
+        val eyes = screen ?: return null
+        if (!withContext(Dispatchers.Main) { canShow }) return null
+        // The ring from looking something up may still be on its way, and would take the page somewhere else.
+        host.meanwhile { }
+        var page = eyes.wholePage()?.takeIf { it.lines.size >= FEW } ?: return null
+        val today = java.time.LocalDate.now()
+        val wanted = (Days.saidIn(host.lastSaid, today).ifEmpty { Days.saidIn(what, today) }).singleOrNull()
+        var amiss = ""
+        var pressed = 0
+        repeat(SHOWS_TRIED) {
+            val found = host.decide(Doer.show(what, "${host.saidLately} ${host.lastSaid}", PageText.numbered(page.lines), page.title, around(), amiss), careful = amiss.isNotEmpty()) ?: return null
+            Log.i(TAG, "To show her \"${HelperRules.clip(what, 80)}\": ${if (found.optBoolean("here")) "line ${found.optInt("line")}" else "not here"} (${found.optString("why")})")
+            val at = found.optInt("line") - 1
+            val line = page.lines.getOrNull(at)
+            if (!found.optBoolean("here") || line == null) return null
+            val under = Days.of(page.lines, today)[at]
+            if (wanted != null && under != null && under != wanted) {
+                amiss = "Line ${at + 1} was turned down, as it is for ${Days.name(under)} and not ${Days.name(wanted)}."
+                return@repeat
+            }
+            val opens = Days.opens(line, wanted, today) || found.optBoolean("press") && line.link
+            if (opens && pressed == 0 && mayOpen(page.address, line)) {
+                pressed++
+                page = openDay(eyes, page, at)
+                amiss = "\"${HelperRules.clip(line.words, 80)}\" has now been pressed, so it is open. Don't choose press again."
+                return@repeat
+            }
+            val heading = Days.heading(line.words, today) != null
+            if (!eyes.showLine(page, at, heading) || !withContext(Dispatchers.Main) { eyes.isInSight(page, at) }) {
+                Log.i(TAG, "It couldn't be brought into sight")
+                return null
+            }
+            noteStep("Showed her \"${HelperRules.clip(line.words, 100)}\"")
+            val called = found.optString("called").trim().trimEnd('.').takeIf { it.isNotEmpty() && Doer.notBorneOut(it, listOf(line.words)).isEmpty() }
+            return ok("Done: the page has been moved to it, and it is in sight with a yellow ring round it. Tell her just this: \"There it is, with the yellow ring round it${called?.let { ": ${Clock.aloud(it)}" }.orEmpty()}.\"")
+        }
+        return null
+    }
+
+    /** Whether something on a page may be pressed only to see what is there. */
+    private fun mayOpen(address: String, line: Line) = !HelperRules.handsOffSite(address) && !HelperRules.needsHerYes(line.words) && !HelperRules.isDownload(line.to) && !Doer.samePage(line.to, address)
+
+    /** Presses the day at [line], where she can see it done, and waits for what it brings up. */
+    private suspend fun openDay(eyes: ScreenHelper, page: WebPage, line: Int): WebPage {
+        val link = page.lines[line]
+        Log.i(TAG, "App pressed the day \"${HelperRules.clip(link.words, 80)}\"")
+        if (eyes.showLine(page, line)) delay(DAY_SEEN_MS)
+        eyes.clearHighlight()
+        suspend fun changed(): WebPage? {
+            val giveUp = SystemClock.elapsedRealtime() + DAY_OPENS_MS
+            while (SystemClock.elapsedRealtime() < giveUp) {
+                delay(SETTLE_MS)
+                val now = eyes.wholePage() ?: continue
+                if (now.lines.size >= FEW && (now.address != page.address || now.lines != page.lines)) return readablePage(eyes) ?: now
+            }
+            return null
+        }
+        if (eyes.followLine(page, line)) changed()?.let { return it }
+        if (link.to.startsWith("http")) {
+            Log.i(TAG, "Pressing it did nothing, so where it goes is opened")
+            openPage(link.to)
+            changed()?.let { return it }
+        }
+        return eyes.wholePage() ?: page
     }
 
     // Any other job, a step at a time.
@@ -2212,6 +2313,10 @@ class HelperTools(private val context: Context, private val host: HelperHost) {
         const val LOOK_UP_MS = 75_000L
         const val PAGE_LOADS_MS = 14_000L
         const val GMAIL_OPENS_MS = 20_000L
+        const val SHOWS_TRIED = 3
+        /** Long enough to see what is being pressed. */
+        const val DAY_SEEN_MS = 1000L
+        const val DAY_OPENS_MS = 7000L
         /** Fewer letters than this and the page hasn't come yet. */
         const val LITTLE = 250
         const val FEW = 6
