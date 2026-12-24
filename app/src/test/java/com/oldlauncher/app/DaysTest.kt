@@ -1,7 +1,9 @@
 package com.oldlauncher.app
 
 import com.oldlauncher.app.helper.Days
+import com.oldlauncher.app.helper.HelperRules
 import com.oldlauncher.app.helper.Line
+import com.oldlauncher.app.helper.PageReader
 import com.oldlauncher.app.helper.PageText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,5 +75,44 @@ class DaysTest {
         // The day an article was written says nothing of the times in it.
         val article = listOf(Line("Monday 21 December 2026"), Line("The shop is open from 9:00 to 17:30."))
         assertEquals(listOf(null, null), Days.of(article, wednesday))
+    }
+
+    @Test fun aDayToPressIsToldFromOneThatIsOnlyMentioned() {
+        fun link(words: String) = Line(words, link = true, to = "https://www.bbc.co.uk/weather/3042237/day5")
+        val monday = december(28)
+        listOf("Monday 28th December , Light Cloud , High 10\u00b0 Low 9\u00b0", "Mon 28th", "Monday", "28 December", "Mon 28 Dec").forEach { assertTrue(it, Days.opens(link(it), monday, today)) }
+        // Another day, the one already open, something written about a day, and the same day a week on.
+        listOf(
+            "Tuesday 29th December , Light Rain", "Monday 28th December , Light Cloud (the one showing now)", "What to watch on Monday 28 December",
+            "Mon 4th", "Monday 4th January", "Hourly", "See all",
+        ).forEach { assertFalse(it, Days.opens(link(it), monday, today)) }
+        assertFalse(Days.opens(Line("Monday, 28 December 2026"), monday, today))
+        assertFalse(Days.opens(link("Monday"), null, today))
+        assertTrue(Days.opens(link("Tomorrow"), december(24), today))
+    }
+
+    @Test fun theSameBoatOnAnotherDayIsNotTheOne() {
+        // As the browser gives it, with more at the top.
+        val shown = listOf(Line("Menu", link = true), Line("Inspire me", link = true)) + page + listOf(Line("Sunday, 27 December 2026"), Line("DEPARTURE | 07:30 | Douglas"))
+        val read = page + listOf(Line("Sunday, 27 December 2026"), Line("DEPARTURE | 07:30 | Douglas"))
+        assertEquals(shown.lastIndex, PageReader.sameLine(read, read.lastIndex, shown, today))
+        assertEquals(11, PageReader.sameLine(read, 9, shown, today))
+        // Not all of it has come yet: none is better than one that is much like it.
+        assertEquals(-1, PageReader.sameLine(read, read.lastIndex, shown.dropLast(2), today))
+        val boat = "DEPARTURE | 02:15 | Heysham | ARRIVAL | 06:00 | Douglas | FERRY | Manxman | Scheduled"
+        val other = "DEPARTURE | 07:30 | Douglas | ARRIVAL | 12:00 | Liverpool | FERRY | Manxman | Scheduled"
+        assertEquals(-1, PageReader.sameLine(listOf(Line(boat)), 0, listOf(Line("Menu"), Line(other)), today))
+        assertEquals(1, PageReader.sameLine(listOf(Line(boat)), 0, listOf(Line(other), Line(boat)), today))
+    }
+
+    @Test fun askingToSeeSomethingIsNotAskingHow() {
+        listOf(
+            "Can you show me the morning sailing on Monday?", "Show me Sunday", "Let me see the boats on Tuesday then", "I can't see it", "Where is it?",
+            "Could I see the one on Monday", "Can you point it out to me",
+        ).forEach { assertTrue(it, HelperRules.asksToBeShown(it)) }
+        listOf("Show me how to send an email", "What time is the boat on Monday?", "Can you tell Sue I'll be late", "What's the weather like?").forEach { assertFalse(it, HelperRules.asksToBeShown(it)) }
+        listOf("Let me see. The sailing to Liverpool is on your screen now.", "It's right there in front of you.", "There it is, just below the date.", "You can see it at the top of the page.")
+            .forEach { assertTrue(it, HelperRules.saysOnScreen(it)) }
+        listOf("Would you like to see it on the screen?", "I'll have a look for you.", "The boat leaves at half past seven.", "It isn't on the screen.").forEach { assertFalse(it, HelperRules.saysOnScreen(it)) }
     }
 }

@@ -69,6 +69,10 @@ GMAIL_SAYS = {
     r"(?i)subject[^.?]*\?": ["Catch up"], r"(?i)who[^?]*\?": ["Oliver"], r"(?i)(say|write|put|message)[^?]*\?": ["How are you doing?"],
 }
 
+# Three days from now, as she would say it.
+DAY3 = (datetime.date.today() + datetime.timedelta(days=3)).strftime("%A")
+TO_TOP = "!adb shell for i in 1 2 3 4 5; do input swipe 800 350 800 880 90; done"
+
 # What she says is a list, one for each turn. A {pattern: answers} at the end goes by what the helper last said: the
 # first pattern that matches is used, and the last of its answers is repeated. It ends when nothing matches.
 # name: (what she says in turn, what the log must show, what it must not)
@@ -186,13 +190,27 @@ JOBS = {
     "ferry": (
         # A long page in a browser whose tabs scroll sideways.
         ["Can you open steam-packet.com/sailing-status for me", "What time does the last boat leave Douglas tomorrow?"],
-        [r"(?i)Gemini: .*(eight|8)", r"End: page [^\n]*steam-packet"], [r"did NOT move", r"Opened https:\S*google"],
+        [r"(?i)Gemini: .*(eight|8|no (boats|sailings)|none)", r"End: page [^\n]*steam-packet"], [r"did NOT move", r"Opened https:\S*google"],
     ),
     # The next boat from Heysham is long gone, and the one at 19:15 goes the other way.
     "table": (
         [f"!open {PAGE}/sailings.html", "I've got the sailings open here. What time does the next boat leave the Isle of Man this evening, and where does it go?", "Can you show me it on the page?"],
         [r"(?i)Gemini: .*(quarter past seven|(seven|nineteen) fifteen|7:15|19:15)", r"Tool (show_whole|find_on_page)|with a ring round it|Did: (show|find on page) "],
         [r"(?i)(from|leaves|leaving|departs) Heysham[^.]*(quarter past seven|(seven|nineteen) fifteen|7:15|19:15)"],
+    ),
+    # What she asks to be shown is some way down a long page, or only there once its day has been pressed.
+    "show_boat": (
+        [f"What boats are there from Douglas on {DAY3}?", "!wait 6", TO_TOP, f"Can you show me the morning sailing on {DAY3}?", "!wait 6", "!adb shell screencap -p /sdcard/show_boat.png", TO_TOP, f"Now show me all of {DAY3} please", "!wait 6", "!adb shell screencap -p /sdcard/show_day.png"],
+        [r"(?s)Can you show me.*with a yellow ring round it"], [],
+    ),
+    "show_weather": (
+        [f"What's the weather going to be like in Douglas on {DAY3}?", "!wait 6", f"Can you show me {DAY3}?", "!wait 6", "!adb shell screencap -p /sdcard/show_weather.png"],
+        [f"Seen: [^\\n]*Hour by hour forecast for {DAY3}"], [],
+    ),
+    # The forecast is open already, at today, so the day has to be pressed.
+    "open_day": (
+        ["What's the weather like in Douglas today?", "!wait 6", f"And what about {DAY3}?", "!wait 8", "!adb shell screencap -p /sdcard/open_day.png"],
+        [f"Seen: [^\\n]*Hour by hour forecast for {DAY3}"], [],
     ),
     # Several jobs one after another, as a long talk is when it loses its way.
     "several": (

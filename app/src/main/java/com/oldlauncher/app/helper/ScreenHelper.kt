@@ -39,13 +39,24 @@ class Element(
     val hasWords: Boolean = true,
     /** Set for what the app can't see itself: it is the gap from [node] to this, as with the box in the messages app. */
     val upTo: AccessibilityNodeInfo? = null,
+    /** Set for a row that is several things side by side: the last of them. */
+    val end: AccessibilityNodeInfo? = null,
 ) {
     /** Puts where it is now in [to]. */
     fun place(to: Rect = Rect()): Rect {
         node.getBoundsInScreen(to)
-        val end = Rect().also { (upTo ?: return to).getBoundsInScreen(it) }
-        to.set(to.right, minOf(to.top, end.top), end.left, maxOf(to.bottom, end.bottom))
+        if (end != null && end.refresh()) {
+            val last = Rect().also(end::getBoundsInScreen)
+            // Not if it goes on down the page, as the ring would be round far more than what she is to look at.
+            if (!last.isEmpty && last.bottom - to.top in 1..to.height() * MOST_ROWS) to.union(last)
+        }
+        val next = Rect().also { (upTo ?: return to).getBoundsInScreen(it) }
+        to.set(to.right, minOf(to.top, next.top), next.left, maxOf(to.bottom, next.bottom))
         return to
+    }
+
+    private companion object {
+        const val MOST_ROWS = 4
     }
 }
 
@@ -72,7 +83,7 @@ class Snapshot(
 }
 
 /** A web page as it can be read, with what each of its [lines] is on the screen. */
-class WebPage(val title: String, val address: String, val lines: List<Line>, val nodes: List<AccessibilityNodeInfo>)
+class WebPage(val title: String, val address: String, val lines: List<Line>, val nodes: List<AccessibilityNodeInfo>, val ends: List<AccessibilityNodeInfo>)
 
 /**
  * The helper's eyes and hands: reads what is on screen, shows the glowing edge and the Stop button while the helper
@@ -831,7 +842,7 @@ class ScreenHelper : AccessibilityService() {
         if (pointed.box != null) return
         if (pointed.upTo != null) return followHidden(pointed)
         val there = stillThere(pointed)
-        val at = Rect().also(pointed.node::getBoundsInScreen)
+        val at = pointed.place()
         // Once it has gone, Send turns into something else in the very same place.
         if (there && HelperChecks.isSend(pointed.label) && !HelperChecks.isSend((pointed.node.text ?: pointed.node.contentDescription)?.toString() ?: textsInside(pointed.node))) return pointedDone(pointed, pressed = true)
         if (there && at == pointed.bounds) return
@@ -1115,7 +1126,7 @@ class ScreenHelper : AccessibilityService() {
     private var onlyShown: Element? = null
 
     private fun pointOut(element: Element, long: Long = SEEN_MS) {
-        element.node.getBoundsInScreen(element.bounds)
+        element.place(element.bounds)
         clearHighlight()
         main.removeCallbacks(watch)
         onlyShown = element
@@ -1187,7 +1198,7 @@ class ScreenHelper : AccessibilityService() {
             return mine + PageText.rows(inside).filterNot { it.line.words == words }
         }
         val pieces = PageText.entries(PageText.tidy(gather(web)))
-        WebPage(web.text?.toString() ?: web.contentDescription?.toString().orEmpty(), address, pieces.map { it.line }, pieces.map { it.at })
+        WebPage(web.text?.toString() ?: web.contentDescription?.toString().orEmpty(), address, pieces.map { it.line }, pieces.map { it.at }, pieces.map { it.end })
     }
 
     /** Where a link goes. What can be pressed is sometimes a whole panel, with the link itself somewhere inside. */
@@ -1212,12 +1223,14 @@ class ScreenHelper : AccessibilityService() {
     }
 
     /** Moves the page to one of its lines, with a ring round it for her to see. */
-    suspend fun showLine(page: WebPage, line: Int): Boolean {
+    suspend fun showLine(page: WebPage, line: Int, heading: Boolean = false): Boolean {
         val node = page.nodes.getOrNull(line) ?: return false
         if (!bringToScreen(node)) return false
         bringIn(node)
+        // What she wants to see is under it.
+        if (heading) raise(node)
         // She is told about it while it is there, which takes longer than finding it.
-        pointOut(Element(-1, node, "text", page.lines[line].words, Rect(), null), HEARD_MS)
+        pointOut(Element(-1, node, "text", page.lines[line].words, Rect(), end = page.ends.getOrNull(line)?.takeIf { it != node }), HEARD_MS)
         return true
     }
 
@@ -1239,6 +1252,25 @@ class ScreenHelper : AccessibilityService() {
             if (node.refresh() && node.isVisibleToUser) return true
         }
         return false
+    }
+
+    /** Moves the page so that [node] is near the top, with as much as there is room for below it. */
+    private suspend fun raise(node: AccessibilityNodeInfo) {
+        val view = Rect(inView())
+        scrollerOf(node)?.let { view.intersect(Rect().also(it::getBoundsInScreen)) }
+        val at = Rect().also(node::getBoundsInScreen).top
+        val by = (at - view.top - view.height() * HEADING_AT).coerceAtMost(view.height() * 0.7f)
+        if (by < EDGE_PX) return
+        val low = view.top + view.height() * 0.88f
+        gesture(Path().apply { moveTo(view.exactCenterX(), low); lineTo(view.exactCenterX(), low - by) }, SLOW_MS)
+        delay(MOVED_MS)
+        node.refresh()
+    }
+
+    /** Whether any of a line of the page can be seen, by where it is and not only by what the browser says. */
+    fun isInSight(page: WebPage, line: Int): Boolean {
+        val node = page.nodes.getOrNull(line)?.takeIf { it.refresh() && it.isVisibleToUser } ?: return false
+        return Rect().also(node::getBoundsInScreen).let { !it.isEmpty && Rect.intersects(it, inView()) }
     }
 
     /** Moves the page just enough for all of [node] to be in sight. */
@@ -1367,6 +1399,7 @@ class ScreenHelper : AccessibilityService() {
         private const val GONE_AFTER = 2
         private const val MOVED_MS = 700L
         private const val EDGE_PX = 40
+        private const val HEADING_AT = 0.15f
         /** Chrome sometimes shows a page without telling Android what is in it, most often when one page follows another. */
         const val PAGE_MISSING = "(The browser isn't letting the page itself be read, so it isn't listed here. That does NOT mean it is empty: she can probably see it. Go by the picture. Loading it again usually puts this right, but loses anything typed in the page, so ask her first, then use the \"Reload this page\" button.)\n"
         private const val EMPTY_BOX = "EMPTY, nothing typed in it"

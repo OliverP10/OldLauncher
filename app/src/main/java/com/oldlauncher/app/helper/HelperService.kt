@@ -981,6 +981,12 @@ class HelperService : Service(), HelperHost {
     /** Nothing has been done since she spoke, so it can't have been: saying so is worse than not doing it. */
     private fun checkItDidIt() {
         if (clearChecked || claimsCut >= MAX_CLAIMS_CUT || garbled || leaving || toolsSinceHer || turnTools || toolJobs.isNotEmpty()) return
+        if (HelperRules.asksToBeShown(herWords.toString()) && HelperRules.saysOnScreen(turnWords.toString()) && tools.canShow) {
+            Log.i(TAG, "Said it was on the screen, without showing her: cut short")
+            trouble(Trouble.NOT_DONE)
+            claimsCut++
+            return cutReplyShort(HelperPrompt.NOTHING_SHOWN)
+        }
         if (!HelperRules.saysItDidIt(turnWords.toString()) || HelperRules.asksIfDone(herWords.toString()) || HelperRules.asksAgain(herWords.toString())) return
         // It is there, waiting to be sent, so saying so again is only the truth.
         if (tools.isUnsent && HelperRules.saysWritten(turnWords.toString())) return

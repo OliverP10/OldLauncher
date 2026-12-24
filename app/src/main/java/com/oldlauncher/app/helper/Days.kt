@@ -64,6 +64,27 @@ object Days {
         }
     }
 
+    /**
+     * Whether [line] is something to press for what there is on [wanted], such as one of the days along the top of a
+     * weather forecast, that hasn't been pressed yet.
+     */
+    fun opens(line: Line, wanted: LocalDate?, today: LocalDate): Boolean {
+        val words = line.words.lowercase().replace(Regex("\\s+"), " ").trim()
+        if (wanted == null || !line.link || words.length > DAY_LINK || !STARTS_WITH_DAY.containsMatchIn(words) || SHOWING in words) return false
+        // A date says more than the name of a day, which comes round every week.
+        val dates = DATE.findAll(words).mapNotNull { m -> m.groupValues.let { g -> date(g[1].ifEmpty { g[4] }, g[2].ifEmpty { g[3] }, "", today) } }.toSet()
+        // "Sun 3rd", with no month, is only that day if it is the 3rd.
+        if (dates.isEmpty() && DAY_NUMBER.find(words)?.let { it.groupValues[2].toInt() != wanted.dayOfMonth } == true) return false
+        return dates.ifEmpty { saidIn(words.replace(WITH_DAY) { FULL.getValue(it.groupValues[1].take(3)) }, today) } == setOf(wanted)
+    }
+
+    /** Put after the day of a row of them that the rest of the page is about. */
+    const val SHOWING = "(the one showing now)"
+    private const val DAY_LINK = 160
+    private val STARTS_WITH_DAY = Regex("^(?:$WEEKDAY\\b|today\\b|tomorrow\\b|\\d{1,2}(?:st|nd|rd|th)?(?: of)? $MONTH\\b)")
+    private val DAY_NUMBER = Regex("^$WEEKDAY,? (\\d{1,2})(?:st|nd|rd|th)?\\b(?![:.]\\d)")
+    private val FULL = DayOfWeek.entries.associate { it.name.lowercase().let { name -> name.take(3) to name } }
+
     private fun next(day: DayOfWeek, today: LocalDate) = today.plusDays(((day.value - today.dayOfWeek.value + 7) % 7).toLong())
 
     /**

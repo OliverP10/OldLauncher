@@ -127,6 +127,9 @@ working an app and quick to say something is done when it isn't, so neither is l
   a ring round it. If a website won't have that, it looks in the browser instead, where she can see it. Times, prices and
   telephone numbers are checked against the lines they came from, and so are the day and which way a boat is going, and it
   says so if it couldn't find them. The app puts times into words itself, as Gemini can get that wrong.
+- Asked to show her something on a web page, such as the morning boat on Monday, it finds it however far up or down the
+  page it is, moves the page there and puts the ring round it. If it says that something is on the screen without
+  having looked, it is cut off and made to look. If a day has to be pressed first, as on a weather forecast, it presses it.
 - It checks each step against what the screen really shows. It knows when a box is still empty, won't go past one or
   send without it unless she wants it left, checks that what it typed went in, and says so when a press did nothing.
   If she says she has done something, it believes her. It lets her finish typing before it says anything.
